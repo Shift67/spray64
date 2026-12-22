@@ -64,7 +64,6 @@ export function buildHachi(): CarModel {
   // 縫線：車門、引擎蓋、掀背門、跳燈蓋
   for (const s of ['body-left', 'body-right']) k.line(s, [[0.32, 0.99], [0.335, 0.5], [0.31, 0.1], [-0.24, 0.1], [-0.25, 0.4], [-0.235, 0.99]]);
   k.line('body-top', [[0.4, -0.345], [0.7, -0.335], [0.9, -0.315], [0.905, 0], [0.9, 0.315], [0.7, 0.335], [0.4, 0.345]]);
-  for (const s of [-1, 1]) k.line('body-top', [[0.775, s * 0.155], [0.9, s * 0.155], [0.9, s * 0.3], [0.775, s * 0.3]], 0.0053, true);
   k.line('body-rear', [[-0.34, 0.99], [-0.34, 0.84], [0.34, 0.84], [0.34, 0.99]]);
 
   const model = moddable(k, W, { sill: SILL, half: 0.39, rim: 'plain', tyre: 0.045, deck: [...DX, DZ, -0.885], wing: 'lip' });

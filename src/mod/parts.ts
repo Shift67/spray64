@@ -16,6 +16,7 @@ export const WHEELS: Record<string, WheelKit> = {
   snow: { rim: 'snow', tint: MAT.gold, fit: 0.5, w: 0.05, poke: 0.004, price: 160 }, snowW: { rim: 'snow', tint: MAT.white, fit: 0.5, w: 0.05, poke: 0.004, price: 150 },
   fan: { rim: 'fan', tint: MAT.white, fit: 0.7, w: 0.06, poke: 0.014, price: 190 }, fanG: { rim: 'fan', tint: MAT.gold, fit: 0.7, w: 0.06, poke: 0.014, price: 200 },
   split: { rim: 'split', tint: MAT.gold, fit: 0.4, w: 0.062, poke: 0.018, price: 210 }, splitB: { rim: 'split', tint: MAT.ink, fit: 0.4, w: 0.062, poke: 0.018, price: 210 },
+  dial: { rim: 'dial', tint: MAT.white, fit: 0.4, w: 0.058, poke: 0.012, price: 180 }, twin5: { rim: 'twin5', fit: 0.5, w: 0.053, poke: 0.008, price: 150 },
   tri: { rim: 'tri', tint: MAT.white, fit: 0.2, w: 0.052, poke: 0.006, price: 120 }, steel: { rim: 'steel', fit: 0, w: 0.045, poke: 0, price: 60 },
   lock: { rim: 'lock', fit: 0.8, w: 0.06, poke: 0.012, price: 230 }, meshS: { rim: 'mesh', tint: MAT.metal, fit: 0.9, w: 0.056, poke: 0.012, price: 170 },
   sevenW: { rim: 'ten', tint: MAT.wine, fit: 1.5, w: 0.052, poke: 0.008, price: 130 },
@@ -39,7 +40,7 @@ export const WINGS: Record<string, WingKit> = {
   mochiw: W({ x: -0.045, y: 0.036, span: 0.285, chord: 0.17, thick: 0.014, tilt: 0.03, sweep: 0.012, droop: 0.02, hx: 0.028, hz: 0.016, look: 'car', of: 'mochi', price: 20 }),
   sanmaw: W({ x: -0.01, y: 0.2, span: 0.42, chord: 0.2, thick: 0.013, tilt: 0.13, hx: 0.036, hz: 0.007, end: [0.05, -0.15], look: 'car', of: 'sanma', price: 40 }),
   mikanw: W({ hx: 0.02, hz: 0.012, x: -0.01, y: 0.04, span: 0.27, chord: 0.07, thick: 0.01, tilt: 0.08, sweep: 0.012, droop: 0.01, look: 'car', of: 'mikan', price: 20 }),
-  kagamiw: W({ hx: 0.026, hz: 0.014, x: -0.02, y: 0.066, span: 0.385, chord: 0.085, thick: 0.012, tilt: 0.07, sweep: -0.012, droop: 0.066, look: 'car', of: 'kagami', price: 20 }),
+  kagamiw: W({ hx: 0.026, hz: 0.014, x: -0.028, y: 0.052, span: 0.366, chord: 0.088, thick: 0.016, tilt: 0.06, sweep: -0.03, droop: 0.066, look: 'car', of: 'kagami', price: 20 }),
 };
 /** 空力套件：前下巴、後分流、側裙。out 伸出去多少、deep 往下多少、fins 後分流的鰭片、fender 寬體 */
 export interface AeroKit { slot: KitSlot; out: number; deep: number; look: 'resin' | 'carbon'; price: number; fins?: number; canard?: boolean }
@@ -49,7 +50,7 @@ export const KITS: Record<string, AeroKit> = {
   skirtS: { slot: 'skirt', out: 0.024, deep: 0.026, look: 'resin', price: 80 }, skirtR: { slot: 'skirt', out: 0.05, deep: 0.018, look: 'carbon', price: 140 },
 };
 export const freshMod = (car: ModCar | null): ModSave => ({
-  step: 'hub', did: { wheels: false, wing: false, kit: false }, lamps: true, screws: [0, 0], open: false, axles: ['stock', 'stock'], washers: false, rims: null, arch: 0,
+  step: 'hub', did: { wheels: false, wing: false, kit: false }, lamps: false, screws: [0, 0], open: false, axles: ['stock', 'stock'], washers: false, rims: null, arch: 0,
   wing: car?.wing ?? null, pos: [0, 0], pick: null, glue: [0, 0], cut: 0, off: 0, field: '', slips: 0, spill: 0, kits: { front: null, rear: null, skirt: null }, fault: null,
 });
 /** 公厘：1:64 的車長約 65mm */

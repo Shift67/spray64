@@ -45,7 +45,7 @@ export interface Shell {
   /** 方盒半長、半高、半寬、倒角半徑；ry：高度方向的倒角（預設同 r） */
   lx: number; hy: number; lz: number; r: number; ry?: number;
   /** 三個方向切幾段；xs、zs：另外一定要切到的位置，折線才會利落 */
-  nx: number; ny?: number; nz: number; xs?: number[]; zs?: number[];
+  nx: number; ny?: number; nz: number; xs?: number[]; zs?: number[]; hs?: number[];
   /** 側面貼圖用平面投影，輪拱才不會扭曲 */
   flat?: boolean;
   /** 方盒表面點 (x, 高度 0..1, z) → 車殼表面 */
@@ -87,6 +87,48 @@ export function hull(o: Hull) {
       const b = low(x, zn), y0 = y < archLine ? lerp(sill, archLine, (y - b) / (archLine - b)) : y;
       return (y0 - sill) / (o.top(x, zn) - sill);
     },
+  };
+}
+/** 車頭車尾往內收的量：慢慢開始，不會折一下 */
+export const taper = (from: number, to: number, x: number) => clamp((x - from) / (to - from), 0, 1) ** 1.6;
+/** 折線，轉角只磨圓一點點（楔形車用） */
+export function bent(pts: [number, number][], soft = 0.03) {
+  const raw = (x: number) => { let i = 0; while (i < pts.length - 2 && x > pts[i + 1][0]) i++; const [a, p] = pts[i], [b, q] = pts[i + 1]; return lerp(p, q, clamp((x - a) / (b - a), 0, 1)); };
+  return (x: number) => { let v = 0; for (let i = -3; i <= 3; i++) v += raw(x + (i / 3) * soft); return v / 7; };
+}
+/** 車側的一條縱線：每個 x 的高度和離中線多遠 */
+export interface Row { y(x: number): number; w(x: number): number }
+export interface Loft {
+  wheels: Wheels; lz: number;
+  /** 由下往上的縱線。第一條是側裙、最後一條是上緣；soft：線跟線之間平滑過去，不要稜線 */
+  rows: Row[]; soft?: boolean;
+  /** 輪拱開口在這條線以下 */
+  archRow: number; low?(x: number): number; arch?(front: boolean, d: number): number;
+  /** 上表面比上緣高多少（zn = -1..1，兩側要是 0） */
+  crown(x: number, zn: number): number; bend(x: number, y: number, zn: number): number;
+  /** 輪拱外緣凸出多少、多寬 */
+  lip?: number; lipW?: number;
+}
+/** 用縱線拉出來的車身：稜線可以很利，也可以沿著車身起伏 */
+export function loft(o: Loft) {
+  const { wheels: w, rows } = o, n = rows.length - 1, ka = o.archRow / n;
+  const raise = (cx: number, x: number) => { const d = (x - cx) / w.arch; return Math.abs(d) >= 1 ? 0 : w.y + (o.arch ? o.arch(cx === w.xf, d) : Math.sqrt(1 - d * d)) * w.arch; };
+  const low = (x: number, zn = 1) => { const flat = o.low?.(x) ?? rows[0].y(x); return lerp(flat, Math.max(flat, Math.min(rows[o.archRow].y(x) - 0.007, Math.max(raise(w.xf, x), raise(w.xr, x)))), smooth(0.62, 0.7, Math.abs(zn))); };
+  const pick = (f: 'y' | 'w', x: number, h: number) => {
+    const k = clamp(h, 0, 1) * n, i = Math.min(n - 1, Math.floor(k)), t = k - i, a = rows[i][f](x), b = rows[i + 1][f](x); if (!o.soft) return lerp(a, b, t);
+    const m0 = i ? (b - rows[i - 1][f](x)) / 2 : b - a, m1 = i < n - 1 ? (rows[i + 2][f](x) - a) / 2 : b - a, t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * a + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * b + (t3 - t2) * m1;
+  };
+  const map = (x: number, h: number, z: number): V3 => {
+    const zn = z / o.lz; let y = pick('y', x, h), W = pick('w', x, h);
+    if (h < ka) { const s = rows[0].y(x), a = rows[o.archRow].y(x), b = low(x, zn), t = (y - s) / (a - s); y = lerp(b, a, t); if (b > s + 1e-4) { let p = 0, q = 1; for (let i = 0; i < 18; i++) { const k = (p + q) / 2; if (pick('y', x, k * ka) < y) p = k; else q = k; } W = pick('w', x, p * ka); } }
+    if (o.lip) for (const cx of [w.xf, w.xr]) { const r = Math.hypot(x - cx, Math.max(0, y - w.y)) / w.arch; W += o.lip * smooth(1 + (o.lipW ?? 0.22), 1.03, r) * smooth(w.y - 0.09, w.y - 0.02, y); }
+    y += o.crown(x, zn) * smooth(0.5, 1, h);
+    return [x + o.bend(x, y, zn), y, zn * W];
+  };
+  return {
+    low, map, hs: rows.flatMap((_, i) => (i && i < n && !o.soft ? [i / n - 0.012, i / n, i / n + 0.012] : [i / n])),
+    h(x: number, zn: number, y: number) { let a = 0, b = 1; for (let i = 0; i < 26; i++) { const m = (a + b) / 2; if (map(x, m, zn * o.lz)[1] < y) a = m; else b = m; } return (a + b) / 2; },
   };
 }
 /** 輪拱邊緣要切細一點才圓 */
@@ -217,13 +259,14 @@ export const MAT = {
   lens: lit(0xcfd0cd, 0.16, { metalness: 0.55 }), red: lit(0x7a0507, 0.2, { emissive: 0x2a0000 }), amber: lit(0xb85a08, 0.22, { emissive: 0x2a0e00 }),
   rubber: std(0x111111, 0.82), dull: std(0x8f8d88, 0.62, 0.35), gold: std(0xb98d3a, 0.32, 1), seat: std(0x5a1512, 0.85), plastic: std(0x17181a, 0.58), resin: std(0x8b8d8c, 0.7), metal: std(0xb9b7b2, 0.28, 1), dark: std(0x0a0a0a, 0.7), gun: std(0x3c3d40, 0.36, 1), cream: std(0xcfc8b6, 0.42), bronze: std(0x7a5230, 0.36, 0.9), white: std(0xd9d7d0, 0.4), ink: std(0x141416, 0.34, 0.5), wine: std(0x7c1016, 0.32, 0.6),
 };
+const GLASS = MAT.glass.clone(); // 自己有框的玻璃，不用再加膠條
 const DOUBLE = std(0x0d0d0e, 0.62); DOUBLE.side = THREE.DoubleSide;
 const PIPE = MAT.steel.clone(); PIPE.side = THREE.DoubleSide;
 type Mat = THREE.Material;
 type Trim = Exclude<PartName, 'body'>;
 
 /** 輪框款式：七輻、八輻短胖、鐵圈加圓蓋、越野深盤、耐力賽中鎖 */
-export type Rim = 'seven' | 'eight' | 'steel' | 'dish' | 'lock' | 'plain' | 'mesh' | 'star' | 'ten' | 'snow' | 'fan' | 'split' | 'tri';
+export type Rim = 'seven' | 'eight' | 'steel' | 'dish' | 'lock' | 'plain' | 'mesh' | 'star' | 'ten' | 'snow' | 'fan' | 'split' | 'tri' | 'dial' | 'twin5';
 /** 可以單獨拿下來的零件：底盤、原廠前後保桿、側裙 */
 export type Piece = 'under' | 'front' | 'rear' | 'skirt';
 const noBits = (): Record<Trim, Map<Mat, THREE.BufferGeometry[]>> => ({ glass: new Map(), lights: new Map(), wheels: new Map(), trim: new Map() });
@@ -243,6 +286,7 @@ export class Kit {
     const ry = o.ry ?? o.r, ny = o.ny ?? 26, ys: number[] = [], ext = 0.5; // 底邊不倒角：把方盒往下延伸後裁掉
     for (let i = 0; i <= ny; i++) ys.push(lerp(-o.hy, o.hy - ry, i / ny) + ext);
     for (let i = 1; i <= 5; i++) ys.push(o.hy - ry + (ry * i) / 5 + ext);
+    if (o.hs) { const extra = o.hs.map((h) => (h * 2 - 1) * o.hy + ext).filter((v) => v > ys[0] && v < ys[ys.length - 1]); ys.push(...extra); ys.sort((a, b) => a - b); for (let i = ys.length - 2; i > 0; i--) if (ys[i + 1] - ys[i] < 5e-4) ys.splice(i, 1); }
     const half: V3 = [o.lx, o.hy + ext, o.lz], sx = stations(o.lx, o.r, o.nx, o.xs), sz = stations(o.lz, o.r, o.nz, o.zs);
     this.shells.set(key, { o, half, ext, sx });
     this.charts.push(...buildCharts(key, half, o.r, sx, ys, sz, (p) => o.map(p[0], (p[1] - ext + o.hy) / (2 * o.hy), p[2]), !!o.flat));
@@ -301,7 +345,16 @@ export class Kit {
   // ---------- 不上漆的零件 ----------
   add(part: Trim, m: Mat, ...geos: THREE.BufferGeometry[]) { const l = this.bits[part].get(m); if (l) l.push(...geos); else this.bits[part].set(m, geos); }
   /** 貼在殼上的薄片。a、b 的意義由 at 決定 */
-  patch(part: Trim, m: Mat, at: At, a: [number, number], b: [number, number], out: V3, n = 9, lift = 1, cuts = 24) { this.add(part, m, patchGeo(at, a[0], a[1], b[0], b[1], LIFT * lift, out, n, cuts)); }
+  patch(part: Trim, m: Mat, at: At, a: [number, number], b: [number, number], out: V3, n = 9, lift = 1, cuts = 24) { if (m === MAT.glass) { const da = (a[1] - a[0]) * 0.022, db = (b[1] - b[0]) * 0.045; this.add('trim', MAT.black, patchGeo(at, a[0] - da, a[1] + da, b[0] - db, b[1] + db, LIFT * lift * 0.55, out, n, cuts)); } // 窗框的黑膠條
+    this.add(part, m, patchGeo(at, a[0], a[1], b[0], b[1], LIFT * lift, out, n, cuts)); }
+  /** 任意四邊形的薄片：四個角照順序給（座標意義由 at 決定），車窗才有尖角和斜邊 */
+  pane(part: Trim, m: Mat, at: At, q: [number, number][], out: V3, n = 16, lift = 1, cuts = 24) {
+    this.patch(part, m, (s, t) => { const f = (i: 0 | 1) => lerp(lerp(q[0][i], q[1][i], s), lerp(q[3][i], q[2][i], s), t); return at(f(0), f(1)); }, [0, 1], [0, 1], out, n, lift, cuts);
+  }
+  /** 車窗：黑膠條一圈，玻璃在裡面。seal：膠條多寬（四邊形的比例） */
+  win(at: At, q: [number, number][], out: V3, seal = 0.05, n = 18, cuts = 30, lift = 0.8) {
+    const c = [0, 1].map((i) => q.reduce((s, p) => s + p[i as 0 | 1], 0) / 4), k = 1 - seal; this.pane('trim', MAT.black, at, q, out, n, lift, cuts); this.pane('glass', GLASS, at, q.map(([a, b]) => [lerp(c[0], a, k), lerp(c[1], b, k * 0.985)] as [number, number]), out, n, lift + 0.7, cuts);
+  }
   box(m: Mat, [w, h, d]: V3, [x, y, z]: V3, r = 0.008, turn: V3 = [0, 0, 0]) {
     const g = new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2.01, h / 2.01, d / 2.01)).rotateX(turn[0]).rotateY(turn[1]).rotateZ(turn[2]); this.add('trim', m, g.translate(x, y, z));
   }
@@ -315,17 +368,24 @@ export class Kit {
     this.add('lights', m, c, new THREE.CylinderGeometry(r, r, deep, 28).rotateZ(Math.PI / 2).translate(x, y, z));
     this.add('trim', ring, new THREE.TorusGeometry(r * 1.03, r * 0.1, 8, 32).rotateY(Math.PI / 2).translate(x + dir * deep * 0.5, y, z));
   }
-  pipe([x, y, z]: V3, r: number, len = 0.09, turn = 0) { this.add('trim', PIPE, new THREE.CylinderGeometry(r, r, len, 28, 1, true).rotateZ(Math.PI / 2).rotateY(turn).translate(x, y, z)); }
+  pipe([x, y, z]: V3, r: number, len = 0.09, turn = 0) {
+    const s = x < 0 ? -1 : 1, put = (m: Mat, g: THREE.BufferGeometry) => this.add('trim', m, g.rotateZ(Math.PI / 2).rotateY(turn).translate(x, y, z));
+    put(PIPE, new THREE.CylinderGeometry(r, r, len, 28, 1, true)); put(MAT.dark, new THREE.CylinderGeometry(r * 0.84, r * 0.84, len * 0.9, 24)); put(MAT.steel, new THREE.TorusGeometry(r * 0.92, r * 0.1, 8, 28).rotateX(Math.PI / 2).translate(0, -s * (len / 2), 0));
+  }
   /** 平面剖面往 z 或 y 拉出厚度。plane：'side' 剖面是 (x, y)；'plan' 剖面是 (x, z) */
   plate(m: Mat, plane: 'side' | 'plan', pts: [number, number][], thick: number, [x, y, z]: V3, bevel = 0.002) {
     const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([a, b]) => new THREE.Vector2(a, b))), { depth: thick, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2 });
     if (plane === 'plan') g.rotateX(Math.PI / 2);
     this.add('trim', m, g.translate(x, y, z));
   }
-  mirror(x: number, y: number, z: number, size: V3 = [0.034, 0.025, 0.04]) {
+  /** 後照鏡：前面尖、後面平的水滴殼，鏡片朝後，一根短臂接回車門 */
+  mirror(x: number, y: number, z: number, [a, b, c]: V3 = [0.034, 0.025, 0.04]) {
     for (const s of [-1, 1]) {
-      this.add('trim', MAT.black, new THREE.SphereGeometry(1, 24, 16).scale(...size).translate(x, y, s * z));
-      this.add('trim', MAT.black, new THREE.BoxGeometry(0.022, 0.04, 0.05).translate(x - 0.005, y - 0.028, s * (z - 0.035)));
+      const g = new THREE.SphereGeometry(1, 28, 18), p = g.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < p.count; i++) { let X = p.getX(i), Y = p.getY(i), Z = p.getZ(i); const e = 1 / Math.pow(Math.abs(Y) ** 4 + Math.abs(Z) ** 4, 0.25), q = Math.hypot(Y, Z); if (q > 1e-4) { const k = q * Math.min(1.12, e * q > 0 ? e : 1); Y = (Y / q) * k * (0.6 + 0.4 * q); Z = (Z / q) * k * (0.6 + 0.4 * q); } X = X < 0 ? Math.max(X, -0.35) : X; p.setXYZ(i, x + X * a, y + Y * b, s * z + Z * c); }
+      g.computeVertexNormals(); this.add('trim', MAT.black, g);
+      this.add('lights', MAT.lens, new RoundedBoxGeometry(0.003, b * 1.35, c * 1.45, 2, 0.0014).translate(x - a * 0.36, y, s * z));
+      this.add('trim', MAT.black, new RoundedBoxGeometry(a * 0.7, 0.01, 0.075, 2, 0.004).rotateX(s * 0.42).translate(x - a * 0.05, y - b * 0.72 - 0.012, s * (z - c * 0.55 - 0.024)));
     }
   }
   /** 底盤：沿下緣輪廓的一片，兩側拱起來的地方就是輪艙內壁 */
@@ -342,7 +402,7 @@ export class Kit {
 
   /** 一顆輪子的零件，軸向 +Y 朝外 */
   tyre(R: number, W: number, rim: Rim, knobs = false, tint?: Mat): [Mat, THREE.BufferGeometry][] {
-    const k = { seven: 0.68, eight: 0.62, steel: 0.6, dish: 0.55, lock: 0.72, plain: 0.6, mesh: 0.7, star: 0.74, ten: 0.73, snow: 0.74, fan: 0.7, split: 0.7, tri: 0.72 }[rim], out: [Mat, THREE.BufferGeometry][] = [], put = (m: Mat, g: THREE.BufferGeometry) => out.push([m, g]);
+    const k = { seven: 0.68, eight: 0.62, steel: 0.6, dish: 0.55, lock: 0.72, plain: 0.6, mesh: 0.7, star: 0.74, ten: 0.73, snow: 0.74, fan: 0.7, split: 0.7, tri: 0.72, dial: 0.72, twin5: 0.71 }[rim], out: [Mat, THREE.BufferGeometry][] = [], put = (m: Mat, g: THREE.BufferGeometry) => out.push([m, g]);
     const ring = (r: number, t: number, y: number, m: Mat) => put(m, new THREE.TorusGeometry(r, t, 10, 48).rotateX(Math.PI / 2).translate(0, y, 0));
     const cyl = (r1: number, r2: number, h: number, y: number, m: Mat, n = 40) => put(m, new THREE.CylinderGeometry(r1, r2, h, n).translate(0, y, 0));
     put(MAT.rubber, new THREE.LatheGeometry(([[R * k, -W], [R * 0.93, -W], [R * 0.99, -W * 0.78], [R, -W * 0.5], [R, W * 0.5], [R * 0.99, W * 0.78], [R * 0.93, W], [R * (k + 0.04), W], [R * k, W * 0.8]] as [number, number][]).map(([x, y]) => new THREE.Vector2(x, y)), 48));
@@ -373,6 +433,12 @@ export class Kit {
     if (rim === 'fan') { ring(R * k, 0.006, W * 0.88, c); cyl(R * k, R * k * 0.96, 0.012, W * 0.66, c); for (let i = 0; i < 22; i++) put(MAT.dark, new THREE.BoxGeometry(0.0035, 0.004, R * 0.26).translate(0, W * 0.66 + 0.007, R * 0.5).rotateY((i / 22) * Math.PI * 2)); cyl(R * 0.17, R * 0.2, 0.012, W * 0.66 + 0.01, c, 24); cyl(0.01, 0.01, 0.01, W * 0.66 + 0.02, MAT.red, 6); }
     if (rim === 'split') { ring(R * k, 0.009, W * 0.88, MAT.metal); cyl(R * k, R * k * 0.9, 0.05, W * 0.3, MAT.metal); cyl(R * k * 0.88, R * k * 0.88, 0.008, W * 0.72, c); for (let i = 0; i < 6; i++) put(MAT.dark, new THREE.CylinderGeometry(R * 0.13, R * 0.13, 0.004, 20).translate(R * 0.36, W * 0.72 + 0.005, 0).rotateY((i / 6) * Math.PI * 2)); for (let i = 0; i < 18; i++) put(MAT.gold, new THREE.CylinderGeometry(0.0022, 0.0022, 0.005, 6).translate(R * k * 0.82, W * 0.72 + 0.006, 0).rotateY((i / 18) * Math.PI * 2)); cyl(R * 0.12, R * 0.14, 0.016, W * 0.76, MAT.metal, 20); }
     if (rim === 'tri') { ring(R * k, 0.008, W * 0.86, c); cyl(R * k, R * k, 0.01, W * 0.1, MAT.dark); spokes(3, 0.04, 0.03, k - 0.02, W * 0.52, c, 0.02); cyl(R * 0.26, R * 0.3, 0.024, W * 0.5, c, 28); cyl(R * 0.09, R * 0.09, 0.006, W * 0.76, MAT.dark, 16); }
+    if (rim === 'dial') { // 電話撥盤：五個大圓孔
+      const s = new THREE.Shape(); s.absarc(0, 0, R * k * 0.93, 0, Math.PI * 2, false); for (let i = 0; i < 5; i++) { const h = new THREE.Path(), a = (i / 5) * Math.PI * 2 + Math.PI / 2; h.absarc(Math.cos(a) * R * 0.42, Math.sin(a) * R * 0.42, R * 0.155, 0, Math.PI * 2, true); s.holes.push(h); }
+      ring(R * k, 0.008, W * 0.86, MAT.metal); cyl(R * k, R * k * 0.92, 0.02, W * 0.1, MAT.dark); cyl(R * k * 0.95, R * k * 0.95, 0.008, W * 0.36, MAT.dark); put(c, new THREE.ExtrudeGeometry(s, { depth: 0.012, bevelEnabled: true, bevelSize: 0.0025, bevelThickness: 0.003, bevelSegments: 2, curveSegments: 20 }).rotateX(Math.PI / 2).translate(0, W * 0.74, 0));
+      cyl(R * 0.13, R * 0.17, 0.014, W * 0.78, c, 24); cyl(R * 0.07, R * 0.07, 0.006, W * 0.9, MAT.dark, 16);
+    }
+    if (rim === 'twin5') { ring(R * k, 0.007, W * 0.86, c); cyl(R * k, R * k, 0.01, W * 0.1, MAT.dark); for (const t of [-1, 1]) { const q = out.length; spokes(5, 0.011, 0.0085, k - 0.01, W * 0.58, c, 0.016); for (let i = q; i < out.length; i++) out[i][1].rotateY(t * 0.17); } cyl(R * 0.2, R * 0.25, 0.024, W * 0.54, c, 28); cyl(R * 0.09, R * 0.09, 0.006, W * 0.76, MAT.dark, 16); }
     if (rim === 'lock') { ring(R * k, 0.006, W * 0.84, MAT.metal); cyl(R * k, R * k, 0.01, W * 0.12, MAT.dark); for (const t of [-1, 1]) { const s = out.length; spokes(5, 0.008, 0.006, k - 0.01, W * 0.62, MAT.gun, 0.012); for (let i = s; i < out.length; i++) out[i][1].rotateY(t * 0.13); } cyl(0.02, 0.024, 0.026, W * 0.6, MAT.gun, 24); cyl(0.013, 0.013, 0.02, W * 0.9, MAT.red, 6); }
     return out;
   }

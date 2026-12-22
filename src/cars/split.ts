@@ -47,14 +47,27 @@ export function moddable(k: Kit, w: Wheels, o: Split): CarModel {
   return { ...model, mod };
 }
 
-/** 跳燈：繞後緣掀起來。蓋子的漆就是引擎蓋那一塊的漆，收起來跟車頭連成一片 */
+/** 跳燈：繞後緣掀起來。蓋子照著引擎蓋的曲面做，收起來跟車頭連成一片；底下留一塊黑，剛好是縫線，掀開就是洞 */
 export function popups(model: CarModel, o: { x: number; z: number; half: number; len: number; up?: number }) {
-  const mod = model.mod!, at = mod.top(o.x, o.z)!, g = new THREE.Group(), UP = o.up ?? 0.62, L = o.len, DEEP = L * 0.68, far = mod.top(o.x + L, o.z)!, tilt = Math.atan2(at.p[1] - far.p[1], L); g.name = 'lights'; g.position.set(o.x, at.p[1], 0);
-  const wedge = new THREE.Shape([[0, 0.002], [L, 0.002], [L - DEEP * Math.sin(UP), -DEEP * Math.cos(UP)]].map(([x, y]) => new THREE.Vector2(x, y))), front = (w: number, h: number, out: number, z: number) => new RoundedBoxGeometry(0.006, h, w, 3, 0.002).translate(out, -DEEP / 2, 0).rotateZ(-UP).translate(L, 0, z), hold = new THREE.Group(); hold.rotation.z = -tilt; g.add(hold);
+  const mod = model.mod!, at = mod.top(o.x, o.z)!, g = new THREE.Group(), UP = o.up ?? 0.62, L = o.len, N = 10, GAP = 0.0055; g.name = 'lights'; g.position.set(o.x, at.p[1], 0);
+  const y = (x: number, z: number) => (mod.top(x, z) ?? at).p[1];
+  const sheet = (x0: number, x1: number, z0: number, z1: number, lift: number, deep: number) => {
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [], n = N + 1;
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const x = x0 + ((x1 - x0) * i) / N, z = z0 + ((z1 - z0) * j) / N, t = mod.top(x, z) ?? at; pos.push(x - o.x, t.p[1] + lift - at.p[1], z); uv.push(...t.uv); }
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * n + i, b = a + 1, c = a + n, d = c + 1; idx.push(a, c, b, b, c, d); }
+    if (deep) { // 四邊往下包，前面最深
+      const rim: number[] = []; for (let i = 0; i < N; i++) rim.push(i); for (let j = 0; j < N; j++) rim.push(j * n + N); for (let i = N; i > 0; i--) rim.push(N * n + i); for (let j = N; j > 0; j--) rim.push(j * n);
+      const base = pos.length / 3; for (const v of [...rim, rim[0]]) { const d = 0.004 + deep * (pos[v * 3] / L); pos.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2], pos[v * 3] - d * Math.sin(UP) * 0.6, pos[v * 3 + 1] - d, pos[v * 3 + 2]); uv.push(uv[v * 2], uv[v * 2 + 1], uv[v * 2], uv[v * 2 + 1]); }
+      for (let i = 0; i < rim.length; i++) { const a = base + i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    }
+    const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); q.setIndex(idx); q.computeVertexNormals(); return q;
+  };
+  const DEEP = L * 0.55, holes = new THREE.Group(); holes.name = 'trim'; holes.position.copy(g.position);
   for (const s of [-1, 1]) {
-    const lid = new THREE.ExtrudeGeometry(wedge, { depth: o.half * 2, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 2 }).translate(0, 0, s * o.z - o.half), P = lid.attributes.position, uv = new Float32Array(P.count * 2);
-    for (let i = 0; i < P.count; i++) { const t = mod.top(o.x + Math.min(L, Math.max(0, P.getX(i))), P.getZ(i)); if (t) uv.set(t.uv, i * 2); } lid.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    const pod = new THREE.Mesh(lid, new THREE.MeshBasicMaterial() as THREE.Material); pod.userData.wear = true; hold.add(pod, new THREE.Mesh(front(o.half * 1.94, DEEP * 0.88, 0.0045, s * o.z), MAT.black), new THREE.Mesh(front(o.half * 1.7, DEEP * 0.66, 0.0085, s * o.z), MAT.lens));
+    const z0 = s * o.z - o.half, z1 = s * o.z + o.half, pod = new THREE.Mesh(sheet(o.x, o.x + L, z0, z1, 0.0024, DEEP), new THREE.MeshBasicMaterial() as THREE.Material); pod.userData.wear = true;
+    holes.add(new THREE.Mesh(sheet(o.x - GAP, o.x + L + GAP, z0 - GAP, z1 + GAP, 0.0009, 0), MAT.dark));
+    const drop = y(o.x + L, s * o.z) - at.p[1], face = (w: number, h: number, out: number) => new RoundedBoxGeometry(0.006, h, w, 3, 0.002).translate(out, -DEEP / 2, 0).rotateZ(-UP * 0.55).translate(L, drop + 0.001, s * o.z);
+    g.add(pod, new THREE.Mesh(face(o.half * 1.92, DEEP * 0.9, 0.0015), MAT.black), new THREE.Mesh(face(o.half * 1.66, DEEP * 0.66, 0.005), MAT.lens));
   }
-  g.traverse((q) => { q.userData.ghost = true; }); mod.shell.add(g); mod.lamps = g; mod.lampUp = UP;
+  g.traverse((q) => { q.userData.ghost = true; }); holes.traverse((q) => { q.userData.ghost = true; }); mod.shell.add(holes, g); mod.lamps = g; mod.lampUp = UP;
 }

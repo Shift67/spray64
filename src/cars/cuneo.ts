@@ -1,50 +1,64 @@
 import { moddable, popups } from './split';
-import { Kit, MAT, archCuts, curve, hull, lerp, smooth, type Face, type V3, type Wheels } from './kit';
+import { Kit, MAT, archCuts, bent, lerp, loft, smooth, type Face, type V3, type Wheels } from './kit';
 
-/** TORELLI CUNEO：一刀切出來的楔形。車頭到車頂幾乎一直線，後輪拱是斜切的梯形，乾乾淨淨沒有尾翼 */
+/** TORELLI CUNEO：一刀切出來的楔形。車頭到車頂幾乎一直線，腰上一條銳利的稜線，後輪拱斜切，乾乾淨淨沒有尾翼 */
 export function buildCuneo() {
-  const k = new Kit(), W: Wheels = { xf: 0.525, xr: -0.625, y: 0.139, r: 0.139, arch: 0.158, z: 0.372 }, LZ = 0.45, SILL = 0.074;
-  const topLine = curve([[-1, 0.365], [-0.98, 0.378], [-0.7, 0.402], [-0.4, 0.404], [-0.1, 0.388], [0.2, 0.366], [0.5, 0.328], [0.8, 0.256], [0.95, 0.206], [1, 0.18]]);
-  const planW = curve([[-1, 0.395], [-0.9, 0.42], [-0.62, 0.44], [-0.3, 0.432], [0.1, 0.415], [0.5, 0.41], [0.8, 0.392], [0.95, 0.37], [1, 0.35]]);
-  const side = (x: number, y: number) => planW(x) * (1 - 0.075 * smooth(0.22, 0.07, y) - 0.11 * smooth(0.26, 0.42, y));
-  const h = hull({
-    wheels: W, lz: LZ, sill: SILL, low: (x) => SILL + 0.06 * smooth(-0.82, -1, x), archLine: 0.306, side,
+  const k = new Kit(), W: Wheels = { xf: 0.575, xr: -0.605, y: 0.15, r: 0.15, arch: 0.169, z: 0.368 }, LZ = 0.46;
+  const edge = bent([[-1, 0.402], [-0.6, 0.404], [-0.2, 0.388], [0.45, 0.364], [0.6, 0.346], [0.78, 0.292], [1, 0.196]], 0.05), crease = bent([[-1, 0.338], [-0.6, 0.345], [0.3, 0.332], [0.6, 0.33], [0.78, 0.278], [1, 0.17]], 0.05);
+  const plan = bent([[-1, 0.93], [-0.85, 0.985], [-0.6, 1], [0, 0.965], [0.55, 0.985], [0.78, 0.94], [1, 0.82]], 0.08);
+  const h = loft({
+    wheels: W, lz: LZ, archRow: 1, lip: 0.004, lipW: 0.1, low: (x) => 0.08 + 0.075 * smooth(-0.8, -1, x),
+    rows: [{ y: () => 0.08, w: (x) => 0.408 * plan(x) }, { y: crease, w: (x) => 0.456 * plan(x) }, { y: edge, w: (x: number) => lerp(0.4, 0.392, smooth(0, 0.6, x)) * plan(x) }],
     // 前輪拱上緣是平的；後輪拱前低後高，斜斜切一刀
-    arch: (front, d) => (front ? Math.min(0.99, (1 - Math.abs(d)) * 3.4) : Math.min(1.05 - 0.09 * (d + 1), (1 - Math.abs(d)) * 3)),
-    top: (x, zn) => topLine(x) - 0.01 * zn * zn - 0.02 * smooth(0.8, 1, Math.abs(zn)), bend: (x, y, zn) => smooth(-0.9, -1, x) * (0.02 * zn * zn + 0.09 * smooth(0.27, 0.1, y)) - smooth(0.86, 1, x) * (0.05 * zn * zn + 0.05 * smooth(0.15, 0.08, y)),
+    arch: (front, d) => (front ? Math.min(0.99 - 0.12 * Math.max(0, d), (1 - Math.abs(d)) * 3.2) : Math.min(1.0 - 0.13 * smooth(-0.1, 1, d) - 0.04 * smooth(-0.4, -1, d), (1 - Math.abs(d)) * (d > 0 ? 2.3 : 3.4))),
+    crown: (_x, zn) => (1 - Math.abs(zn) ** 3) * 0.006,
+    bend: (x, y, zn) => smooth(-0.93, -1, x) * (0.016 * zn * zn + 0.13 * smooth(0.34, 0.1, y)) - smooth(0.88, 1, x) * (0.055 * zn * zn + 0.075 * smooth(0.17, 0.08, y)),
   });
-  const DX: [number, number] = [-0.975, -0.83], DZ = 0.29;
-  k.shell('body', { lx: 1, hy: 0.14, lz: LZ, r: 0.026, nx: 110, ny: 34, nz: 40, xs: [...archCuts(W), ...DX], zs: [-DZ, DZ], flat: true, map: h.map, h: h.h });
-  const CX = 0.6, CZ = 0.32;
+  const DX: [number, number] = [-0.978, -0.84], DZ = 0.29;
+  k.shell('body', { lx: 1, hy: 0.14, lz: LZ, r: 0.012, nx: 110, ny: 34, nz: 40, xs: [...archCuts(W), ...DX, 0.6, 0.78], zs: [-DZ, DZ], hs: h.hs, flat: true, map: h.map, h: h.h });
+
+  // 座艙：全是平面。前窗接著車頭往上，車頂很短，後面斜到尾巴
+  const CX = 0.6, CZ = 0.33;
   k.shell('cabin', {
-    lx: CX, hy: 0.14, lz: CZ, r: 0.034, ry: 0.024, nx: 44, nz: 26,
+    lx: CX, hy: 0.14, lz: CZ, r: 0.016, ry: 0.014, nx: 44, nz: 26,
     map(cx, y, cz) {
       const u = cx / CX, v = cz / CZ; y = Math.max(0, y);
-      const x = lerp(lerp(-0.82, -0.3, y), lerp(0.44, -0.02, y), (u + 1) / 2) - 0.03 * v * v * smooth(0, 1, u);
-      return [x, lerp(0.33, 0.508 - 0.014 * (u - 0.4) ** 2 - 0.008 * v * v, y), v * lerp(0.37, 0.215, Math.pow(y, 1.05)) * lerp(0.9, 1, smooth(-1.05, -0.1, u))];
+      const x = lerp(lerp(-0.94, -0.235, y), lerp(0.53, 0.0, y), (u + 1) / 2) - 0.03 * v * v * smooth(0, 1, u);
+      return [x, lerp(0.335, 0.52 - 0.004 * (1 - u) ** 2 - 0.006 * v * v, y), v * lerp(0.382, 0.232, y) * lerp(0.86, 1, smooth(-1.05, -0.2, u))];
     },
   });
   const cab = (f: Face) => (a: number, b: number): V3 => k.at('cabin', f)(a * (f === 'front' || f === 'rear' ? CZ : CX), b);
-  k.patch('glass', MAT.glass, cab('front'), [-0.94, 0.94], [0.2, 0.95], [1, 0.6, 0], 20, 1.2, 40);
-  k.patch('trim', MAT.black, cab('rear'), [-0.5, 0.5], [0.66, 0.92], [-1, 0.6, 0], 20, 1.2, 30);
-  for (const f of ['left', 'right'] as Face[]) { const o: V3 = [0, 0.4, f === 'left' ? 1 : -1]; k.patch('glass', MAT.glass, cab(f), [-0.08, 0.95], [0.3, 0.9], o, 20, 1.2, 36); k.patch('trim', MAT.black, cab(f), [-0.52, -0.16], [0.46, 0.86], o, 5, 1.2, 24); }
-
-  const F = k.atY('body', 'front'), R = k.atY('body', 'rear'), T = k.at('body', 'top'), fo: V3 = [1, 0, 0], ro: V3 = [-1, 0, 0], up: V3 = [0, 1, 0];
-  k.patch('trim', MAT.black, F, [-0.3, 0.3], [0.09, 0.126], fo, 16);
-  k.patch('trim', MAT.black, R, [-0.37, 0.37], [0.24, 0.344], ro, 18); k.patch('trim', MAT.gun, R, [-0.085, 0.085], [0.262, 0.322], ro, 14, 2);
-  for (let i = 0; i < 5; i++) k.patch('trim', MAT.black, T, [-0.86 + i * 0.045, -0.838 + i * 0.045], [-0.16, 0.16], up, 18, 1.2, 14); // 引擎蓋百葉
-  for (const s of [-1, 1]) {
-    const S = k.atY('body', s > 0 ? 'left' : 'right');
-    k.patch('lights', MAT.amber, F, [s * 0.33, s * 0.23], [0.136, 0.162], fo, 14, 1.6); k.patch('lights', MAT.lens, F, [s * 0.215, s * 0.12], [0.136, 0.162], fo, 14, 1.6);
-    for (const [z, m] of [[0.33, MAT.amber], [0.255, MAT.red], [0.18, MAT.red]] as const) k.patch('lights', m, R, [s * (z + 0.032), s * (z - 0.032)], [0.262, 0.322], ro, 16, 2.4); // 左右各三塊
-    k.patch('trim', MAT.black, (a, b) => S(a, 0.268 - (0.012 + 0.075 * smooth(-0.02, -0.4, a)) * (1 - b)), [-0.4, 0.02], [0, 1], [0, 0, s], 14, 1.3, 30); // 門上往後變寬的導風口
-    for (const z of [0.1, 0.05]) k.pipe([-0.965, 0.13, s * z], 0.018, 0.07);
+  k.win(cab('front'), [[-0.95, 0.2], [0.95, 0.2], [0.93, 0.965], [-0.93, 0.965]], [1, 0.6, 0], 0.03, 40, 40);
+  // 引擎蓋：黑色中脊加一排橫百葉，前端是小小的直立後窗
+  const rear = cab('rear'); k.pane('trim', MAT.black, rear, [[-0.5, 0.36], [0.5, 0.36], [0.62, 0.93], [-0.62, 0.93]], [-1, 0.6, 0], 40, 0.8, 36);
+  for (let i = 0; i < 7; i++) { const b = 0.42 + i * 0.062, w = 0.47 + i * 0.012, p = rear(0, b), q = rear(w, b); k.box(MAT.ink, [0.03, 0.006, Math.abs(q[2]) * 2], [p[0], p[1] + 0.009, 0], 0.002, [0, 0, 0.42]); }
+  k.pane('glass', MAT.glass, rear, [[-0.56, 0.85], [0.56, 0.85], [0.58, 0.92], [-0.58, 0.92]], [-1, 0.6, 0], 30, 2, 24);
+  for (const f of ['left', 'right'] as Face[]) {
+    const s = f === 'left' ? 1 : -1, o: V3 = [0, 0.4, s];
+    k.win(cab(f), [[0.12, 0.27], [0.93, 0.2], [0.86, 0.93], [-0.02, 0.93]], o, 0.05, 40, 30); // 大片的梯形側窗
+    k.win(cab(f), [[-0.24, 0.33], [0.07, 0.29], [-0.08, 0.9], [-0.42, 0.86]], o, 0.09, 30, 24);
+    // 肩上的方形進氣箱：前面開口，往後收掉
+    k.shell(`scoop${s > 0 ? 'l' : 'r'}`, { lx: 0.18, hy: 0.05, lz: 0.055, r: 0.006, nx: 10, ny: 6, nz: 6, map: (x, y, z) => { const t = (x + 0.18) / 0.36, top = lerp(0.392, 0.474, t); return [x - 0.44 - 0.035 * Math.max(0, y) * t, lerp(0.372, top, y), s * (lerp(0.33, 0.342, t) - 0.055 * Math.max(0, y)) + z * lerp(0.75, 1, t)]; } });
+    const mouth = k.at(s > 0 ? 'scoopl' : 'scoopr', 'front'); k.pane('trim', MAT.black, mouth, [[-0.046, 0.24], [0.046, 0.24], [0.046, 0.9], [-0.046, 0.9]], [1, 0.2, 0], 20, 1, 10); for (const b of [0.42, 0.58, 0.74]) k.pane('trim', MAT.gun, mouth, [[-0.044, b], [0.044, b], [0.044, b + 0.05], [-0.044, b + 0.05]], [1, 0.2, 0], 20, 2, 6);
   }
-  k.as('under', () => k.floor('body', h.low));
-  k.mirror(0.24, 0.392, 0.4, [0.026, 0.018, 0.028]);
-  k.as('front', () => k.box(MAT.black, [0.07, 0.016, 0.62], [0.925, 0.078, 0], 0.006)); k.as('rear', () => k.box(MAT.black, [0.08, 0.03, 0.56], [-0.9, 0.12, 0], 0.006));
-  for (const s of ['body-left', 'body-right']) k.line(s, [[0.29, 0.98], [0.27, 0.14], [-0.2, 0.14], [-0.27, 0.6], [-0.2, 0.98]]);
-  k.line('body-top', [[0.46, -0.36], [0.92, -0.32], [0.92, 0.32], [0.46, 0.36]]); k.line('body-top', [[-0.3, -0.3], [-0.6, -0.3], [-0.6, 0.3], [-0.3, 0.3]]);
-  for (const s of [-1, 1]) k.line('body-top', [[0.62, s * 0.17], [0.745, s * 0.17], [0.745, s * 0.325], [0.62, s * 0.325]], 0.0053, true);
-  const model = moddable(k, W, { sill: SILL, half: 0.42, rim: 'tri', tyre: 0.058, deck: [...DX, DZ, -0.9] }); popups(model, { x: 0.625, z: 0.248, half: 0.07, len: 0.115 }); return model;
+
+  const F = k.atY('body', 'front'), R = k.atY('body', 'rear'), fo: V3 = [1, 0, 0], ro: V3 = [-1, 0, 0];
+  k.pane('trim', MAT.black, F, [[-0.31, 0.09], [0.31, 0.09], [0.33, 0.118], [-0.33, 0.118]], fo, 24, 1, 36);
+  k.pane('trim', MAT.black, R, [[-0.115, 0.262], [0.115, 0.262], [0.115, 0.338], [-0.115, 0.338]], ro, 26, 1, 16); k.pane('trim', MAT.dull, R, [[-0.095, 0.27], [0.095, 0.27], [0.095, 0.322], [-0.095, 0.322]], ro, 20, 2, 16); k.pane('trim', MAT.black, R, [[-0.37, 0.175], [0.37, 0.175], [0.385, 0.235], [-0.385, 0.235]], ro, 30, 1, 36);
+  for (const s of [-1, 1]) {
+    const S = k.atY('body', s > 0 ? 'left' : 'right'), o: V3 = [0, 0, s];
+    k.pane('trim', MAT.black, F, [[s * 0.352, 0.13], [s * 0.09, 0.13], [s * 0.09, 0.162], [s * 0.352, 0.162]], fo, 24, 1, 24); k.pane('lights', MAT.amber, F, [[s * 0.346, 0.134], [s * 0.225, 0.134], [s * 0.225, 0.158], [s * 0.346, 0.158]], fo, 24, 2, 14); k.pane('lights', MAT.lens, F, [[s * 0.218, 0.134], [s * 0.096, 0.134], [s * 0.096, 0.158], [s * 0.218, 0.158]], fo, 24, 2, 14);
+    // 尾燈：斜邊梯形黑框，裡面橘、紅、紅三格
+    k.pane('trim', MAT.black, R, [[s * 0.392, 0.27], [s * 0.128, 0.262], [s * 0.128, 0.338], [s * 0.37, 0.338]], ro, 26, 1, 24);
+    for (const [a, b, m] of [[0.378, 0.305, MAT.amber], [0.299, 0.222, MAT.red], [0.216, 0.138, MAT.red]] as const) k.pane('lights', m, R, [[s * a, 0.278], [s * b, 0.272], [s * b, 0.33], [s * (a - (a > 0.35 ? 0.014 : 0)), 0.33]], ro, 22, 2.4, 12);
+    // 門上往後張開的三角導風口
+    k.pane('trim', MAT.black, S, [[-0.36, 0.182], [0.1, 0.306], [0.1, 0.314], [-0.4, 0.322]], o, 60, 1.2, 40); k.pane('trim', MAT.ink, S, [[-0.352, 0.2], [-0.12, 0.262], [-0.12, 0.296], [-0.386, 0.306]], o, 40, 2, 20);
+    for (const z of [0.105, 0.055]) k.pipe([-0.9, 0.128, s * z], 0.019, 0.08);
+    k.pane('trim', MAT.black, S, [[0.3, 0.086], [-0.32, 0.086], [-0.32, 0.1], [0.3, 0.1]], o, 40, 1.2, 24);
+  }
+  k.as('under', () => k.floor('body', h.low)); k.mirror(0.3, 0.402, 0.41, [0.03, 0.017, 0.03]);
+  k.as('front', () => k.box(MAT.black, [0.07, 0.014, 0.62], [0.9, 0.08, 0], 0.005)); k.as('rear', () => k.box(MAT.black, [0.07, 0.022, 0.6], [-0.87, 0.125, 0], 0.006));
+  for (const s of ['body-left', 'body-right']) k.line(s, [[0.34, 0.99], [0.33, 0.5], [0.3, 0.06], [-0.2, 0.06], [-0.31, 0.5], [-0.24, 0.99]]);
+  k.line('body-top', [[0.56, -0.115], [0.93, -0.105], [0.93, 0.105], [0.56, 0.115]], 0.0053, true); k.line('body-top', [[-0.94, -0.3], [-0.72, -0.34], [-0.72, 0.34], [-0.94, 0.3]]);
+  const model = moddable(k, W, { sill: 0.08, half: 0.43, rim: 'dial', tyre: 0.062, deck: [...DX, DZ, -0.91] }); popups(model, { x: 0.65, z: 0.222, half: 0.088, len: 0.11 }); return model;
 }
