@@ -1,3 +1,4 @@
+import { moddable } from './split';
 import { Kit, MAT, archCuts, bell, curve, hull, lerp, smooth, type Face, type V3, type Wheels } from './kit';
 
 /** KUROSE MOCHI：方正短小的三門掀背，車身直接鼓出來的方形輪拱、車頂鴨尾 */
@@ -30,7 +31,6 @@ export function buildMochi() {
       return [x, lerp(0.41, 0.705 - 0.014 * (u + 0.05) ** 2 - 0.018 * v * v, h), v * lerp(0.378, 0.302, Math.pow(h, 1.15)) * lerp(0.95, 1, smooth(-1.1, -0.4, u))];
     },
   });
-  k.wing('spoiler', { x: -0.846, y: 0.69, span: 0.288, chord: 0.17, thick: 0.016, tilt: 0.05, sweep: 0.012, droop: 0.03 });
 
   const cab = (f: Face) => (a: number, b: number): V3 => k.at('cabin', f)(a * (f === 'front' || f === 'rear' ? CZ : CX), b);
   k.patch('glass', MAT.glass, cab('front'), [-0.89, 0.89], [0.2, 0.9], [1, 0.5, 0], 10, 1.2, 40);
@@ -64,21 +64,20 @@ export function buildMochi() {
   // 前下巴
   const lip: [number, number][] = [], w0 = 0.405;
   for (let i = 0; i <= 20; i++) { const z = lerp(-w0, w0, i / 20); lip.push([1.004 - 0.085 * (z / w0) ** 2 - 0.05 * Math.abs(z / w0) ** 10, z]); }
-  k.plate(MAT.black, 'plan', [...lip, [0.8, w0], [0.8, -w0]], 0.014, [0, 0.084, 0], 0.003);
-  k.floor('body', h.low);
+  k.as('front', () => k.plate(MAT.black, 'plan', [...lip, [0.8, w0], [0.8, -w0]], 0.014, [0, 0.084, 0], 0.003));
+  k.as('under', () => k.floor('body', h.low));
   k.mirror(0.33, 0.5, 0.428, [0.036, 0.028, 0.036]);
   for (const s of [-1, 1]) {
-    k.box(MAT.black, [0.84, 0.024, 0.04], [-0.008, 0.09, s * 0.398], 0.004);
+    k.as('skirt', () => k.box(MAT.black, [0.84, 0.024, 0.04], [-0.008, 0.09, s * 0.398], 0.004));
     // 車側防撞條與門把
     k.patch('trim', MAT.black, k.atY('body', s > 0 ? 'left' : 'right'), [-0.33, 0.33], [0.258, 0.276], [0, 0, s], 18, 1.6, 20);
     k.patch('trim', MAT.black, k.atY('body', s > 0 ? 'left' : 'right'), [-0.25, -0.15], [0.392, 0.41], [0, 0, s], 8, 1.4, 10);
   }
-  k.wheels(W, 'eight', 0.058);
 
   for (const s of ['body-left', 'body-right']) k.line(s, [[0.33, 0.99], [0.345, 0.5], [0.33, 0.1], [-0.25, 0.1], [-0.31, 0.3], [-0.315, 0.99]]);
   k.line('body-top', [[0.44, -0.355], [0.7, -0.335], [0.9, -0.3], [0.93, -0.27], [0.935, 0], [0.93, 0.27], [0.9, 0.3], [0.7, 0.335], [0.44, 0.355]]);
   k.line('body-rear', [[-0.35, 0.99], [-0.35, 0.56], [0.35, 0.56], [0.35, 0.99]]);
   // 引擎蓋上兩道進氣孔
   for (const s of [-1, 1]) k.patch('trim', MAT.black, k.at('body', 'top'), [0.6, 0.72], [s * 0.1, s * 0.22], [0, 1, 0], 8, 1.2, 12);
-  return k.finish();
+  return moddable(k, W, { sill: SILL, half: 0.405, rim: 'eight', tyre: 0.058, deck: [-0.84, -0.69, 0.265, -0.765], wing: 'mochiw' });
 }

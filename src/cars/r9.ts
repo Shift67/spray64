@@ -1,3 +1,4 @@
+import { moddable } from './split';
 import { Kit, MAT, archCuts, bell, curve, flares, hull, lerp, smooth, type Face, type V3, type Wheels } from './kit';
 
 /** KUROSE R9：長車頭短車尾的雙門跑車，鎖螺絲的寬體輪拱、四顆圓尾燈、大尾翼 */
@@ -30,8 +31,6 @@ export function buildR9() {
       return [x, lerp(0.33, 0.578 - 0.016 * (u - 0.1) ** 2 - 0.016 * v * v, h), v * lerp(0.392, 0.292, Math.pow(h, 1.1)) * lerp(0.9, 1, smooth(-1.1, -0.2, u))];
     },
   });
-  const X = -0.9, Y = 0.565, SPAN = 0.42;
-  k.wing('wing', { x: X, y: Y, span: SPAN, chord: 0.19, thick: 0.013, tilt: 0.16 });
   flares(k, W, side);
 
   const cab = (f: Face) => (a: number, b: number): V3 => k.at('cabin', f)(a * (f === 'front' || f === 'rear' ? CZ : CX), b);
@@ -64,16 +63,12 @@ export function buildR9() {
   // 深前下巴（分隔板），跟著車頭俯視弧線
   const chin: [number, number][] = [], w0 = 0.425;
   for (let i = 0; i <= 24; i++) { const z = lerp(-w0, w0, i / 24); chin.push([1.022 - 0.085 * (z / w0) ** 2 - 0.05 * Math.abs(z / w0) ** 10, z]); }
-  k.plate(MAT.black, 'plan', [...chin, [0.78, w0], [0.78, -w0]], 0.012, [0, 0.066, 0], 0.003);
-  k.floor('body', h.low);
+  k.as('front', () => k.plate(MAT.black, 'plan', [...chin, [0.78, w0], [0.78, -w0]], 0.012, [0, 0.066, 0], 0.003));
+  k.as('under', () => k.floor('body', h.low));
   k.mirror(0.13, 0.42, 0.425);
   for (const s of [-1, 1]) {
-    k.box(MAT.black, [0.8, 0.02, 0.05], [0.012, 0.08, s * 0.417], 0.002); // 側裙
-    // 尾翼支柱與端板
-    k.plate(MAT.black, 'side', [[-0.055, 0], [0.045, 0], [0.03, 0.146], [-0.035, 0.154]], 0.012, [X, 0.385, s * 0.27 - 0.006], 0);
-    k.plate(MAT.black, 'side', [[-0.115, -0.045], [0.1, -0.055], [0.115, 0.01], [0.08, 0.03], [-0.115, 0.05]], 0.008, [X, Y, s * SPAN - 0.004]);
+    k.as('skirt', () => k.box(MAT.black, [0.8, 0.02, 0.05], [0.012, 0.08, s * 0.417], 0.002));
   }
-  k.wheels(W, 'seven');
 
   for (const s of ['body-left', 'body-right']) {
     k.line(s, [[0.215, 0.985], [0.225, 0.5], [0.2, 0.1], [-0.29, 0.1], [-0.33, 0.3], [-0.34, 0.985]]);
@@ -82,5 +77,5 @@ export function buildR9() {
   // 引擎蓋、行李廂蓋
   k.line('body-top', [[0.22, -0.36], [0.6, -0.335], [0.9, -0.3], [0.925, -0.27], [0.93, 0], [0.925, 0.27], [0.9, 0.3], [0.6, 0.335], [0.22, 0.36]]);
   for (const s of [-1, 1]) k.line('body-top', [[-0.8, s * 0.34], [-0.97, s * 0.33]]);
-  return k.finish();
+  return moddable(k, W, { sill: 0.085, half: 0.43, rim: 'seven', tyre: 0.06, deck: [-0.975, -0.81, 0.3, -0.9], wing: 'r9w' });
 }

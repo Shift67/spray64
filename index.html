@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>1:64 噴漆工坊</title>
-<meta name="claude:search" content="1:64 噴漆工坊：3D 噴漆小遊戲原型。五台虛構模型車任選，插在握把上一面一面噴滿，最後撕掉膠帶露出隱藏配色。暖色檯燈、微距景深。又名模型車噴漆、小車塗裝、spray paint die-cast car game。">
+<meta name="claude:search" content="1:64 噴漆工坊：3D 噴漆小遊戲原型。接委託、拆紙箱、換輪框、鋸尾翼、噴漆、貼水貼，改好寄回去賺錢。車都是虛構的。暖色檯燈、微距景深。又名模型車噴漆、小車塗裝、spray paint die-cast car game。">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0b0908">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Ccircle cx='4' cy='4' r='4' fill='%23E5381B'/%3E%3C/svg%3E">
@@ -28,12 +28,12 @@
   #home h1 { margin: 0; font-size: 20px; line-height: 1; font-weight: 700; align-self: flex-start; } #home h1 svg { display: block; width: 168px; margin-bottom: 10px; } #home h1 span { letter-spacing: .36em; }
   .deck { container-type: inline-size; }
   .name { display: flex; align-items: baseline; gap: 10px; min-height: 34px; white-space: nowrap; } .name b { font-size: 22px; font-size: clamp(18px, (100cqw - 125px) / 8.4, 26px); line-height: 34px; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .name span { font-size: 15px; color: #b5afa8; } .name em { margin-left: auto; font-size: 34px; line-height: 1; font-weight: 800; font-style: normal; color: #E5381B; }
-  .cars { display: flex; margin: 10px 0 16px; min-height: 56px; }
-  .cars button { flex: 1; min-width: 0; height: 56px; padding: 0 5px 8px; border: 0; background: none; position: relative; cursor: pointer; display: flex; align-items: flex-end; justify-content: center; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .cars { display: flex; margin: 10px 0 14px; min-height: 56px; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
+  .cars button { flex: 1 0 74px; max-width: 110px; height: 56px; padding: 0 5px 8px; border: 0; background: none; position: relative; cursor: pointer; display: flex; align-items: flex-end; justify-content: center; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   .cars button::after { content: ""; position: absolute; left: 5px; right: 5px; bottom: 0; height: 3px; background: #5a5550; } .cars [aria-checked=true]::after { background: #E5381B; }
   .cars svg { width: 100%; max-width: 76px; display: block; fill: #98928b; fill-rule: evenodd; } .cars [aria-checked=true] svg { fill: #fff; } .cars small { font-size: 12px; line-height: 1.2; overflow: hidden; }
   .cars i { position: absolute; right: 5px; top: 0; font-size: 14px; line-height: 1; font-weight: 800; font-style: normal; color: #E5381B; }
-  .go { width: 100%; height: 56px; font-size: 18px; }
+  .go { width: 100%; height: 56px; font-size: 18px; } .two { display: flex; gap: 10px; margin-top: 10px; } .two .line { flex: 1; background: #0b0908; padding: 0 8px; white-space: nowrap; } .two i { display: inline-block; min-width: 20px; margin-left: 8px; padding: 3px 0; box-sizing: border-box; background: #E5381B; font-style: normal; font-size: 14px; text-align: center; } .money { margin-left: 8px; font-size: 14px; font-weight: 400; color: #b5afa8; font-variant-numeric: tabular-nums; }
   @media (min-aspect-ratio: 9/10) {
     #home { padding-left: calc(28px + env(safe-area-inset-left)); } .deck { width: 320px; }
   }
@@ -46,22 +46,24 @@
   #top.dim { opacity: .3; } #top button { pointer-events: auto; }
   .mute, .back { width: 48px; height: 48px; border: 0; padding: 0; background: none; display: grid; place-items: center; cursor: pointer; filter: drop-shadow(0 0 3px #000) drop-shadow(0 0 1px #000); touch-action: manipulation; } .mute { margin-left: auto; }
   .mute[aria-pressed=true] .on, .mute[aria-pressed=false] .off { display: none; }
-  .sure { display: flex; align-items: center; gap: 8px; margin-left: 8px; } .sure span { font-size: 16px; font-weight: 600; margin-right: 4px; } .sure button { padding: 0 16px; } .sure .line { background: #0b0908; }
 
-  #ui { position: fixed; inset: 0; pointer-events: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  #ui > * { transition: opacity .18s; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
-  #ui.dim > :not(.prog, .next, .runs) { opacity: .3; } #ui.asking .prog { visibility: hidden; } #ui.peeling > * { display: none; }
-  .colors { position: absolute; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; }
-  .colors button { width: 54px; height: 54px; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer; touch-action: manipulation; }
-  .colors i { width: 32px; height: 32px; border-radius: 50%; box-shadow: 0 0 0 1px #777; }
-  .colors [aria-checked=true] i { box-shadow: 0 0 0 3px #0b0908, 0 0 0 5px #fff; }
-  .prog { position: absolute; left: 50%; top: calc(16px + env(safe-area-inset-top)); transform: translateX(-50%); width: min(270px, 58vw); text-align: center; text-shadow: 0 1px 3px #000; pointer-events: none !important; }
-  .prog div { display: flex; gap: 5px; } .prog i { flex: 1; height: 8px; background: #6e6a65; position: relative; transition: flex-grow .3s; } .prog i.now { flex-grow: 3; } .prog i::after { content: ""; position: absolute; inset: 0; background: #E5381B; transform: scaleX(var(--v)); transform-origin: left; } .prog i.done::after { background: #fff; }
-  .prog strong { display: inline-block; margin-top: 10px; font-size: 40px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
-  .prog span { display: block; margin-top: 4px; font-size: 14px; line-height: 1.3; }
+  /* 噴漆間：上面是進度，下面是漆罐、膠帶、水貼 */
+  #booth { position: fixed; inset: 0; pointer-events: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #booth button { pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+  #booth .foot { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 0 calc(14px + env(safe-area-inset-bottom)); transition: opacity .18s; } #booth.dim .foot { opacity: .3; }
+  .info { position: absolute; left: 50%; top: calc(14px + env(safe-area-inset-top)); transform: translateX(-50%); text-align: center; text-shadow: 0 1px 3px #000; white-space: nowrap; } .info strong { display: block; font-size: 40px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; } .info span { font-size: 14px; }
+  .side { display: flex; justify-content: center; } .side .text { padding: 0 14px; text-shadow: 0 1px 3px #000; }
+  .tip { margin: 2px 16px 8px; text-align: center; font-size: 15px; text-shadow: 0 1px 3px #000; }
+  .row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 4px 12px; pointer-events: auto; align-items: center; touch-action: pan-x; } .row > :first-child { margin-left: auto; } .row > :last-child { margin-right: auto; } .row p { margin: 0 auto; }
+  .chip { flex: none; min-width: 48px; height: 48px; padding: 0 12px; border: 0; border-radius: 2px; background: #1c1a19; font-size: 15px; cursor: pointer; white-space: nowrap; touch-action: manipulation; } .row .accent { flex: none; }
+  [aria-pressed=true].chip, #booth .tabs [aria-pressed=true] { background: #fff; color: #0b0908; box-shadow: none; }
+  .can { flex: none; width: 60px; padding: 4px 0 0; border: 0; background: none; position: relative; cursor: pointer; display: flex; flex-direction: column; align-items: center; touch-action: manipulation; } .can svg { width: 44px; height: 78px; transition: transform .15s; } .can span { font-size: 12px; font-weight: 500; line-height: 1.3; white-space: nowrap; }
+  .can i { width: 44px; height: 3px; margin-top: 3px; background: #4a4642; position: relative; } .can i::after { content: ""; position: absolute; inset: 0; background: #fff; transform: scaleX(var(--v)); transform-origin: left; } .can em { position: absolute; right: 2px; top: 0; font-size: 12px; font-style: normal; }
+  .can[aria-pressed=true] svg { transform: translateY(-4px); } .can[aria-pressed=true]::before { content: ""; position: absolute; left: 4px; right: 4px; bottom: -5px; height: 3px; background: #E5381B; }
+  .row.gun { padding: 8px 12px 9px; }
+  .sheet { flex: none; width: 92px; height: 84px; padding: 0 4px; border: 0; border-radius: 2px; background: #55514c; position: relative; cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; font-size: 13px; } .sheet img { max-width: 80px; max-height: 44px; } .sheet em { position: absolute; right: 5px; top: 5px; font-style: normal; }
+  .tabs { display: flex; justify-content: center; gap: 8px; padding: 10px 12px 0; } .tabs button { flex: 0 1 132px; min-width: 0; padding: 0 6px; } .tabs .line { background: #0b0908; }
   .pop { animation: pop .5s cubic-bezier(.2, 1.6, .4, 1); } @keyframes pop { 0% { transform: scale(1); } 35% { transform: scale(1.6); } 100% { transform: scale(1); } }
-  .undo { position: absolute; bottom: calc(88px + env(safe-area-inset-bottom)); left: calc(12px + env(safe-area-inset-left)); }
-  .next { position: absolute; bottom: calc(88px + env(safe-area-inset-bottom)); right: calc(16px + env(safe-area-inset-right)); }
   .runs { position: absolute; right: calc(18px + env(safe-area-inset-right)); top: calc(60px + env(safe-area-inset-top)); height: 32px; display: flex; align-items: center; gap: 8px; color: #E5381B; font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; pointer-events: none !important; }
 
   #result { position: fixed; left: 0; right: 0; bottom: 0; box-sizing: border-box; background: #0b0908; border-top: 3px solid #E5381B; padding: 20px 20px calc(20px + env(safe-area-inset-bottom)); }
@@ -73,17 +75,16 @@
   .acts { display: flex; gap: 10px; } .acts button { flex: 1; padding: 0 6px; white-space: nowrap; }
   /* 橫式：進度移到左上，成績放右邊，中間整片留給車 */
   @media (min-aspect-ratio: 9/10) {
-    .prog { left: calc(68px + env(safe-area-inset-left)); transform: none; width: 200px; text-align: left; } .prog strong { font-size: 32px; margin-top: 9px; } .prog span { display: inline-block; margin: 0 0 0 10px; }
     #result { left: auto; top: 0; width: calc(340px + env(safe-area-inset-right)); border-top: 0; border-left: 3px solid #E5381B; padding: 20px calc(20px + env(safe-area-inset-right)) 20px 20px; display: flex; flex-direction: column; overflow-y: auto; }
     .head { margin-top: auto; } .grade { font-size: 84px; } .quip { font-size: 17px; } #result dl { margin: 14px 0; } #result dl div { padding: 5px 0; } .acts { margin-bottom: auto; }
   }
-  /* 手機橫放：顏色排左邊，按鈕排右邊 */
+  /* 手機橫放：工具排右邊 */
   @media (min-aspect-ratio: 9/10) and (max-height: 599px) {
-    .colors { left: calc(8px + env(safe-area-inset-left)); top: calc(60px + env(safe-area-inset-top)); bottom: auto; transform: none; flex-direction: column; } .colors button { width: 48px; height: min(48px, calc((100vh - 68px) / 6)); } .colors i { width: 28px; height: 28px; }
-    .next { bottom: calc(16px + env(safe-area-inset-bottom)); } .undo { left: auto; right: calc(8px + env(safe-area-inset-right)); bottom: calc(72px + env(safe-area-inset-bottom)); }
+    #booth .foot { left: auto; top: 50px; width: 312px; padding: 0 env(safe-area-inset-right) 10px 0; display: flex; flex-direction: column; justify-content: flex-end; } .side .text { padding: 0 10px; } .tip { margin-bottom: 4px; }
+    .info { left: calc(64px + env(safe-area-inset-left)); transform: none; text-align: left; } .info strong { font-size: 32px; } .runs { right: 330px; top: calc(12px + env(safe-area-inset-top)); }
+    #home .go { height: 48px; } #home h1 svg { width: 130px; margin-bottom: 6px; } #home h1 { font-size: 16px; }
   }
   @media (min-aspect-ratio: 9/10) and (min-height: 600px) {
-    .undo { bottom: calc(23px + env(safe-area-inset-bottom)); left: calc(50% - 262px); } .next { bottom: calc(23px + env(safe-area-inset-bottom)); right: calc(50% - 300px); }
     #result { width: 380px; padding: 72px 32px 40px; } #result dl { margin: 32px 0; } #result dl div { padding: 7px 0; } .grade { font-size: 140px; } .quip { font-size: 19px; } .head { flex-direction: column; align-items: flex-start; gap: 32px; }
   }
 
@@ -93,12 +94,18 @@
   #bench.dim .tray { opacity: .3; }
   .tray button { pointer-events: auto; -webkit-tap-highlight-color: transparent; } .tray .line { background: #0b0908; flex: 0 1 132px; min-width: 0; padding: 0 10px; white-space: nowrap; } .tray .accent { flex: 0 1 132px; min-width: 0; padding: 0 10px; white-space: nowrap; }
   .tray [aria-pressed=true] { background: #fff; color: #0b0908; box-shadow: none; }
+  .tray.many { flex-wrap: wrap; } .tray.many .line, .tray.many .accent { flex: 0 1 calc(33% - 8px); max-width: 150px; } .tray .can i { width: 30px; height: 30px; border-radius: 50%; margin: 0 0 6px; box-shadow: 0 0 0 1px #777; } .tray .can i::after { display: none; }
+  #say { position: fixed; left: 50%; top: calc(62px + env(safe-area-inset-top)); transform: translateX(-50%); max-width: calc(100vw - 32px); box-sizing: border-box; text-align: center; pointer-events: none; text-shadow: 0 1px 3px #000, 0 0 8px #000; } #say b { font-size: 17px; line-height: 1.4; font-weight: 700; display: block; text-wrap: balance; } #say span { display: block; width: 180px; height: 6px; margin: 8px auto 0; background: #5a5550; } #say i { display: block; height: 100%; background: #E5381B; transform-origin: left; }
+  #pin { position: fixed; z-index: 2; left: calc(56px + env(safe-area-inset-left)); top: calc(10px + env(safe-area-inset-top)); height: 44px; padding: 0 14px; border: 0; border-radius: 1px; background: #e6e0cf; color: #16130f; font-size: 15px; cursor: pointer; transform: rotate(-2deg); }
+  .tray.parts { max-height: 46vh; overflow-y: auto; } .part small.warn { color: #ff7a5c; font-weight: 700; }
   .tray.parts { flex-wrap: wrap; } .tray .part { position: relative; flex: 0 1 108px; min-width: 92px; padding: 0 0 8px; border: 0; border-radius: 2px; background: #1c1a19; cursor: pointer; touch-action: manipulation; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 14px; }
   .part img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; border-radius: 2px 2px 0 0; } .part small { font-size: 12px; font-weight: 400; color: #b5afa8; font-variant-numeric: tabular-nums; } .part em { position: absolute; right: 6px; top: 6px; font-style: normal; font-size: 13px; }
   .tray.parts .line { height: auto; min-height: 48px; flex-basis: 108px; }
   @media (min-aspect-ratio: 9/10) and (max-height: 599px) {
     .tray { left: auto; top: 56px; width: 128px; flex-direction: column; justify-content: center; align-items: stretch; overflow-y: auto; box-sizing: content-box; padding-bottom: 12px; } .tray .line, .tray .accent { flex: 0 0 48px; }
-    .tray.parts { width: 204px; flex-direction: row; justify-content: flex-end; align-content: center; } .tray .part { flex: 0 0 98px; } .part img { aspect-ratio: 2 / 1; }
+    .tray.many { width: 224px; flex-direction: row; justify-content: flex-end; align-content: center; } .tray.many .line, .tray.many .accent { flex: 0 0 106px; height: 48px; }
+    body:has(#booth:not([hidden])) .kept:not(.bad) { display: none; }
+    .tray.parts { width: 204px; flex-direction: row; justify-content: flex-end; align-content: safe center; } .tray .part { flex: 0 0 98px; } .part img { aspect-ratio: 2 / 1; }
   }
   .kept { font-size: 13px; color: #b5afa8; opacity: 0; pointer-events: none; margin-left: 4px; text-shadow: 0 1px 3px #000; } .kept.pop { animation: kept 2.4s; } .kept.bad { opacity: 1; animation: none; color: #fff; }
   .back[hidden] ~ .kept { display: none; } #keep-open.bad { color: #ff5a3c; }
@@ -107,14 +114,24 @@
   #keep { box-sizing: border-box; width: min(400px, calc(100vw - 32px)); padding: 24px 20px 20px; border: 0; border-top: 3px solid #E5381B; border-radius: 0; background: #151312; color: #fff; } #keep::backdrop { background: rgba(0, 0, 0, .6); }
   #keep h2 { margin: 0; font-size: 20px; line-height: 1.3; } #keep .when { margin: 4px 0 0; color: #b5afa8; } #keep .msg { margin: 16px 0 20px; font-size: 15px; } #keep .acts { flex-wrap: wrap; } #keep .shut { flex-basis: 100%; }
 
+  /* 商店、倉庫、信箱 */
+  .page { position: fixed; inset: 0; z-index: 3; background: #131110; display: flex; flex-direction: column; } .page header { display: flex; align-items: center; gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; } .page h2 { margin: 0; font-size: 20px; } .page h2:empty { display: none; } .switch { display: flex; } .cash { margin-left: auto; font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .page nav { display: flex; gap: 6px; padding: 0 14px 10px; overflow-x: auto; scrollbar-width: none; } .list { flex: 1; overflow-y: auto; padding: 0 14px calc(20px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0 28px; align-content: start; }
+  .item { display: flex; align-items: center; gap: 14px; padding: 8px 0; border-top: 1px solid #2f2b28; } .txt { flex: 1; min-width: 0; } .txt b { display: block; font-size: 16px; } .txt small { color: #b5afa8; font-size: 13px; } .item .accent { min-width: 76px; padding: 0 12px; }
+  .pic { width: 84px; height: 64px; flex: none; display: grid; place-items: center; background: #1c1a19; overflow: hidden; } .pic img { width: 100%; height: 100%; object-fit: cover; } .pic img.flat { width: auto; height: auto; max-width: 70px; max-height: 44px; } .pic:has(.flat) { background: #55514c; } .pic svg { height: 58px; } .pic svg.car { width: 76px; height: auto; fill: #d5d0c8; fill-rule: evenodd; }
+  .list.store { display: block; } .board { margin-bottom: 26px; } .board h3 { margin: 0; padding: 6px 10px; background: #3a2c1f; font-size: 14px; } .things { display: flex; gap: 10px; overflow-x: auto; align-items: flex-end; padding: 6px 4px 0; min-height: 60px; } .thing { flex: none; width: 88px; display: flex; flex-direction: column; align-items: center; font-size: 13px; } .thing .pic { background: none; } .thing small { white-space: nowrap; max-width: 88px; overflow: hidden; text-overflow: ellipsis; } .thing em { font-style: normal; color: #b5afa8; font-size: 12px; } .thing .chip { height: 44px; padding: 0 8px; margin: 4px 0; } .none { color: #8f8a83; margin: auto 0 8px; }
+  .mailbox { gap: 14px; } .letter { background: #e6e0cf; color: #16130f; padding: 16px 16px 14px; } .letter h3 { margin: 0; font-size: 20px; } .from { margin: 2px 0 0; color: #5b5346; } .words { margin: 10px 0; font: 19px/1.5 "BiauKai", "DFKai-SB", "Kaiti TC", "KaiTi", "PingFang TC", serif; } .letter ul, .paper ul { margin: 0 0 8px; padding-left: 20px; } .mat { margin: 0 0 10px; font-size: 13px; color: #5b5346; } .foot2 { display: flex; align-items: center; justify-content: space-between; font-size: 17px; }
+  #note { box-sizing: border-box; width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; padding: 22px 20px 18px; border: 0; border-radius: 0; background: #e6e0cf; color: #16130f; } #note::backdrop { background: rgba(0, 0, 0, .6); } .paper { font: 19px/1.55 "BiauKai", "DFKai-SB", "Kaiti TC", "KaiTi", "PingFang TC", serif; } .paper h3 { margin: 10px 0 0; font-size: 19px; } .paper p { margin: 8px 0; } .paper .did { text-decoration: line-through; opacity: .5; } .sign { text-align: right; } #note .acts { flex-wrap: wrap; } #note .line { color: #16130f; box-shadow: inset 0 0 0 1px #6b6354; } #note .acts button { flex: 1 1 30%; } #note :focus-visible { outline-color: #16130f; }
+
   #hint { position: fixed; left: 50%; top: 45%; width: 64px; pointer-events: none; animation: swipe 2.2s ease-in-out infinite; }
   #hint.peel { animation-name: pull; } #hint.side { animation-name: pull-side; }
   @keyframes pull { 0% { transform: translate(-32px, -190px); opacity: 0; } 18% { opacity: 1; } 78% { opacity: 1; } 100% { transform: translate(-32px, 130px); opacity: 0; } }
   @keyframes pull-side { 0% { transform: translate(-170px, 0); opacity: 0; } 18% { opacity: 1; } 78% { opacity: 1; } 100% { transform: translate(100px, 0); opacity: 0; } }
   @keyframes swipe { 0% { transform: translate(-120px, 6px); opacity: 0; } 18% { opacity: 1; } 78% { opacity: 1; } 100% { transform: translate(60px, 34px); opacity: 0; } }
-  #hint.at { animation-duration: 1.7s; } #hint.up { animation-name: go-up; } #hint.down { animation-name: go-down; } #hint.saw { animation: go-saw 1.1s ease-in-out infinite; } #hint.flick { animation-name: go-flick; animation-duration: 1.2s; } #hint.hold { animation-name: go-hold; } #hint.cw { animation: go-round 1.5s linear infinite; } #hint.ccw { animation: go-round 1.5s linear infinite reverse; }
+  #hint.at { animation-duration: 1.7s; } #hint.up { animation-name: go-up; } #hint.down { animation-name: go-down; } #hint.saw { animation: go-saw 1.1s ease-in-out infinite; } #hint.slide { animation-name: go-slide; } #hint.tap { animation-name: go-hold; animation-duration: 1.2s; } #hint.flick { animation-name: go-flick; animation-duration: 1.2s; } #hint.hold { animation-name: go-hold; } #hint.cw { animation: go-round 1.5s linear infinite; } #hint.ccw { animation: go-round 1.5s linear infinite reverse; }
   @keyframes go-up { 0% { transform: translate(-22px, 20px); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { transform: translate(-22px, -120px); opacity: 0; } }
   @keyframes go-down { 0% { transform: translate(-22px, -20px); opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { transform: translate(-22px, 150px); opacity: 0; } }
+  @keyframes go-slide { 0% { transform: translate(-130px, 0); opacity: 0; } 18% { opacity: 1; } 80% { opacity: 1; } 100% { transform: translate(100px, 0); opacity: 0; } }
   @keyframes go-saw { 0%, 100% { transform: translate(-90px, 6px); } 50% { transform: translate(46px, 6px); } }
   @keyframes go-flick { 0% { transform: translate(-60px, 0); opacity: 0; } 25% { opacity: 1; } 60% { opacity: 1; } 100% { transform: translate(90px, 0); opacity: 0; } }
   @keyframes go-hold { 0%, 100% { transform: translate(-22px, 26px); opacity: .5; } 30%, 75% { transform: translate(-22px, 6px); opacity: 1; } }
@@ -131,9 +148,11 @@
 </script>
 </head>
 <body>
-<canvas id="view" aria-label="桌上的模型車。噴漆時按住拖曳，改裝時用手指轉螺絲、鋸、磨、上膠"></canvas>
+<canvas id="view" aria-label="桌上的模型車。按住車身拖曳噴漆，拖空白處轉車；改裝時用手指轉螺絲、鋸、磨、上膠"></canvas>
 <svg id="ring" viewBox="0 0 100 100" overflow="visible" aria-hidden="true"><circle cx="50" cy="50" r="50"/></svg>
-<div id="ui" hidden></div>
+<div id="booth" hidden></div>
+<div id="say" role="status" hidden><b></b><span><i></i></span></div>
+<button id="pin" hidden></button>
 <div id="bench" hidden><div class="tray"></div></div>
 <main id="home">
   <h1 aria-label="1:64 噴漆工坊">
@@ -144,6 +163,7 @@
     <div class="name" aria-live="polite"><b></b><span></span><em hidden></em></div>
     <div class="cars" role="radiogroup" aria-label="選一台車"></div>
     <button class="accent go" disabled>載入中</button>
+    <div class="two"><button class="line mail" disabled>接委託</button><button class="line shop" disabled>商店<span class="money"></span></button></div>
   </section>
 </main>
 <button id="keep-open" class="text">存檔</button>
@@ -153,6 +173,8 @@
   <div class="acts over" hidden><button class="accent yes">蓋掉</button><button class="line no">取消</button></div>
   <input type="file" accept=".txt,text/plain" hidden aria-label="選備份檔">
 </dialog>
+<div id="page" class="page" role="dialog" hidden></div>
+<dialog id="note" aria-label="紙條"></dialog>
 <div id="top"></div>
 <svg id="hint" hidden viewBox="0 0 48 60" fill="#0b0908" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M16 34V8a5 5 0 0 1 10 0v18l13 3.5a6 6 0 0 1 4.4 7L41 49a10 10 0 0 1-10 8h-7a11 11 0 0 1-9-4.600L5.500 40a4.500 4.500 0 0 1 7-5.500L16 38z"/></svg>
 <section id="result" hidden aria-label="成績" aria-live="polite"></section>

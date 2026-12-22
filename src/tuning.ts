@@ -83,20 +83,20 @@ export const tuning = {
   /** 漆滴立體感。調高：圓珠更凸、反光更強；調低：比較扁。 */
   dripBump: 2.2,
 
-  // ---------- 一塊一塊噴 ----------
-  /** 一面噴到多少比例才出現「這面好了」。調高：要噴更仔細才能換面；調低：隨便掃掃就能過，但分數會低。 */
-  sectionDone: 0.8,
-  /** 鏡頭貼近程度。調高：車更大、要噴更久；調低：看到更多車。 */
-  closeUp: 1,
-  /** 鏡頭移到下一塊的秒數。調高：慢慢滑過去；調低：節奏更快。 */
+  // ---------- 噴漆間 ----------
+  /** 噴漆時整台車佔畫面多寬。調高：車更大但空白處變少、難轉車；調低：車變小。 */
+  boothWidth: 0.9,
+  /** 兩指最多放大幾倍。 */
+  zoomMax: 3.4,
+  /** 放大時噴幅縮小的程度（0 到 1）。調高：放大後噴得很細；調低：放大後一樣是大刷子。 */
+  zoomFine: 0.55,
+  /** 鏡頭移到漏噴處的秒數。調高：慢慢滑過去；調低：節奏更快。 */
   moveSeconds: 0.85,
   /** 換車、開始噴時轉盤轉一圈的秒數。調高：轉得優雅但要等；調低：咻一下就換好，太低會看到車突然變掉。 */
   whirlSeconds: 0.75,
   /** 首頁的車自己轉多快（每秒幾度）。調高：轉得快、比較吵；調低：慢慢展示；0：不轉。 */
   homeSpin: 13,
-  /** 停手幾秒後，太薄的地方開始閃。調高：比較不提醒；調低：一停就提醒。 */
-  missAfter: 0.8,
-  /** 撕一條膠帶手指要滑多遠（螢幕寬的倍數）。調高：撕比較久；調低：一扯就開。 */
+    /** 撕一條膠帶手指要滑多遠（螢幕寬的倍數）。調高：撕比較久；調低：一扯就開。 */
   peelDrag: 1.1,
 
   // ---------- 改車：螺絲 ----------
@@ -109,11 +109,13 @@ export const tuning = {
 
   // ---------- 改車：線鋸 ----------
   /** 鋸斷要來回拉多遠（螢幕寬的倍數）。調高：鋸比較久；調低：兩三下就斷。 */
-  sawLength: 9,
+  sawLength: 7,
   /** 手上下偏多少會讓鋸片跟著歪。調高：手一抖就歪；調低：怎麼拉都直。 */
-  sawFollow: 0.6,
+  sawFollow: 0.35,
   /** 拉太快時鋸片自己亂飄的程度。調高：要慢慢拉才會直；調低：快慢都一樣。 */
-  sawWander: 0.05,
+  sawWander: 0.02,
+  /** 手低於紅線幾 px 以內不會切到漆。調高：怎麼鋸都很安全；調低：手一低就鋸到車漆。 */
+  sawSafe: 44,
   /** 鋸完固定會留下多高的殘根（車長 = 2）。調高：一定要磨很久；調低：鋸完幾乎就平了。 */
   sawStub: 0.0075,
 
@@ -149,19 +151,21 @@ export const tuning = {
 
   // ---------- 評分 ----------
   /** 看起來蓋住多少比例，覆蓋率從 0 分起算。調高：漏噴扣很重；調低：漏噴扣得輕。 */
-  coverFrom: 0.6,
+  coverFrom: 0.55,
   /** 看起來蓋住多少比例，覆蓋率滿分。調高：邊角都要噴到；調低：比較寬鬆。 */
-  coverFull: 0.995,
+  coverFull: 0.98,
   /** 厚度低於這個值算太薄，停手時會閃。調高：要噴更飽滿才算均勻；調低：薄薄一層也算。 */
-  tooThin: 0.7,
+  tooThin: 0.6,
   /** 厚度高於這個值算太厚，噴點圈會變紅。調高：比較不會說你太厚；調低：很容易太厚。 */
-  tooThick: 1.4,
+  tooThick: 1.8,
   /** 厚度剛好的面積有多少比例，均勻度從 0 分起算。調高：噴不勻扣很重；調低：扣得輕。 */
   evenFrom: 0.3,
   /** 厚度剛好的面積有多少比例，均勻度滿分。調高：S 更難；調低：S 更容易。 */
-  evenFull: 0.97,
+  evenFull: 0.93,
   /** 均勻度的曲線。調高：中段分數更低，只有真的很勻才拿得到高分；調低：普通勻也有不錯的分數。 */
-  evenCurve: 1.5,
+  evenCurve: 1.2,
+  /** 兩色混濁的面積全滿時扣幾分。調高：混色很傷；調低：不太影響。 */
+  muddyPenalty: 60,
   /** 每道垂流扣幾分。調高：流一點就很傷；調低：垂流不太影響。 */
   dripPenalty: 4,
   /** 整台都是橘皮時扣幾分。調高：噴太遠很傷；調低：不太影響。 */
@@ -206,10 +210,10 @@ export const ranges: Record<TuningKey, [number, number, number]> = {
   flow: [0.3, 8, 0.1], thickTake: [0.02, 1, 0.01], pressRamp: [0, 1, 0.02], dragBoost: [0, 1, 0.05], coneSize: [0.04, 0.3, 0.005], nearDense: [0, 2.5, 0.05], grain: [0, 1.5, 0.05], startDistance: [5, 25, 1], touchLift: [0, 90, 1],
   maxFilm: [1.5, 6, 0.1], seeThrough: [0.2, 1.2, 0.05], fullGloss: [0.3, 1.5, 0.05], dryTime: [1, 20, 0.5], wetGloss: [0.02, 0.3, 0.01], dryGloss: [0.02, 0.5, 0.01], wetDeepen: [0, 0.6, 0.02], leveling: [0, 40, 1], peelStart: [10, 25, 1], peelBump: [0, 5, 0.1],
   sagAt: [1, 4, 0.1], dripChance: [0, 5, 0.05], dripGap: [0.02, 0.4, 0.01], dripSpeed: [0.02, 1.5, 0.02], dripAccel: [0.1, 6, 0.1], dripLength: [0.03, 1, 0.01], dripSize: [0.008, 0.05, 0.001], dripBump: [0, 8, 0.1],
-  sectionDone: [0.5, 1, 0.01], closeUp: [0.6, 1.5, 0.05], moveSeconds: [0.2, 2, 0.05], whirlSeconds: [0.3, 2, 0.05], homeSpin: [0, 60, 1], missAfter: [0.2, 5, 0.1], peelDrag: [0.3, 3, 0.1],
-  screwTurns: [1, 8, 0.5], screwSnap: [8, 60, 1], screwReach: [50, 300, 5], sawLength: [2, 25, 0.5], sawFollow: [0, 1.5, 0.02], sawWander: [0, 0.3, 0.01], sawStub: [0, 0.02, 0.0005], sandRate: [0.002, 0.05, 0.001], sandSize: [0.02, 0.15, 0.005], puttyRate: [0.004, 0.08, 0.002], archRate: [0.05, 1, 0.01], archGrow: [0, 0.03, 0.001],
+  boothWidth: [0.5, 1.2, 0.02], zoomMax: [1, 6, 0.1], zoomFine: [0, 1, 0.05], moveSeconds: [0.2, 2, 0.05], whirlSeconds: [0.3, 2, 0.05], homeSpin: [0, 60, 1], peelDrag: [0.3, 3, 0.1],
+  screwTurns: [1, 8, 0.5], screwSnap: [8, 60, 1], screwReach: [50, 300, 5], sawLength: [2, 25, 0.5], sawFollow: [0, 1.5, 0.02], sawWander: [0, 0.3, 0.01], sawSafe: [0, 120, 2], sawStub: [0, 0.02, 0.0005], sandRate: [0.002, 0.05, 0.001], sandSize: [0.02, 0.15, 0.005], puttyRate: [0.004, 0.08, 0.002], archRate: [0.05, 1, 0.01], archGrow: [0, 0.03, 0.001],
   glueRate: [0.2, 3, 0.05], glueMin: [0, 1, 0.05], glueMax: [0.8, 3, 0.05], pressSeconds: [0.3, 5, 0.1], wheelCoast: [0.5, 8, 0.1], wheelRub: [0.05, 1, 0.01], washer: [0.005, 0.05, 0.001],
-  coverFrom: [0, 0.9, 0.01], coverFull: [0.5, 1, 0.01], tooThin: [0.2, 1, 0.05], tooThick: [1, 3, 0.05], evenFrom: [0, 0.8, 0.01], evenFull: [0.3, 1, 0.01], evenCurve: [0.5, 4, 0.1], dripPenalty: [0, 10, 0.5], peelPenalty: [0, 40, 1], cutBad: [0.05, 3, 0.05], hazeBad: [0.1, 6, 0.1], spinSeconds: [1, 10, 0.5],
+  coverFrom: [0, 0.9, 0.01], coverFull: [0.5, 1, 0.01], tooThin: [0.2, 1, 0.05], tooThick: [1, 3, 0.05], evenFrom: [0, 0.8, 0.01], evenFull: [0.3, 1, 0.01], evenCurve: [0.5, 4, 0.1], dripPenalty: [0, 10, 0.5], peelPenalty: [0, 40, 1], muddyPenalty: [0, 200, 5], cutBad: [0.05, 3, 0.05], hazeBad: [0.1, 6, 0.1], spinSeconds: [1, 10, 0.5],
   carWidth: [0.4, 1, 0.01], zoomFollow: [0, 1, 0.05], carRaise: [-0.2, 0.25, 0.01], blur: [0, 2, 0.05], focusRange: [0.2, 3, 0.05],
   lamp: [0, 250, 1], fill: [0, 3, 0.05], reflection: [0, 2, 0.05], exposure: [0.3, 2, 0.05],
 };

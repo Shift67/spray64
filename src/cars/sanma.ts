@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { moddable } from './split';
 import { Kit, MAT, archCuts, curve, hull, lerp, smooth, type Face, type V3, type Wheels } from './kit';
 
 /** KUROSE SANMA：又長又低的耐力賽車，四個鼓起的輪拱夾著水滴座艙，車尾一整片大翼 */
@@ -24,8 +25,6 @@ export function buildSanma() {
       return [x, lerp(mid(x) - 0.03, 0.482 - 0.026 * (u - 0.25) ** 2 - 0.03 * v * v, h), v * lerp(0.268, 0.172, Math.pow(h, 1.25)) * thin];
     },
   });
-  const X = -0.925, Y = 0.475, SPAN = 0.42;
-  k.wing('wing', { x: X, y: Y, span: SPAN, chord: 0.2, thick: 0.013, tilt: 0.13 });
 
   const cab = (f: Face) => (a: number, b: number): V3 => k.at('cabin', f)(a * (f === 'front' || f === 'rear' ? CZ : CX), b);
   k.patch('glass', MAT.glass, cab('front'), [-0.94, 0.94], [0.26, 0.93], [1, 0.5, 0], 8, 1.3, 40);
@@ -44,25 +43,21 @@ export function buildSanma() {
     k.patch('trim', MAT.black, T, [-0.26, -0.12], [s * 0.36, s * 0.29], [0, 1, 0], 5, 1.3, 14);
     for (const z of [0.335, 0.25]) { const c = R(s * z, 0.216); k.lamp(MAT.red, [c[0] - 0.006, c[1], c[2]], 0.03, -1, MAT.gun); }
     k.pipe([-0.2, 0.082, s * 0.43], 0.017, 0.06, s * 0.9);
-    // 尾翼支柱與垂直端板
-    k.plate(MAT.black, 'side', [[-0.07, 0], [0.05, 0], [0.035, 0.19], [-0.04, 0.202]], 0.01, [X, 0.262, s * 0.15 - 0.005], 0);
-    k.plate(MAT.black, 'side', [[-0.115, -0.15], [0.13, -0.12], [0.125, 0.01], [0.09, 0.03], [-0.115, 0.052]], 0.008, [X, Y, s * SPAN - 0.004]);
     // 前鰭
     const p = k.atY('body', s > 0 ? 'left' : 'right')(0.92, 0.14); k.box(MAT.black, [0.1, 0.006, 0.05], [p[0], p[1], p[2] + s * 0.004], 0.002, [0, s * 0.45, 0.12]);
   }
-  for (const z of [-0.24, -0.12, 0, 0.12, 0.24]) k.box(MAT.black, [0.14, 0.075, 0.006], [-0.93, 0.098, z], 0.002); // 分流板
+  k.as('rear', () => { for (const z of [-0.24, -0.12, 0, 0.12, 0.24]) k.box(MAT.black, [0.14, 0.075, 0.006], [-0.93, 0.098, z], 0.002); }); // 分流板
   const chin: [number, number][] = [], w0 = 0.44;
   for (let i = 0; i <= 24; i++) { const z = lerp(-w0, w0, i / 24); chin.push([1.02 - 0.13 * (z / w0) ** 2 - 0.04 * Math.abs(z / w0) ** 10, z]); }
-  k.plate(MAT.black, 'plan', [...chin, [0.7, w0], [0.7, -w0]], 0.01, [0, 0.055, 0], 0.003);
-  k.floor('body', h.low);
-  k.box(MAT.black, [0.78, 0.02, 0.04], [0.02, 0.058, 0.412], 0.004); k.box(MAT.black, [0.78, 0.02, 0.04], [0.02, 0.058, -0.412], 0.004);
+  k.as('front', () => k.plate(MAT.black, 'plan', [...chin, [0.7, w0], [0.7, -w0]], 0.01, [0, 0.055, 0], 0.003));
+  k.as('under', () => k.floor('body', h.low));
+  k.as('skirt', () => { for (const s of [-1, 1]) k.box(MAT.black, [0.78, 0.02, 0.04], [0.02, 0.058, s * 0.412], 0.004); });
   // 車頂進氣口、後照鏡、天線
   k.box(MAT.black, [0.012, 0.034, 0.1], [0.035, 0.49, 0], 0.01); k.add('trim', MAT.black, new THREE.CylinderGeometry(0.002, 0.003, 0.09, 6).rotateZ(0.35).translate(-0.12, 0.52, 0.05));
   k.mirror(0.34, 0.375, 0.4, [0.028, 0.018, 0.03]);
-  k.wheels(W, 'lock', 0.062);
 
   for (const s of ['body-left', 'body-right']) k.line(s, [[0.28, 0.985], [0.27, 0.12], [-0.06, 0.12], [-0.1, 0.985]]);
   k.line('body-top', [[0.44, -0.42], [0.44, 0.42]]); k.line('body-top', [[-0.3, -0.42], [-0.3, 0.42]]);
   k.line('cabin-top', [[-0.12, -0.25], [-0.12, 0.25]]);
-  return k.finish();
+  return moddable(k, W, { sill: SILL, half: 0.43, rim: 'lock', tyre: 0.062, deck: [-0.985, -0.84, 0.27, -0.915], wing: 'sanmaw' });
 }

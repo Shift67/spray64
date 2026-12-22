@@ -1,3 +1,4 @@
+import { moddable } from './split';
 import { Kit, MAT, archCuts, bell, curve, hull, lerp, roundRect, smooth, type Face, type V3, type Wheels } from './kit';
 
 /** KUROSE TOFU：一塊方方正正的小貨車，圓頭燈、鍍鉻保桿、車側整片都能噴 */
@@ -27,7 +28,7 @@ export function buildTofu() {
     k.lamp(MAT.amber, [a[0] - 0.006, a[1], a[2]], 0.021, 1, MAT.steel, 0.016);
   }
   const bumper = (dir: 1 | -1, y: number) => { const pts: V3[] = []; for (let i = 0; i <= 12; i++) { const z = lerp(-0.4, 0.4, i / 12), p = (dir > 0 ? F : R)(Math.max(-0.36, Math.min(0.36, z)), y); pts.push([p[0] + dir * (0.022 - 0.05 * smooth(0.3, 0.4, Math.abs(z))), y, z]); } k.tube(MAT.steel, pts, 0.026); };
-  bumper(1, 0.196); bumper(-1, 0.196);
+  k.as('front', () => bumper(1, 0.196)); k.as('rear', () => bumper(-1, 0.196));
   // 車尾：兩片玻璃、直立尾燈、牌照
   for (const s of [-1, 1]) {
     k.patch('glass', MAT.glass, R, [s * 0.315, s * 0.028], [0.56, 0.86], [-1, 0.3, 0], 9);
@@ -38,7 +39,7 @@ export function buildTofu() {
   k.patch('trim', MAT.black, R, [-0.12, 0.12], [0.295, 0.365], ro, 12);
   k.patch('trim', MAT.steel, R, [0.035, 0.065], [0.44, 0.5], ro, 6, 2.4, 10);
   k.pipe([-0.95, 0.11, 0.25], 0.02);
-  k.floor('body', h.low);
+  k.as('under', () => k.floor('body', h.low));
 
   for (const f of ['left', 'right'] as Face[]) {
     const s = f === 'left' ? 1 : -1, o: V3 = [0, 0, s], S = k.atY('body', f), key = `body-${f}`, y = (v: number) => h.h(0, 1, v);
@@ -52,9 +53,8 @@ export function buildTofu() {
     for (const [a, b] of [[-0.24, 0.28], [-0.9, -0.31]]) k.line(key, roundRect(a, b, y(0.56), y(0.86), 0.05, y(0.61) - y(0.56)), 0.0053, true);
   }
   k.mirror(0.64, 0.6, 0.445, [0.026, 0.042, 0.032]);
-  k.wheels(W, 'steel', 0.05);
   // 車頂一條條的補強筋、後車門縫
   for (const z of [-0.27, -0.16, -0.05, 0.05, 0.16, 0.27]) k.line('body-top', [[-0.86, z], [0.62, z]], 0.0075);
   k.line('body-rear', [[-0.345, 0.12], [-0.345, 0.965], [0.345, 0.965], [0.345, 0.12]]); k.line('body-rear', [[0, 0.12], [0, 0.965]]);
-  return k.finish();
+  return moddable(k, W, { sill: SILL, half: 0.4, rim: 'steel', tyre: 0.05, deck: [-0.93, -0.77, 0.3, -0.85] });
 }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { CarModel, PartName } from '../carModel';
+import { BODY_ROOM } from '../skin';
 
 /**
  * 造車工具。車殼 = 幾個倒角方盒各自變形，再加上任意曲面片；每一片是一個 UV 島，
@@ -59,6 +60,8 @@ export interface Hull {
   sill: number; low?(x: number): number;
   /** 高於這條線的車身不受輪拱開口影響 */
   archLine: number;
+  /** 輪拱不是圓的時候：離輪心 d（-1..1 個輪拱半徑）處開多高（幾個輪拱半徑） */
+  arch?(front: boolean, d: number): number;
   /** 上緣高度、車側半寬、車頭車尾前後推多少。zn = -1..1 */
   top(x: number, zn: number): number; side(x: number, y: number): number; bend(x: number, y: number, zn: number): number;
 }
@@ -68,7 +71,7 @@ export function hull(o: Hull) {
   /** 下緣高度。輪拱只開在兩側，中段維持側裙高度 */
   const low = (x: number, zn = 1) => {
     const flat = o.low?.(x) ?? sill; let b = flat;
-    for (const cx of [w.xf, w.xr]) { const d = Math.abs(x - cx); if (d < w.arch) b = Math.max(b, w.y + Math.sqrt(w.arch ** 2 - d * d)); }
+    for (const cx of [w.xf, w.xr]) { const d = Math.abs(x - cx); if (d < w.arch) b = Math.max(b, w.y + (o.arch ? o.arch(cx === w.xf, (x - cx) / w.arch) * w.arch : Math.sqrt(w.arch ** 2 - d * d))); }
     return lerp(flat, b, smooth(0.62, 0.7, Math.abs(zn)));
   };
   return {
@@ -155,7 +158,7 @@ function buildCharts(key: string, half: V3, r: number, sx: number[], sy: number[
 }
 
 /** 層架式排版，二分搜出最大縮放 */
-function pack(charts: Chart[], pad: number) {
+function pack(charts: Chart[], pad: number, tall: number) {
   const order = [...charts].sort((a, b) => b.h - a.h);
   const attempt = (s: number) => {
     const rects = new Map<string, Rect>();
@@ -163,14 +166,14 @@ function pack(charts: Chart[], pad: number) {
     for (const c of order) {
       const w = c.w * s, h = c.h * s;
       if (x + w + pad > 1) { x = pad; y += row + pad; row = 0; }
-      if (x + w + pad > 1 || y + h + pad > 1) return null;
+      if (x + w + pad > 1 || y + h + pad > tall) return null;
       rects.set(c.key, { x, y, w, h });
       x += w + pad; row = Math.max(row, h);
     }
     return rects;
   };
-  let lo = 0.05, hi = 1;
-  for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (attempt(m)) lo = m; else hi = m; }
+  let lo = 0.05, hi = 6;
+  for (let i = 0; i < 28; i++) { const m = (lo + hi) / 2; if (attempt(m)) lo = m; else hi = m; }
   return { rects: attempt(lo)!, scale: lo };
 }
 
@@ -212,7 +215,7 @@ const lit = (color: number, roughness: number, more: THREE.MeshPhysicalMaterialP
 export const MAT = {
   glass: lit(0x06080a, 0.08), black: std(0x0d0d0e, 0.62), steel: std(0x9a9894, 0.3, 1),
   lens: lit(0xcfd0cd, 0.16, { metalness: 0.55 }), red: lit(0x7a0507, 0.2, { emissive: 0x2a0000 }), amber: lit(0xb85a08, 0.22, { emissive: 0x2a0e00 }),
-  rubber: std(0x111111, 0.82), dull: std(0x8f8d88, 0.62, 0.35), gold: std(0xb98d3a, 0.32, 1), seat: std(0x5a1512, 0.85), plastic: std(0x17181a, 0.58), resin: std(0x8b8d8c, 0.7), metal: std(0xb9b7b2, 0.28, 1), dark: std(0x0a0a0a, 0.7), gun: std(0x3c3d40, 0.36, 1), cream: std(0xcfc8b6, 0.42),
+  rubber: std(0x111111, 0.82), dull: std(0x8f8d88, 0.62, 0.35), gold: std(0xb98d3a, 0.32, 1), seat: std(0x5a1512, 0.85), plastic: std(0x17181a, 0.58), resin: std(0x8b8d8c, 0.7), metal: std(0xb9b7b2, 0.28, 1), dark: std(0x0a0a0a, 0.7), gun: std(0x3c3d40, 0.36, 1), cream: std(0xcfc8b6, 0.42), bronze: std(0x7a5230, 0.36, 0.9), white: std(0xd9d7d0, 0.4), ink: std(0x141416, 0.34, 0.5), wine: std(0x7c1016, 0.32, 0.6),
 };
 const DOUBLE = std(0x0d0d0e, 0.62); DOUBLE.side = THREE.DoubleSide;
 const PIPE = MAT.steel.clone(); PIPE.side = THREE.DoubleSide;
@@ -220,13 +223,20 @@ type Mat = THREE.Material;
 type Trim = Exclude<PartName, 'body'>;
 
 /** 輪框款式：七輻、八輻短胖、鐵圈加圓蓋、越野深盤、耐力賽中鎖 */
-export type Rim = 'seven' | 'eight' | 'steel' | 'dish' | 'lock' | 'plain' | 'mesh' | 'star';
+export type Rim = 'seven' | 'eight' | 'steel' | 'dish' | 'lock' | 'plain' | 'mesh' | 'star' | 'ten' | 'snow' | 'fan' | 'split' | 'tri';
+/** 可以單獨拿下來的零件：底盤、原廠前後保桿、側裙 */
+export type Piece = 'under' | 'front' | 'rear' | 'skirt';
+const noBits = (): Record<Trim, Map<Mat, THREE.BufferGeometry[]>> => ({ glass: new Map(), lights: new Map(), wheels: new Map(), trim: new Map() });
 
 export class Kit {
   private charts: Chart[] = [];
   private shells = new Map<string, { o: Shell; half: V3; ext: number; sx: number[] }>();
   private lines: { key: string; pts: [number, number][]; w: number; close: boolean }[] = [];
-  private bits: Record<Trim, Map<Mat, THREE.BufferGeometry[]>> = { glass: new Map(), lights: new Map(), wheels: new Map(), trim: new Map() };
+  private bits = noBits(); private pieces = new Map<Piece, ReturnType<typeof noBits>>(); private main = this.bits;
+  /** 這段時間加進來的東西都算在這個零件上 */
+  as(p: Piece, f: () => void) { let b = this.pieces.get(p); if (!b) this.pieces.set(p, (b = noBits())); this.bits = b; f(); this.bits = this.main; }
+  has(p: Piece) { return this.pieces.has(p); }
+  piece(p: Piece) { const g = new THREE.Group(); g.name = 'trim'; return this.bitsInto(g, this.pieces.get(p)); }
 
   /** 一個變形方盒，底面留空 */
   shell(key: string, o: Shell) {
@@ -331,8 +341,8 @@ export class Kit {
   }
 
   /** 一顆輪子的零件，軸向 +Y 朝外 */
-  tyre(R: number, W: number, rim: Rim, knobs = false): [Mat, THREE.BufferGeometry][] {
-    const k = { seven: 0.68, eight: 0.62, steel: 0.6, dish: 0.55, lock: 0.72, plain: 0.6, mesh: 0.7, star: 0.74 }[rim], out: [Mat, THREE.BufferGeometry][] = [], put = (m: Mat, g: THREE.BufferGeometry) => out.push([m, g]);
+  tyre(R: number, W: number, rim: Rim, knobs = false, tint?: Mat): [Mat, THREE.BufferGeometry][] {
+    const k = { seven: 0.68, eight: 0.62, steel: 0.6, dish: 0.55, lock: 0.72, plain: 0.6, mesh: 0.7, star: 0.74, ten: 0.73, snow: 0.74, fan: 0.7, split: 0.7, tri: 0.72 }[rim], out: [Mat, THREE.BufferGeometry][] = [], put = (m: Mat, g: THREE.BufferGeometry) => out.push([m, g]);
     const ring = (r: number, t: number, y: number, m: Mat) => put(m, new THREE.TorusGeometry(r, t, 10, 48).rotateX(Math.PI / 2).translate(0, y, 0));
     const cyl = (r1: number, r2: number, h: number, y: number, m: Mat, n = 40) => put(m, new THREE.CylinderGeometry(r1, r2, h, n).translate(0, y, 0));
     put(MAT.rubber, new THREE.LatheGeometry(([[R * k, -W], [R * 0.93, -W], [R * 0.99, -W * 0.78], [R, -W * 0.5], [R, W * 0.5], [R * 0.99, W * 0.78], [R * 0.93, W], [R * (k + 0.04), W], [R * k, W * 0.8]] as [number, number][]).map(([x, y]) => new THREE.Vector2(x, y)), 48));
@@ -355,19 +365,22 @@ export class Kit {
       for (let i = 0; i < 6; i++) put(MAT.steel, new THREE.CylinderGeometry(0.0055, 0.0055, 0.012, 6).translate(R * 0.17, W * 0.36 + 0.028, 0).rotateY(((i + 0.5) / 6) * Math.PI * 2));
     }
     if (rim === 'plain') { cyl(R * k, R * k, 0.016, W * 0.6, MAT.dull); cyl(R * 0.2, R * 0.2, 0.01, W * 0.76, MAT.dull, 12); for (let i = 0; i < 4; i++) put(MAT.dark, new THREE.CylinderGeometry(R * 0.1, R * 0.1, 0.003, 10).translate(R * 0.37, W * 0.6 + 0.009, 0).rotateY((i / 4) * Math.PI * 2)); }
-    if (rim === 'mesh') { ring(R * k, 0.01, W * 0.84, MAT.metal); cyl(R * k, R * k, 0.01, W * 0.12, MAT.dark); for (const t of [-1, 1]) { const s = out.length; spokes(12, 0.004, 0.0035, k - 0.02, W * 0.6, MAT.gold, 0.01); for (let i = s; i < out.length; i++) out[i][1].rotateY(t * 0.12); } cyl(R * 0.16, R * 0.2, 0.024, W * 0.58, MAT.gold, 24); cyl(R * 0.08, R * 0.08, 0.008, W * 0.8, MAT.metal, 16); }
+    if (rim === 'mesh') { ring(R * k, 0.01, W * 0.84, MAT.metal); cyl(R * k, R * k, 0.01, W * 0.12, MAT.dark); for (const t of [-1, 1]) { const s = out.length; spokes(12, 0.004, 0.0035, k - 0.02, W * 0.6, tint ?? MAT.gold, 0.01); for (let i = s; i < out.length; i++) out[i][1].rotateY(t * 0.12); } cyl(R * 0.16, R * 0.2, 0.024, W * 0.58, tint ?? MAT.gold, 24); cyl(R * 0.08, R * 0.08, 0.008, W * 0.8, MAT.metal, 16); }
     if (rim === 'star') { ring(R * k, 0.008, W * 0.86, MAT.metal); cyl(R * k, R * k * 0.86, 0.02, W * 0.1, MAT.metal); cyl(R * k * 0.84, R * k * 0.84, 0.01, W * 0.18, MAT.dark); spokes(5, 0.03, 0.013, k - 0.03, W * 0.5, MAT.cream, 0.018); cyl(R * 0.2, R * 0.24, 0.024, W * 0.48, MAT.cream, 24); for (let i = 0; i < 5; i++) put(MAT.steel, new THREE.CylinderGeometry(0.004, 0.004, 0.01, 6).translate(R * 0.14, W * 0.48 + 0.014, 0).rotateY(((i + 0.5) / 5) * Math.PI * 2)); }
+    const c = tint ?? MAT.metal;
+    if (rim === 'ten') { ring(R * k, 0.007, W * 0.86, c); cyl(R * k, R * k, 0.01, W * 0.1, MAT.dark); spokes(10, 0.0085, 0.0065, k - 0.01, W * 0.56, c, 0.016); cyl(R * 0.18, R * 0.22, 0.022, W * 0.54, c, 24); cyl(0.01, 0.01, 0.012, W * 0.74, MAT.dark, 6); }
+    if (rim === 'snow') { ring(R * k, 0.006, W * 0.86, c); cyl(R * k, R * k, 0.01, W * 0.1, MAT.dark); spokes(18, 0.004, 0.0032, k - 0.01, W * 0.6, c, 0.012); cyl(R * 0.2, R * 0.24, 0.02, W * 0.58, c, 28); }
+    if (rim === 'fan') { ring(R * k, 0.006, W * 0.88, c); cyl(R * k, R * k * 0.96, 0.012, W * 0.66, c); for (let i = 0; i < 22; i++) put(MAT.dark, new THREE.BoxGeometry(0.0035, 0.004, R * 0.26).translate(0, W * 0.66 + 0.007, R * 0.5).rotateY((i / 22) * Math.PI * 2)); cyl(R * 0.17, R * 0.2, 0.012, W * 0.66 + 0.01, c, 24); cyl(0.01, 0.01, 0.01, W * 0.66 + 0.02, MAT.red, 6); }
+    if (rim === 'split') { ring(R * k, 0.009, W * 0.88, MAT.metal); cyl(R * k, R * k * 0.9, 0.05, W * 0.3, MAT.metal); cyl(R * k * 0.88, R * k * 0.88, 0.008, W * 0.72, c); for (let i = 0; i < 6; i++) put(MAT.dark, new THREE.CylinderGeometry(R * 0.13, R * 0.13, 0.004, 20).translate(R * 0.36, W * 0.72 + 0.005, 0).rotateY((i / 6) * Math.PI * 2)); for (let i = 0; i < 18; i++) put(MAT.gold, new THREE.CylinderGeometry(0.0022, 0.0022, 0.005, 6).translate(R * k * 0.82, W * 0.72 + 0.006, 0).rotateY((i / 18) * Math.PI * 2)); cyl(R * 0.12, R * 0.14, 0.016, W * 0.76, MAT.metal, 20); }
+    if (rim === 'tri') { ring(R * k, 0.008, W * 0.86, c); cyl(R * k, R * k, 0.01, W * 0.1, MAT.dark); spokes(3, 0.04, 0.03, k - 0.02, W * 0.52, c, 0.02); cyl(R * 0.26, R * 0.3, 0.024, W * 0.5, c, 28); cyl(R * 0.09, R * 0.09, 0.006, W * 0.76, MAT.dark, 16); }
     if (rim === 'lock') { ring(R * k, 0.006, W * 0.84, MAT.metal); cyl(R * k, R * k, 0.01, W * 0.12, MAT.dark); for (const t of [-1, 1]) { const s = out.length; spokes(5, 0.008, 0.006, k - 0.01, W * 0.62, MAT.gun, 0.012); for (let i = s; i < out.length; i++) out[i][1].rotateY(t * 0.13); } cyl(0.02, 0.024, 0.026, W * 0.6, MAT.gun, 24); cyl(0.013, 0.013, 0.02, W * 0.9, MAT.red, 6); }
     return out;
   }
-  wheels(w: Wheels, rim: Rim, width = 0.06, knobs = false) {
-    const parts = this.tyre(w.r, width, rim, knobs);
-    for (const s of [-1, 1]) for (const x of [w.xf, w.xr]) for (const [m, g] of parts) this.add('wheels', m, g.clone().rotateX((s * Math.PI) / 2).translate(x, w.y, s * w.z));
-  }
 
   // ---------- 完成 ----------
-  finish(more: Partial<CarModel> = {}): CarModel {
-    const { charts } = this, { rects, scale } = pack(charts, 12 / 1024); // 島距 12px（規格至少 8px）
+  /** room：排版用到貼圖的哪個高度，下面留給改裝件；pad：島距，改裝件縮進小格子裡所以要更寬 */
+  finish(more: Partial<CarModel> = {}, room = BODY_ROOM, pad = 12 / 1024): CarModel {
+    const { charts } = this, { rects, scale } = pack(charts, pad, room); // 島距 12px（規格至少 8px）
     // 合併，接縫處法線焊接
     const pos: number[] = [], uv: number[] = [], index: number[] = [];
     for (const c of charts) {
@@ -388,10 +401,11 @@ export class Kit {
     return { root, body, grooves: (c2) => this.draw(c2, rects, scale), ...more };
   }
   /** 不上漆的零件。同材質的合成一塊，畫起來才快 */
-  bitsInto(root: THREE.Object3D) {
-    for (const part of Object.keys(this.bits) as Trim[]) {
+  bitsInto(root: THREE.Object3D, bits = this.bits) {
+    for (const part of Object.keys(bits) as Trim[]) {
+      if (!bits[part].size) continue;
       const g = new THREE.Group(); g.name = part; root.add(g);
-      for (const [m, geos] of this.bits[part]) {
+      for (const [m, geos] of bits[part]) {
         for (const o of geos) { for (const k of Object.keys(o.attributes)) if (k !== 'position' && k !== 'normal') o.deleteAttribute(k); if (!o.index) o.setIndex([...Array(o.attributes.position.count).keys()]); }
         g.add(new THREE.Mesh(mergeGeometries(geos)!.translate(0, -0.3, 0), m));
       }

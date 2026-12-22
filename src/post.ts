@@ -23,6 +23,10 @@ const pass = (frag: string, uniforms: Record<string, THREE.IUniform>) => new THR
   fragmentShader: `precision highp float; in vec2 vUv; out vec4 o;\n${frag}`,
 });
 
+/** 半透明的東西只疊顏色，不動 alpha 裡的距離，景深才不會把它後面的東西弄糊 */
+export function seeThrough<M extends THREE.Material>(m: M) {
+  m.transparent = true; m.blending = THREE.CustomBlending; m.blendSrc = THREE.SrcAlphaFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneFactor; return m;
+}
 export class Post {
   private main = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   private small = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });

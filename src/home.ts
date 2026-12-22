@@ -1,51 +1,35 @@
-import { ICONS } from './cars/icons';
 import { CARS } from './names';
-import { best } from './records';
-import { modOfCar } from './mod/state';
+import { ICONS } from './cars/icons';
+import { infoOf } from './garage';
+import { active } from './orders';
+import { save } from './save';
 
-/** 首頁的字和按鈕：選車、開始。握把上的車由 main.ts 換 */
-export function buildHome(on: { pick(i: number): void; start(): void }) {
+/** 首頁：收藏的車、接委託、商店。握把上的車由 main.ts 換 */
+export function buildHome(on: { pick(key: string): void; start(): void; mail(): void; shop(): void }) {
   const root = document.getElementById('home')!, find = <T extends HTMLElement>(s: string) => root.querySelector<T>(s)!;
-  const title = find('h1'), deck = find('.deck'), name = find('.name b'), kind = find('.name span'), mark = find('.name em'), row = find('.cars'), go = find<HTMLButtonElement>('.go');
-  let at = 0, shown = true;
-
-  const items = CARS.map((c, i) => {
-    const b = document.createElement('button'); b.setAttribute('role', 'radio');
-    // 自己加的車沒有小圖，直接寫車名
-    if (ICONS[c.id] && !c.file) b.innerHTML = `<svg viewBox="0 0 100 52.2" aria-hidden="true"><path d="${ICONS[c.id]}"/></svg>`;
-    else { const t = document.createElement('small'); t.textContent = c.name; b.append(t); }
-    b.append(document.createElement('i')); b.onclick = () => on.pick(i);
-    row.append(b); return b;
-  });
+  const title = find('h1'), deck = find('.deck'), name = find('.name b'), kind = find('.name span'), mark = find('.name em'), row = find('.cars'), go = find<HTMLButtonElement>('.go'), mail = find<HTMLButtonElement>('.mail'), shop = find<HTMLButtonElement>('.shop'), money = find('.money'); let at = '', shown = true;
   function paint() {
-    items.forEach((b, i) => {
-      const r = best(CARS[i].id), on = i === at;
-      b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; b.lastElementChild!.textContent = r?.grade ?? '';
-      b.setAttribute('aria-label', `${CARS[i].name} ${CARS[i].kind}${r ? `，最佳 ${r.grade} ${r.score} 分` : ''}`);
-    });
-    const r = best(CARS[at].id); name.textContent = CARS[at].name; kind.textContent = CARS[at].kind;
-    mark.textContent = r?.grade ?? ''; mark.setAttribute('aria-label', r ? `最佳 ${r.grade}` : ''); mark.hidden = !r;
+    money.textContent = `NT$ ${save.money}`; const o = active(), n = save.orders.filter((q) => q.state === 'mail').length; mail.replaceChildren(o ? '繼續委託' : '接委託'); if (!o && n) { const b = document.createElement('i'); b.textContent = String(n); mail.append(b); }
+    row.replaceChildren(...save.shelf.map((key) => {
+      const it = save.items[key], c = infoOf(key), b = document.createElement('button'), r = it.best; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(key === at)); b.tabIndex = key === at ? 0 : -1; b.setAttribute('aria-label', `${c.name} ${c.kind}${r ? `，最佳 ${r.grade}` : ''}`);
+      if (ICONS[c.id] && !c.file) b.innerHTML = `<svg viewBox="0 0 100 52.2" aria-hidden="true"><path d="${ICONS[c.id]}"/></svg>`; else { const t = document.createElement('small'); t.textContent = c.name; b.append(t); }
+      const g = document.createElement('i'); g.textContent = r?.grade ?? ''; b.append(g); b.onclick = () => on.pick(key); return b;
+    }));
+    if (!save.items[at]) return; const c = infoOf(at), r = save.items[at].best; name.textContent = c.name; kind.textContent = c.kind; mark.textContent = r?.grade ?? ''; mark.hidden = !r;
   }
-  paint();
-
-  go.onclick = () => on.start();
+  go.onclick = () => on.start(); mail.onclick = () => on.mail(); shop.onclick = () => on.shop();
   addEventListener('keydown', (e) => {
-    if (!shown || e.ctrlKey || e.metaKey || e.altKey) return;
-    const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
-    if (step && !(e.target as Element).closest('#dbg')) { e.preventDefault(); const i = (at + step + CARS.length) % CARS.length; on.pick(i); if (row.contains(document.activeElement)) items[i].focus(); }
-    else if (e.key === 'Enter' && !go.disabled && (!(e.target instanceof HTMLButtonElement) || row.contains(e.target))) { e.preventDefault(); on.start(); } // 選好車直接按 Enter 就開始
+    if (!shown || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open], .page:not([hidden])')) return; const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key], l = save.shelf;
+    if (step && !(e.target as Element).closest('#dbg')) { e.preventDefault(); const k = l[(l.indexOf(at) + step + l.length) % l.length]; on.pick(k); if (row.contains(document.activeElement)) (row.children[l.indexOf(k)] as HTMLElement).focus(); }
+    else if (e.key === 'Enter' && !go.disabled && (!(e.target instanceof HTMLButtonElement) || row.contains(e.target))) { e.preventDefault(); on.start(); }
   });
-
   return {
-    select(i: number) { at = i; paint(); },
-    show(v: boolean) { shown = v; root.classList.toggle('off', !v); root.inert = !v; if (v) paint(); },
-    ready() { go.disabled = false; go.textContent = CARS[at].mod ? (modOfCar(CARS[at].id) ? '繼續改裝' : '開始改裝') : '開始噴漆'; },
-    /** 自己加的模型讀不進來 */
+    select(key: string) { const x = row.scrollLeft; at = key; paint(); row.scrollLeft = x; (row.querySelector('[aria-checked=true]') as HTMLElement | null)?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); },
+    show(v: boolean) { shown = v; root.classList.toggle('off', !v); root.inert = !v; if (v) paint(); }, paint,
+    ready() { go.disabled = mail.disabled = shop.disabled = false; go.textContent = '改這台'; },
     broken() { kind.textContent = '這台車讀不進來'; go.disabled = true; },
     /** 留給車的空位（px）：直式在標題和車單中間，橫式在右邊 */
-    room() {
-      const a = title.getBoundingClientRect(), b = deck.getBoundingClientRect();
-      return innerWidth / innerHeight < 0.9 ? { x: 0, y: a.bottom, w: innerWidth, h: b.top - a.bottom } : { x: b.right, y: 0, w: innerWidth - b.right, h: innerHeight };
-    },
+    room() { const a = title.getBoundingClientRect(), b = deck.getBoundingClientRect(); return innerWidth / innerHeight < 0.9 ? { x: 0, y: a.bottom, w: innerWidth, h: b.top - a.bottom } : { x: b.right, y: 0, w: innerWidth - b.right, h: innerHeight }; },
   };
 }
+export const modelIndex = (id: string) => CARS.findIndex((c) => c.id === id);

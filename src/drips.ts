@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
-import { CM, UNDO_STEPS, peelAt, type Spot } from './film';
+import { CM, GATHER, MIST, NOOK, UNDO_STEPS, WRAP, grip, peelAt, type Spot } from './film';
+import { CANS, nearestCan, type Can } from './cans';
 import { opacity } from './coat';
-import { TILT, type View } from './views';
 import { tuning } from './tuning';
 
+/** 鏡頭從水平往下看幾度 */
+export const TILT = 9;
 /**
  * 取樣點與垂流。噴漆途中不能讀回 GPU 貼圖，所以 CPU 另外記一份稀疏的取樣點，
  * 用同一條公式累積漆量，拿來算進度、判斷「哪裡掛不住了」。
- * 每噴完一面會用貼圖上真正的漆膜校正一次（sync），評分看的就是畫面上那層漆。
+ * 取樣點涵蓋整台車轉得到的每一塊漆面，進度和評分都看全部的點，沒噴到就是沒噴到。
  * 漆滴沿真實車身表面往世界的下方走，轉車就會改變方向。
  */
 const SCATTER = 6000;
@@ -20,145 +22,113 @@ interface Drip {
 }
 /** 交給 GPU 畫的一小段：a→b 是痕跡，b 是圓珠 */
 export interface DripQuad { uv: THREE.Vector2; half: number; a: THREE.Vector3; b: THREE.Vector3; trailR: number; trailH: number; headR: number; headH: number; paint: number; wet: number }
+const FIELDS = ['film', 'wet', 'peel', 'limit', 'primer', 'clear', 'share'] as const;
+type Field = (typeof FIELDS)[number];
 
 export class Drips {
-  /** 取樣點：依面積均勻撒在車殼上，只留成績畫面轉得到的。車窗底下、車內、車底玩家看不到，不算 */
+  /** 取樣點：依面積均勻撒在所有會上漆的零件上，只留轉得到的。車窗底下、車內、車底玩家看不到，不算 */
   pos = new Float32Array(0); nrm = new Float32Array(0); uv = new Float32Array(0); n = 0;
-  private film = new Float32Array(0); private wet = new Float32Array(0); private peel = new Float32Array(0);
+  film = new Float32Array(0); wet = new Float32Array(0); peel = new Float32Array(0); primer = new Float32Array(0);
+  /** 最上層是哪一罐、那一罐佔了多少（不到 1 就是兩色混在一起） */
+  paint = new Uint8Array(0); share = new Float32Array(0);
+  /** 被膠帶蓋住的點 */
+  mask = new Uint8Array(0);
   /** 這點要厚過多少才會（再）流一滴 */
-  private limit = new Float32Array(0);
-  private paint = new Uint8Array(0);
-  private seen = new Int32Array(0); private seenOk = new Uint8Array(0);
-  /** 這一面開始時的漆膜；已經評過分的點 */
-  private base = new Float32Array(0); private scored = new Uint8Array(0);
+  private limit = new Float32Array(0); clear = new Float32Array(0);
+  private seen = new Int32Array(0); private seenOk = new Float32Array(0);
   private epoch = 0; private eye = new THREE.Vector3(); private sight = new THREE.Ray();
-  private list: Drip[] = [];
-  private anyWet = 0;
-  private body!: THREE.Mesh;
-  /** 整台車合成一份外形，射線只打一次（車身座標）。車殼的頂點排在最前面 */
+  private list: Drip[] = []; private anyWet = 0; private body!: THREE.Mesh; private skin!: THREE.BufferGeometry;
+  /** 整台車合成一份外形，射線只打一次（車身座標）。漆面的頂點排在最前面 */
   solid!: MeshBVH;
   /** 流過的滴數，結算用 */
   count = 0;
-  /** 噴槍正下方的漆膜有多厚 */
-  under = 0;
+  /** 噴槍正下方的漆膜有多厚、這一格有沒有噴到東西 */
+  under = 0; landed = false;
+  /** 出廠車漆抓得住漆（1），素金屬抓不太住 */
+  grip = 0.62;
 
   constructor(private born: () => void) {}
 
   /** 換一台車。要算一陣子，所以切成小段：每次 yield 都可以先去畫一格。全部跑完才能噴 */
-  *load(body: THREE.Mesh, car: THREE.Object3D) {
-    this.body = body; this.n = 0;
-    this.solid = mergeCar(body, car); yield;
+  *load(body: THREE.Mesh, skin: THREE.BufferGeometry, car: THREE.Object3D) {
+    this.body = body; this.skin = skin; this.n = 0; this.solid = mergeCar(body, skin, car); yield;
     yield* this.scatter();
-    const n = (this.n = this.uv.length / 2);
-    this.film = new Float32Array(n); this.wet = new Float32Array(n); this.peel = new Float32Array(n); this.base = new Float32Array(n);
-    this.limit = new Float32Array(n).fill(tuning.sagAt); this.paint = new Uint8Array(n); this.scored = new Uint8Array(n);
-    this.seen = new Int32Array(n).fill(-1); this.seenOk = new Uint8Array(n);
-    this.clear();
+    const n = (this.n = this.uv.length / 2); for (const k of FIELDS) this[k] = new Float32Array(n);
+    this.paint = new Uint8Array(n); this.mask = new Uint8Array(n); this.seen = new Int32Array(n).fill(-1); this.seenOk = new Float32Array(n);
+    this.reset();
   }
-  /** 世界座標的射線打到車的距離；沒打到是 null */
   private probe = new THREE.Ray(); private toBody = new THREE.Matrix4();
+  /** 世界座標的射線打到車的距離；沒打到是 null */
   hit(ray: THREE.Ray) { return this.solid.raycastFirst(this.probe.copy(ray).applyMatrix4(this.toBody.copy(this.body.matrixWorld).invert()), THREE.DoubleSide)?.distance ?? null; }
+  /** 打到漆面的哪一點（車身座標、法線、貼圖座標）；打到車窗、輪子是 null */
+  touch(ray: THREE.Ray) {
+    const h = this.solid.raycastFirst(this.probe.copy(ray).applyMatrix4(this.toBody.copy(this.body.matrixWorld).invert()), THREE.DoubleSide); if (!h) return null;
+    const on = h.face!.a < this.skin.attributes.position.count, p = h.point.clone(), n = h.face!.normal.clone(); if (n.dot(this.probe.direction) > 0) n.negate();
+    if (on) { const { a, b, c } = h.face!, P = this.skin.attributes.position, N = this.skin.attributes.normal, w = new THREE.Vector3(), v = [a, b, c].map((i) => new THREE.Vector3().fromBufferAttribute(P, i)); if (THREE.Triangle.getBarycoord(p, v[0], v[1], v[2], w)) { const q = THREE.Triangle.getInterpolatedAttribute(N as THREE.BufferAttribute, a, b, c, w, new THREE.Vector3()).normalize(); if (q.dot(n) > 0) n.copy(q); } }
+    return { p, n, on };
+  }
 
   get active() { return this.list.length; }
-
-  clear() {
-    for (const a of [this.film, this.wet, this.peel, this.base, this.scored]) a.fill(0);
-    this.limit.fill(tuning.sagAt); this.list = []; this.count = 0; this.under = 0; this.anyWet = 0; this.saves = [];
-  }
+  reset() { this.told.clear(); for (const k of FIELDS) this[k].fill(0); this.share.fill(1); this.limit.fill(tuning.sagAt); this.list = []; this.count = 0; this.under = 0; this.anyWet = 0; this.saves = []; }
 
   // ---------- 復原 ----------
-  private saves: { film: Float32Array; wet: Float32Array; peel: Float32Array; limit: Float32Array; paint: Uint8Array; list: Drip[]; count: number }[] = [];
+  private saves: { f: Record<Field, Float32Array>; paint: Uint8Array<ArrayBuffer>; list: Drip[]; count: number }[] = [];
   save() {
     if (this.saves.length >= UNDO_STEPS) this.saves.shift();
-    const list = this.list.map((d) => ({ ...d, p: d.p.clone(), n: d.n.clone(), uv: d.uv.clone() }));
-    this.saves.push({ film: this.film.slice(), wet: this.wet.slice(), peel: this.peel.slice(), limit: this.limit.slice(), paint: this.paint.slice(), list, count: this.count });
+    this.saves.push({ f: Object.fromEntries(FIELDS.map((k) => [k, this[k].slice()])) as Record<Field, Float32Array>, paint: new Uint8Array(this.paint), list: this.list.map((d) => ({ ...d, p: d.p.clone(), n: d.n.clone(), uv: d.uv.clone() })), count: this.count });
   }
-  undo() {
-    const s = this.saves.pop();
-    if (s) { Object.assign(this, s); this.anyWet = tuning.dryTime; }
-  }
+  undo() { const s = this.saves.pop(); if (!s) return; Object.assign(this, s.f); this.paint = s.paint; this.list = s.list; this.count = s.count; this.anyWet = tuning.dryTime; }
   forget() { this.saves = []; }
   get undoable() { return this.saves.length; }
 
-  // ---------- 一面一面噴 ----------
-  /** 這一面要噴的點：鏡頭裡正對著、沒被擋住、前面還沒評過分的。需先呼叫 viewChanged */
-  region(camera: THREE.PerspectiveCamera, v: View, box: { x: number; top: number; bottom: number }) {
-    const out: number[] = [], p = new THREE.Vector3(), n = new THREE.Vector3(), e = new THREE.Vector3();
-    for (let i = 0; i < this.n; i++) {
-      p.fromArray(this.pos, i * 3); n.fromArray(this.nrm, i * 3);
-      if (this.scored[i] || p.x < v.x[0] || p.x > v.x[1] || n.dot(e.copy(this.eye).sub(p).normalize()) < v.face) continue;
-      p.applyMatrix4(this.body.matrixWorld).project(camera);
-      if (Math.abs(p.x) > box.x || p.y > box.top || p.y < box.bottom) continue;
-      if (this.visible(i)) out.push(i);
-    }
-    return out;
-  }
-  /** 補滿的權重：這一面和前面噴過的是 1，靠近「還沒輪到」的車殼漸漸變 0，邊緣才會像噴出來的、不是撕出來的 */
-  feather(ids: number[]) {
-    const R = 0.13, { pos, nrm } = this, out = new Float32Array(this.n), inside = new Uint8Array(this.n), rest: number[] = [];
-    for (const i of ids) inside[i] = 1;
-    for (let j = 0; j < this.n; j++) if (!inside[j] && !this.scored[j]) rest.push(j); // 前面補滿過的不算邊界
-    for (let i = 0; i < this.n; i++) {
-      if (!inside[i] && !this.scored[i]) continue;
-      let best = R * R;
-      for (const j of rest) {
-        const dx = pos[j * 3] - pos[i * 3];
-        if (dx > R || dx < -R) continue;
-        const d = dx * dx + (pos[j * 3 + 1] - pos[i * 3 + 1]) ** 2 + (pos[j * 3 + 2] - pos[i * 3 + 2]) ** 2;
-        if (d < best && nrm[i * 3] * nrm[j * 3] + nrm[i * 3 + 1] * nrm[j * 3 + 1] + nrm[i * 3 + 2] * nrm[j * 3 + 2] > 0.2) best = d;
+  // ---------- 進度 ----------
+  /** 整台車看起來蓋住了多少（0..1）。貼著膠帶的地方先不算 */
+  progress() { let sum = 0, n = 0; for (let i = 0; i < this.n; i++) if (!this.mask[i]) { n++; sum += opacity(this.film[i]); } return n ? sum / n : 0; }
+  /** 還露底的點 */
+  bare(i: number) { return !this.mask[i] && this.film[i] < tuning.tooThin * 0.85; }
+  /** 從哪個方向看過去，看得到最多沒噴到的地方。回傳車該轉到的角度和那一塊的中心 */
+  private told = new Set<number>();
+  findMiss() {
+    const todo: number[] = []; for (let i = 0; i < this.n; i++) if (this.bare(i)) todo.push(i);
+    if (todo.length < this.n * 0.004) return null; if (this.told.size > 900) this.told.clear();
+    // 先找漏噴最密的那一塊，再找看那一塊看得最清楚的角度。鏡頭只管一塊，不會停在兩塊中間
+    const step = Math.max(1, Math.floor(todo.length / 420)), few = todo.filter((_, k) => k % step === 0), n = new THREE.Vector3(), p = new THREE.Vector3(), near = (i: number, j: number) => Math.hypot(this.pos[i * 3] - this.pos[j * 3], this.pos[i * 3 + 1] - this.pos[j * 3 + 1], this.pos[i * 3 + 2] - this.pos[j * 3 + 2]) < 0.17;
+    let seed = few[0], most = 0; for (const i of few) { let c = 0; for (const j of few) if (near(i, j)) c++; if (this.told.has(i)) c *= 0.15; if (c > most) { most = c; seed = i; } }
+    const pick = few.filter((i) => near(i, seed)); let best = 0, out: { yaw: number; pitch: number; at: THREE.Vector3 } | null = null;
+    for (let pitch = tuning.pitchMin + 4; pitch <= tuning.pitchMax; pitch += 14) for (let yaw = 0; yaw < 360; yaw += 24) {
+      const d = this.eyeDir(yaw, pitch), at = new THREE.Vector3(); let got = 0;
+      for (const i of pick) {
+        const f = n.fromArray(this.nrm, i * 3).dot(d); if (f < 0.12) continue;
+        p.fromArray(this.pos, i * 3); if (this.solid.raycastFirst(this.sight.set(p.clone().addScaledVector(n, 0.004), d), THREE.DoubleSide)) continue;
+        got += f; at.addScaledVector(p, f);
       }
-      out[i] = THREE.MathUtils.smoothstep(Math.sqrt(best), 0.01, R);
+      if (got > best) { best = got; out = { yaw, pitch, at: at.divideScalar(got) }; }
     }
-    return out;
+    for (const i of pick) this.told.add(i); // 剛剛帶去看過的先往後排，下次換別的地方
+    return out && { ...out, left: todo.length / this.n };
   }
-  /** 新的一面開始：記下現在的漆，之後的進度只算新蓋住的，一定從 0 開始 */
-  mark() { this.base.set(this.film); }
-  /** 這一面看起來蓋住了多少（0..1）；前面順手噴滿的不算工作量 */
-  progress(ids: number[]) {
-    let sum = 0, n = 0;
-    for (const i of ids) {
-      const b = opacity(this.base[i]);
-      if (b > 0.9) continue;
-      n++; sum += Math.max(0, opacity(this.film[i]) - b) / (1 - b);
-    }
-    return n ? sum / n : 1;
-  }
-  /** 記下玩家自己噴的結果（厚度、濕度、橘皮、保留），每一點一輩子只算一次 */
-  score(ids: number[], out: number[]) {
-    for (const i of ids) if (!this.scored[i]) { this.scored[i] = 1; out.push(this.film[i], this.wet[i], this.peel[i], 0); }
-  }
+  /** 車轉到這個角度時，鏡頭在車身座標的哪個方向 */
+  private eyeDir(yaw: number, pitch: number) { const T = (TILT * Math.PI) / 180, D = Math.PI / 180; return new THREE.Vector3(0, Math.sin(T), Math.cos(T)).applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch * D, yaw * D, 0, 'XYZ')).invert()); }
   /** 改用貼圖上真正的漆膜（Film.gather），畫面跟計分就是同一份資料 */
-  sync(d: Float32Array, paint?: number) {
+  sync(d: Float32Array) { for (let i = 0; i < this.n; i++) { const o = i * GATHER; this.film[i] = d[o]; this.wet[i] = d[o + 1]; this.peel[i] = d[o + 2]; this.primer[i] = d[o + 8]; this.clear[i] = d[o + 10] * 2; } }
+  /** 讀檔之後：從貼圖上的顏色認出每一點是哪一罐 */
+  recolor(d: Float32Array) { for (let i = 0; i < this.n; i++) if (d[i * GATHER] > 0.05) { const o = i * GATHER, q = nearestCan(d[o + 4], d[o + 5], d[o + 6]); this.paint[i] = Math.max(0, q.can); } }
+  /** 垂直往車身看的那些點平均多厚：太薄、太厚各佔多少 */
+  spread() { let n = 0, thin = 0, thick = 0; for (let i = 0; i < this.n; i++) if (!this.mask[i]) { n++; if (this.film[i] < tuning.tooThin) thin++; else if (this.film[i] > tuning.tooThick) thick++; } return n ? { thin: thin / n, thick: thick / n } : { thin: 1, thick: 0 }; }
+  /** 整台車的漆面摘要，計分用。keep：故意貼膠帶留著底色的點 */
+  summary(keep: Uint8Array | null, coat: string) {
+    let n = 0, cover = 0, thin = 0, thick = 0, peel = 0, wet = 0, muddy = 0, clear = 0; const mix: Record<string, number> = {}, r = (v: number) => Math.round(v * 1000) / 1000;
     for (let i = 0; i < this.n; i++) {
-      if (paint !== undefined && d[i * 4] > this.film[i] * 2 + 0.1) this.paint[i] = paint; // 大半是剛補上去的
-      this.film[i] = d[i * 4]; this.wet[i] = d[i * 4 + 1]; this.peel[i] = d[i * 4 + 2];
+      const f = this.film[i]; if (f > 0.25) { wet++; peel += this.peel[i]; if (this.share[i] < 0.75) muddy++; const id = CANS[this.paint[i]].id; mix[id] = (mix[id] ?? 0) + 1; } if (this.clear[i] > 0.12) clear++;
+      if (keep?.[i] && f < tuning.tooThin) continue; n++; cover += opacity(f); if (f < tuning.tooThin) thin++; else if (f > tuning.tooThick) thick++;
     }
+    n ||= 1; const w = wet || 1; for (const k in mix) mix[k] = r(mix[k] / w); return { cover: r(cover / n), thin: r(thin / n), thick: r(thick / n), peel: r(peel / w), muddy: r(muddy / w), clear: r(clear / (this.n || 1)), coat, mix };
   }
-  /** 噴得最多的是哪個顏色 */
-  mainPaint() {
-    const sum = [0, 0, 0, 0, 0, 0];
-    for (let i = 0; i < this.n; i++) if (this.film[i] > 0.1) sum[this.paint[i]]++;
-    return sum.indexOf(Math.max(...sum));
-  }
-  /** 每個點最後該是什麼漆色：還露底的，用離它最近、噴過的那一點 */
-  settle() {
-    const done: number[] = [];
-    for (let i = 0; i < this.n; i++) if (this.film[i] >= 0.55) done.push(i);
-    const { pos, paint } = this;
-    for (let i = 0; i < this.n && done.length; i++) {
-      if (this.film[i] >= 0.55) continue;
-      let best = 1e9;
-      for (const j of done) {
-        const d = (pos[j * 3] - pos[i * 3]) ** 2 + (pos[j * 3 + 1] - pos[i * 3 + 1]) ** 2 + (pos[j * 3 + 2] - pos[i * 3 + 2]) ** 2;
-        if (d < best) { best = d; paint[i] = paint[j]; }
-      }
-    }
-    return paint;
-  }
+  dryNow() { this.wet.fill(0); this.anyWet = 0; this.list = []; }
 
   /** 依面積均勻撒點（固定種子，每次一樣），再剔除怎麼轉都看不到的 */
   private *scatter() {
-    const g = this.body.geometry, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, idx = g.index!;
+    const g = this.skin, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, idx = g.index!;
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), tris = idx.count / 3, acc = new Float64Array(tris);
     let total = 0;
     for (let t = 0; t < tris; t++) {
@@ -196,7 +166,7 @@ export class Drips {
     this.sight.origin.copy(p).addScaledVector(n, 0.002); // 比車窗貼片（0.004）低，壓在窗下的才會被擋住
     // 正上方緊貼著車窗的就不用再試了，一條射線解決。距離抓寬會誤刪尾燈、輪拱旁邊看得到的點
     if (this.solid.raycastFirst(this.sight.set(this.sight.origin, n), THREE.DoubleSide, 0, 0.006)) return false;
-    const open = (d: THREE.Vector3) => d.dot(n) >= 0.12 && !this.solid.raycastFirst(this.sight.set(this.sight.origin, d), THREE.DoubleSide);
+    const open = (d: THREE.Vector3) => d.dot(n) >= 0.38 && !this.solid.raycastFirst(this.sight.set(this.sight.origin, d), THREE.DoubleSide);
     // 最正對的方向先試，看得到的點幾乎都一次就過
     let best = looks[0];
     for (const d of looks) if (d.dot(n) > best.dot(n)) best = d;
@@ -205,44 +175,38 @@ export class Drips {
 
   /** 視角變了，遮擋要重新判斷 */
   viewChanged(eyeWorld: THREE.Vector3) { this.epoch++; this.body.worldToLocal(this.eye.copy(eyeWorld)); }
-
+  /** 1 看得到、0 看不到；只被擋住一點點的死角，漆霧飄得進去 */
   private visible(i: number) {
-    if (this.seen[i] === this.epoch) return this.seenOk[i] === 1;
-    const d = this.sight.direction.fromArray(this.pos, i * 3).sub(this.eye), len = d.length();
-    this.sight.origin.copy(this.eye); d.divideScalar(len);
-    const h = this.solid.raycastFirst(this.sight, THREE.DoubleSide, 0, len);
-    this.seen[i] = this.epoch;
-    return !!(this.seenOk[i] = !h || h.distance > len - 0.04 ? 1 : 0);
+    if (this.seen[i] === this.epoch) return this.seenOk[i];
+    const d = this.sight.direction.fromArray(this.pos, i * 3).sub(this.eye), len = d.length(); this.sight.origin.copy(this.eye); d.divideScalar(len);
+    const h = this.solid.raycastFirst(this.sight, THREE.DoubleSide, 0, len); this.seen[i] = this.epoch;
+    return (this.seenOk[i] = !h || h.distance > len - 0.04 ? 1 : h.distance > len - NOOK ? MIST : 0);
   }
 
   /** 跟 film.ts 著色器同一條公式，少了顆粒 */
-  spray(spots: Spot[], cm: number, paint: number, size: number) {
-    const cone = size / (13 * CM), reach2 = (cm * CM) ** 2, rate = tuning.flow * (13 / cm) ** tuning.nearDense, rough = peelAt(cm);
-    const { pos, nrm } = this, last = spots[spots.length - 1];
-    let near = 0, nearFilm = 0;
+  spray(spots: Spot[], cm: number, can: Can, size: number) {
+    const cone = size / (13 * CM), reach2 = (cm * CM) ** 2, rate = tuning.flow * (13 / cm) ** tuning.nearDense, rough = peelAt(cm), id = CANS.indexOf(can), clear = can.kind === 'clear', { pos, nrm } = this, last = spots[spots.length - 1];
+    let near = 0, nearFilm = 0; this.landed = false;
     for (let i = 0; i < this.n; i++) {
-      const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
-      let add = 0;
+      const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2]; let raw = 0;
       for (const s of spots) {
-        const rx = x - s.nozzle.x, ry = y - s.nozzle.y, rz = z - s.nozzle.z, along = rx * s.dir.x + ry * s.dir.y + rz * s.dir.z;
-        if (along <= 0.05) continue;
-        const r2 = rx * rx + ry * ry + rz * rz, q2 = (r2 - along * along) / (along * cone) ** 2;
-        if (q2 > 13) continue;
-        const cosv = -(rx * nrm[i * 3] + ry * nrm[i * 3 + 1] + rz * nrm[i * 3 + 2]) / Math.sqrt(r2);
-        if (cosv <= 0) continue;
-        const f = Math.min(1, cosv / 0.45), g = Math.exp(-0.5 * q2) - 0.0015;
-        if (g > 0) add += (s.seconds * rate * g * f * f * (3 - 2 * f) * reach2) / (along * along);
-        if (s === last && q2 < 1 && this.visible(i)) { near += g; nearFilm += g * this.film[i]; }
+        const rx = x - s.nozzle.x, ry = y - s.nozzle.y, rz = z - s.nozzle.z, along = rx * s.dir.x + ry * s.dir.y + rz * s.dir.z; if (along <= 0.05) continue;
+        const r2 = rx * rx + ry * ry + rz * rz, q2 = (r2 - along * along) / (along * cone) ** 2; if (q2 > 13) continue;
+        const cosv = -(rx * nrm[i * 3] + ry * nrm[i * 3 + 1] + rz * nrm[i * 3 + 2]) / Math.sqrt(r2); if (cosv <= WRAP) continue;
+        const f = Math.min(1, (cosv - WRAP) / (0.45 - WRAP)), g = Math.exp(-0.5 * q2) - 0.0015;
+        if (g > 0) raw += (s.seconds * rate * g * f * f * (3 - 2 * f) * reach2) / (along * along);
+        if (s === last && q2 < 1 && !this.mask[i] && this.visible(i) === 1) { near += g; nearFilm += g * (this.film[i] + this.clear[i] * 0.5); }
       }
-      if (add > 1e-5 && this.visible(i)) {
-        add *= 1 + (tuning.thickTake - 1) * THREE.MathUtils.smoothstep(this.film[i], 0.8, 1.4);
-        this.peel[i] += (rough - this.peel[i]) * (add / (this.film[i] + add));
-        this.film[i] = Math.min(tuning.maxFilm, this.film[i] + add);
-        this.wet[i] = Math.min(1, this.wet[i] + add * 5); this.paint[i] = paint;
-      }
+      if (raw <= 1e-5) continue;
+      raw *= this.visible(i); if (raw <= 1e-5) continue; this.landed = true; if (this.mask[i]) continue;
+      if (clear) { this.clear[i] = Math.min(2, this.clear[i] + raw); this.wet[i] = Math.min(1, this.wet[i] + raw * 5); this.peel[i] += (rough - this.peel[i]) * (1 - Math.exp(-raw * 3)) * 0.8; continue; }
+      let add = raw * (1 + (tuning.thickTake - 1) * THREE.MathUtils.smoothstep(this.film[i], 0.8, 1.4)) * grip(this.primer[i], this.film[i], this.grip);
+      const over = 1 - Math.exp(-raw * (can.kind === 'primer' ? 6 : 4.5)); if (can.kind === 'primer') { add *= 0.7; this.primer[i] = Math.min(1, this.primer[i] + raw * 1.5); } if (can.kind === 'candy') add *= 0.5;
+      if (this.film[i] < 0.05 || can.kind === 'candy') { this.paint[i] = id; this.share[i] = 1; } else if (this.paint[i] === id) this.share[i] += (1 - this.share[i]) * over;
+      else { this.share[i] *= 1 - over; if (this.share[i] < 0.5) { this.share[i] = 1 - this.share[i]; this.paint[i] = id; } }
+      this.peel[i] += (rough - this.peel[i]) * (add / (this.film[i] + add)); this.film[i] = Math.min(tuning.maxFilm, this.film[i] + add); this.wet[i] = Math.min(1, this.wet[i] + add * 5); this.clear[i] *= 1 - over;
     }
-    this.under = near ? nearFilm / near : 0;
-    this.anyWet = tuning.dryTime;
+    this.under = near ? nearFilm / near : 0; this.anyWet = tuning.dryTime;
   }
 
   update(dt: number): DripQuad[] {
@@ -260,7 +224,7 @@ export class Drips {
     for (let i = 0; i < this.n; i++) {
       if (this.wet[i] <= 0) continue;
       this.wet[i] = Math.max(0, this.wet[i] - dt / tuning.dryTime);
-      const over = this.film[i] - this.limit[i];
+      const over = this.film[i] + this.clear[i] * 0.5 - this.limit[i];
       if (over <= 0 || this.wet[i] < 0.35 || this.list.length >= MAX_DRIPS) continue;
       const nd = nrm[i * 3] * down.x + nrm[i * 3 + 1] * down.y + nrm[i * 3 + 2] * down.z, slope = Math.sqrt(Math.max(0, 1 - nd * nd));
       if (slope < 0.3 || Math.random() > dt * tuning.dripChance * slope * (0.25 + over)) continue;
@@ -268,7 +232,7 @@ export class Drips {
       const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], gap2 = tuning.dripGap ** 2;
       for (let j = 0; j < this.n; j++) {
         const d2 = (pos[j * 3] - x) ** 2 + (pos[j * 3 + 1] - y) ** 2 + (pos[j * 3 + 2] - z) ** 2;
-        if (d2 < gap2) this.limit[j] = Math.max(this.limit[j], this.film[j] + 1);
+        if (d2 < gap2) this.limit[j] = Math.max(this.limit[j], this.film[j] + this.clear[j] * 0.5 + 1);
       }
       const vol = 0.35 + Math.min(1.6, over) * 0.75 + Math.random() * 0.35;
       this.list.push({
@@ -317,7 +281,7 @@ export class Drips {
 
   /** 射線打到車殼的哪裡；車窗、飾條這些貼在上面的不算 */
   private onBody(ray: THREE.Ray) {
-    const { position: P, normal: N, uv: U } = this.body.geometry.attributes;
+    const { position: P, normal: N, uv: U } = this.skin.attributes;
     let best: THREE.Intersection | null = null;
     for (const h of this.solid.raycast(ray, THREE.DoubleSide, 0, 0.1)) if (h.face!.a < P.count && (!best || h.distance < best.distance)) best = h as THREE.Intersection;
     if (!best) return null;
@@ -329,7 +293,7 @@ export class Drips {
   }
 
   private texelsPerUnit(f: THREE.Face) {
-    const g = this.body.geometry, P = g.attributes.position, U = g.attributes.uv;
+    const g = this.skin, P = g.attributes.position, U = g.attributes.uv;
     const A = new THREE.Vector3().fromBufferAttribute(P, f.a), b = new THREE.Vector3().fromBufferAttribute(P, f.b).sub(A), c = new THREE.Vector3().fromBufferAttribute(P, f.c).sub(A);
     const ux = U.getX(f.b) - U.getX(f.a), uy = U.getY(f.b) - U.getY(f.a), vx = U.getX(f.c) - U.getX(f.a), vy = U.getY(f.c) - U.getY(f.a);
     // 貼圖比例會隨方向伸縮，抓寬一點；多蓋到的像素會被 3D 距離濾掉
@@ -338,9 +302,9 @@ export class Drips {
 }
 
 /** 車身座標的整車外形，車殼排第一個，頂點編號就跟車殼的幾何一樣 */
-function mergeCar(body: THREE.Mesh, car: THREE.Object3D) {
-  const inv = body.matrixWorld.clone().invert(), list: THREE.Mesh[] = [body], m = new THREE.Matrix4(), v = new THREE.Vector3();
-  car.traverse((o) => { if ((o as THREE.Mesh).isMesh && o !== body) list.push(o as THREE.Mesh); });
+function mergeCar(body: THREE.Mesh, skin: THREE.BufferGeometry, car: THREE.Object3D) {
+  const inv = body.matrixWorld.clone().invert(), first = new THREE.Mesh(skin), list: THREE.Mesh[] = [first], m = new THREE.Matrix4(), v = new THREE.Vector3(); first.matrixWorld.copy(body.matrixWorld);
+  car.traverse((o) => { if ((o as THREE.Mesh).isMesh && !o.userData.coat && !o.userData.ghost && o.visible) list.push(o as THREE.Mesh); });
   const size = (g: THREE.BufferGeometry) => [g.attributes.position.count, g.index ? g.index.count : g.attributes.position.count];
   const [verts, corners] = list.map((o) => size(o.geometry)).reduce((a, b) => [a[0] + b[0], a[1] + b[1]]), pos = new Float32Array(verts * 3), idx = new Uint32Array(corners);
   let at = 0, k = 0;

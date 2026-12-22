@@ -12,39 +12,28 @@ export class Deck {
   readonly mesh: THREE.Mesh;
   readonly h = new Float32Array(N); readonly putty = new Float32Array(N); readonly bare = new Float32Array(N); readonly haze = new Float32Array(N);
   /** 白霧長出來多少（剛黏好時從 0 慢慢變 1） */
-  readonly bloom = { value: 1 };
+  bloom = 1;
   private base = new Float32Array(N * 3); private up = new Float32Array(N * 3);
   private pos: THREE.BufferAttribute; private nrm: THREE.BufferAttribute; private look: THREE.BufferAttribute;
   private dirty = true; private x0: number; private x1: number; private z: number; private mx: number;
 
-  constructor(car: ModCar) {
-    const { x0, x1, z, at } = car.deck, g = new THREE.BufferGeometry(), idx: number[] = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  /** 每一格在漆膜貼圖上的位置：看補漆蓋住了沒 */
+  readonly uv = new Float32Array(N * 2); readonly n = N;
+  /** 磨到露底的地方，補漆蓋住了多少（0..1） */
+  readonly cover = new Float32Array(N);
+
+  constructor(car: ModCar, material: THREE.Material) {
+    const { x0, x1, z, at } = car.deck, g = new THREE.BufferGeometry(), idx: number[] = [], uv = this.uv, ok = new Uint8Array(N);
     this.mx = car.deck.mount[0]; this.x0 = x0; this.x1 = x1; this.z = z;
     for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
-      // 外圈多伸出去一點、壓低一點，跟車殼之間才不會漏縫
-      const o = j * NX + i, edge = i === 0 || j === 0 || i === NX - 1 || j === NZ - 1, k = edge ? 1.012 : 1, x = (x0 + x1) / 2 + (this.xOf(i) - (x0 + x1) / 2) * k, zz = this.zOf(j) * k;
-      a.set(...at(x, zz)); b.set(...at(x + 1e-3, zz)).sub(a); c.set(...at(x, zz + 1e-3)).sub(a); c.cross(b).normalize();
-      this.base.set([a.x, a.y - (edge ? 0.0012 : 0), a.z], o * 3); this.up.set([c.x, c.y, c.z], o * 3);
-      if (i && j) idx.push(o - NX - 1, o - 1, o - NX, o - NX, o - 1, o);
+      const o = j * NX + i, t = car.top(this.xOf(i), this.zOf(j)), p = t?.p ?? at(this.xOf(i), this.zOf(j)), n = t?.n ?? [0, 1, 0];
+      this.base.set(p, o * 3); this.up.set(n, o * 3); if (t) { uv.set(t.uv, o * 2); ok[o] = 1; }
+      // 跨到別的貼圖島、或是懸空的格子不畫
+      if (i && j) { const q = [o - NX - 1, o - NX, o - 1, o], far = (a: number, b: number) => Math.abs(uv[a * 2] - uv[b * 2]) + Math.abs(uv[a * 2 + 1] - uv[b * 2 + 1]) > 0.03; if (q.every((k) => ok[k]) && !far(q[0], q[3]) && !far(q[1], q[2])) idx.push(o - NX - 1, o - 1, o - NX, o - NX, o - 1, o); }
     }
     g.setAttribute('position', (this.pos = new THREE.BufferAttribute(new Float32Array(N * 3), 3))); g.setAttribute('normal', (this.nrm = new THREE.BufferAttribute(new Float32Array(N * 3), 3)));
-    g.setAttribute('aLook', (this.look = new THREE.BufferAttribute(new Float32Array(N * 3), 3))); g.setIndex(idx);
-    const m = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.74, 0.74, 0.72), roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.05 });
-    m.onBeforeCompile = (s) => {
-      s.uniforms.uBloom = this.bloom;
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aLook; varying vec3 vLook, vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLook = aLook; vAt = position;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vLook, vAt; uniform float uBloom; float ruff;
-        float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
-        float blot(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }`)
-        .replace('#include <map_fragment>', `#include <map_fragment>
-        { float g = blot(vAt.xz * vec2(900., 160.)), b = smoothstep(.25, .75, vLook.y + (g - .5) * .35), p = smoothstep(.15, .5, vLook.x), w = clamp(vLook.z * uBloom * (.65 + .7 * blot(vAt.xz * 130.)), 0., 1.);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.2, .2, .205) * (.8 + .4 * g), b);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.34, .135, .07) * (.9 + .2 * g), p);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.3, .43, .58), w * .85); ruff = max(max(b, p), w); }`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .8, ruff);')
-        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= 1. - ruff;');
-    };
-    this.mesh = new THREE.Mesh(g, m); this.mesh.receiveShadow = true; this.mesh.frustumCulled = false;
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('aLook', (this.look = new THREE.BufferAttribute(new Float32Array(N * 4), 4))); g.setIndex(idx);
+    this.mesh = new THREE.Mesh(g, material); this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.userData.ghost = true;
     this.update();
   }
   private xOf(i: number) { return this.x0 + ((this.x1 - this.x0) * i) / (NX - 1); }
@@ -101,14 +90,28 @@ export class Deck {
     });
   }
 
-  /** 還有多糟：高低不平、凹痕、白霧。數值是每一格平均下來，乘上面積，越小越好。鴨尾整片蓋住的地方看不到，不算 */
-  flaws(wing: string | null = null) { const mx = this.mx; let bump = 0, pit = 0, haze = 0; for (let o = 0; o < N; o++) { if (wing === 'duck' && Math.abs(this.xOf(o % NX) - mx) < 0.05) continue; if (this.h[o] > 0) bump += this.h[o]; else pit -= this.h[o]; haze += this.haze[o]; } return { bump: bump * 0.5, pit: pit * 0.5, haze: haze * 0.01 }; }
+  /**
+   * 還有多糟：高低不平、凹痕、白霧、磨掉漆還沒補的地方。數值是每一格平均下來，乘上面積，越小越好。鴨尾整片蓋住的地方看不到，不算。
+   * 磨得差不多平就算平：看不出來的高低差不計
+   */
+  flaws(wide = false) {
+    let bump = 0, pit = 0, haze = 0, bare = 0;
+    for (let o = 0; o < N; o++) {
+      if (wide && Math.abs(this.xOf(o % NX) - this.mx) < 0.05) continue;
+      const h = Math.sign(this.h[o]) * Math.max(0, Math.abs(this.h[o]) - 0.0008); if (h > 0) bump += h; else pit -= h; haze += this.haze[o]; bare += Math.max(this.bare[o], this.putty[o]) > 0.3 ? 1 - this.cover[o] : 0;
+    }
+    return { bump: bump * 0.5, pit: pit * 0.5, haze: haze * 0.01, bare: bare / N };
+  }
+  /** 最深的坑在哪（沒有就 null），給提示用 */
+  worst(sign: 1 | -1) { let best = 0.0016, at = -1; for (let o = 0; o < N; o++) if (this.h[o] * sign > best) { best = this.h[o] * sign; at = o; } return at < 0 ? null : { x: this.xOf(at % NX), z: this.zOf(Math.floor(at / NX)) }; }
+  /** 露出金屬、補土的格子，給補漆的提示 */
+  worstBare() { let best = 0.35, at = -1; for (let o = 0; o < N; o += 3) { const v = Math.max(this.bare[o], this.putty[o]) * (1 - this.cover[o]); if (v > best) { best = v; at = o; } } return at < 0 ? null : { x: this.xOf(at % NX), z: this.zOf(Math.floor(at / NX)) }; }
 
   update() {
     if (!this.dirty) return;
     this.dirty = false;
     const p = this.pos.array as Float32Array, n = this.nrm.array as Float32Array, l = this.look.array as Float32Array, { h, base, up } = this;
-    for (let o = 0, q = 0; o < N; o++, q += 3) { p[q] = base[q] + up[q] * h[o]; p[q + 1] = base[q + 1] + up[q + 1] * h[o]; p[q + 2] = base[q + 2] + up[q + 2] * h[o]; l[q] = this.putty[o]; l[q + 1] = this.bare[o]; l[q + 2] = this.haze[o]; }
+    for (let o = 0, q = 0; o < N; o++, q += 3) { const a = Math.max(0, h[o]) + 0.0007; p[q] = base[q] + up[q] * a; p[q + 1] = base[q + 1] + up[q + 1] * a; p[q + 2] = base[q + 2] + up[q + 2] * a; l[o * 4] = this.putty[o]; l[o * 4 + 1] = this.bare[o]; l[o * 4 + 2] = this.haze[o]; l[o * 4 + 3] = Math.abs(h[o]) > 0.0004 ? 1 : 0; } // 凹下去的地方用打光的方向表現
     const sx = (2 * (this.x1 - this.x0)) / (NX - 1), sz = (4 * this.z) / (NZ - 1);
     for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
       const o = j * NX + i, dx = (h[o + (i < NX - 1 ? 1 : 0)] - h[o - (i ? 1 : 0)]) / sx, dz = (h[o + (j < NZ - 1 ? NX : 0)] - h[o - (j ? NX : 0)]) / sz;
@@ -129,6 +132,6 @@ export class Deck {
     let b = ''; try { b = atob(text); } catch { /* 壞掉的當作沒有 */ }
     const ok = b.length === N * 4;
     for (let o = 0; o < N; o++) { this.h[o] = ok ? (b.charCodeAt(o) - 128) * STEP : 0; this.putty[o] = ok ? b.charCodeAt(N + o) / 255 : 0; this.bare[o] = ok ? b.charCodeAt(2 * N + o) / 255 : 0; this.haze[o] = ok ? b.charCodeAt(3 * N + o) / 255 : 0; }
-    this.bloom.value = 1; this.dirty = true; this.update();
+    this.cover.fill(0); this.bloom = 1; this.dirty = true; this.update();
   }
 }
