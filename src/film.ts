@@ -62,7 +62,7 @@ export class Film {
         uVisView: { value: new THREE.Matrix4() }, uVisProj: { value: new THREE.Matrix4() },
         uCount: { value: 0 }, uNozzle: { value: v3() }, uDir: { value: v3() }, uAmount: { value: new Float32Array(MAX_SPOTS) },
         uCone: { value: 0 }, uReach: { value: 1 }, uGrain: { value: 0 }, uSeed: { value: 0 }, uDry: { value: 0 }, uLevel: { value: 0 }, uTake: { value: 1 }, uMax: { value: 4 },
-        uPaint: { value: new THREE.Vector4() },
+        uPaint: { value: new THREE.Vector4() }, uFill: { value: 0 }, uEye: { value: new THREE.Vector3() },
       },
       vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }',
       fragmentShader: /* glsl */ `
@@ -71,7 +71,7 @@ export class Film {
         uniform sampler2D tState, tColor, tPos, tNrm, tVis, tDrip; uniform bool uDrip; uniform vec4 uPalette[6]; uniform float uPeel;
         uniform mat4 uVisView, uVisProj;
         uniform int uCount; uniform vec3 uNozzle[${MAX_SPOTS}], uDir[${MAX_SPOTS}]; uniform float uAmount[${MAX_SPOTS}];
-        uniform float uCone, uReach, uGrain, uSeed, uDry, uMax, uLevel, uTake; uniform vec4 uPaint;
+        uniform float uCone, uReach, uGrain, uSeed, uDry, uMax, uLevel, uTake, uFill; uniform vec4 uPaint; uniform vec3 uEye;
 
         float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 
@@ -79,7 +79,7 @@ export class Film {
         float visible(vec3 p, float slope){
           vec4 v = uVisView * vec4(p, 1.); vec4 c = uVisProj * v;
           ivec2 px = ivec2((c.xy / c.w * .5 + .5) * 1024.);
-          float bias = .014 + .03 * slope, s = 0.;
+          float bias = .03 + .03 * slope, s = 0.;
           // 噴嘴有寬度，遮擋邊緣是柔的
           for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
             float d = texelFetch(tVis, clamp(px + ivec2(x, y) * 2, ivec2(0), ivec2(1023)), 0).r;
@@ -130,6 +130,15 @@ export class Film {
             st.b = mix(st.b, uPeel, add / (st.r + add));              // 遠噴的漆半乾才落下，留下橘皮
             st.r = min(uMax, st.r + add);
             st.g = min(1., st.g + add * 5.);
+          }
+          // 一塊完成：鏡頭裡看得到、還不夠厚的地方一起補到剛好
+          if (uFill > 0. && st.r < uFill) {
+            vec3 e = normalize(uEye - P.xyz); vec4 c = uVisProj * uVisView * vec4(P.xyz, 1.);
+            float f = dot(N, e);
+            if (f > .42 && all(lessThan(abs(c.xy), vec2(c.w))) && visible(P.xyz, 1. - f) > .3) {
+              float more = uFill - st.r;
+              col = mix(col, uPaint, more / (st.r + more)); st.r = uFill; st.g = 1.;
+            }
           }
           if (uDrip) {
             vec4 d = texelFetch(tDrip, at, 0); float h = max(d.r, d.b);
@@ -191,6 +200,14 @@ export class Film {
     this.wetFor = tuning.dryTime + 0.2;
   }
 
+  /** 把目前畫面裡沒噴到的地方補到 level 厚；eye 是車身座標 */
+  fill(level: number, paint: Paint, eye: THREE.Vector3, dt: number) {
+    const u = this.sim.uniforms;
+    u.uPaint.value.set(paint.color.r, paint.color.g, paint.color.b, paint.metal); u.uEye.value.copy(eye);
+    u.uCount.value = 0; u.uFill.value = level; this.step(dt + this.dryDebt); u.uFill.value = 0; this.dryDebt = 0;
+    this.wetFor = tuning.dryTime + 0.2;
+  }
+
   // ---------- 復原 ----------
   private saves: THREE.WebGLRenderTarget[] = []; private spare: THREE.WebGLRenderTarget[] = [];
   private copyMat = new THREE.ShaderMaterial({
@@ -209,6 +226,7 @@ export class Film {
     const to = this.saves.length >= UNDO_STEPS ? this.saves.shift()! : this.spare.pop() ?? this.rt[0].clone();
     this.copy(this.rt[this.cur], to); this.saves.push(to);
   }
+  forget() { this.spare.push(...this.saves); this.saves = []; }
   undo() {
     const from = this.saves.pop();
     if (!from) return;

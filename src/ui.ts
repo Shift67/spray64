@@ -4,8 +4,8 @@ import type { Review } from './review';
 
 export const NEAR = 5, FAR = 25;
 
-/** 顏色列、距離滑桿、噴點圈 */
-export function buildUi(on: { color(i: number): void; distance(cm: number): void; mute(v: boolean): void; undo(): void; finish(): void; save(): void; again(): void }, muted: boolean) {
+/** 顏色列、進度、噴點圈 */
+export function buildUi(on: { color(i: number): void; distance(cm: number): void; mute(v: boolean): void; undo(): void; save(): void; again(): void }, muted: boolean) {
   const ui = document.getElementById('ui')!;
   const bar = document.createElement('div'); bar.className = 'colors'; bar.setAttribute('role', 'radiogroup'); bar.setAttribute('aria-label', '漆色');
   const buttons = COLORS.map((c, i) => {
@@ -17,27 +17,13 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
   });
   function pick(i: number) { buttons.forEach((b, k) => b.setAttribute('aria-checked', String(k === i))); on.color(i); }
 
-  const slider = document.createElement('div');
-  slider.className = 'dist'; slider.tabIndex = 0;
-  for (const [k, v] of Object.entries({ role: 'slider', 'aria-label': '噴槍距離（公分）', 'aria-orientation': 'vertical', 'aria-valuemin': NEAR, 'aria-valuemax': FAR })) slider.setAttribute(k, String(v));
-  const rail = document.createElement('i'), thumb = document.createElement('b');
-  slider.append(rail, thumb);
+  // 距離不放在畫面上（少一件要管的事），電腦滾輪還是可以調
   let cm = tuning.startDistance;
-  function setDistance(v: number) {
-    cm = Math.min(FAR, Math.max(NEAR, v));
-    const t = (cm - NEAR) / (FAR - NEAR);
-    thumb.style.bottom = `calc(${t * 100}% - ${t * 44}px)`; thumb.textContent = String(Math.round(cm));
-    slider.setAttribute('aria-valuenow', String(Math.round(cm)));
-    on.distance(cm);
-  }
-  const fromY = (e: PointerEvent) => { const r = slider.getBoundingClientRect(); setDistance(NEAR + ((r.bottom - 22 - e.clientY) / (r.height - 44)) * (FAR - NEAR)); };
-  slider.addEventListener('pointerdown', (e) => { slider.setPointerCapture(e.pointerId); fromY(e); });
-  slider.addEventListener('pointermove', (e) => { if (slider.hasPointerCapture(e.pointerId)) fromY(e); });
-  slider.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
-  slider.addEventListener('keydown', (e) => {
-    const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
-    if (d) { setDistance(cm + d); e.preventDefault(); }
-  });
+  function setDistance(v: number) { cm = Math.min(FAR, Math.max(NEAR, v)); on.distance(cm); }
+
+  // 進度：一塊一格
+  const prog = document.createElement('div'); prog.className = 'prog'; prog.setAttribute('role', 'progressbar'); prog.setAttribute('aria-label', '噴漆進度');
+  const cells = document.createElement('div'), num = document.createElement('strong'); prog.append(cells, num);
 
   const mute = document.createElement('button');
   mute.className = 'mute'; mute.setAttribute('aria-label', '靜音');
@@ -49,9 +35,9 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
   const button = (text: string, cls: string, fn: () => void) => {
     const b = document.createElement('button'); b.className = cls; b.textContent = text; b.onclick = fn; return b;
   };
-  const undo = button('復原', 'text undo', on.undo), finish = button('完成', 'solid finish', on.finish);
+  const undo = button('復原', 'text undo', on.undo);
   undo.setAttribute('aria-label', '復原上一筆');
-  ui.append(bar, slider, mute, undo, finish);
+  ui.append(bar, prog, mute, undo);
 
   const panel = document.getElementById('result')!;
   const save = button('存成品圖', 'accent', on.save), again = button('再噴一台', 'line', on.again);
@@ -65,14 +51,8 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
     if (!e.ctrlKey && !e.metaKey && COLORS[i]) pick(i);
   });
 
-  // 第一次的手勢提示：碰到任何地方就永久消失
   const hint = document.getElementById('hint')!;
-  let seen = false;
-  try { seen = localStorage.getItem('spray64-hint') === '1'; } catch { /* 無痕模式 */ }
-  if (!seen) {
-    hint.removeAttribute('hidden'); // SVG 沒有 hidden 這個 JS 屬性
-    addEventListener('pointerdown', () => { hint.remove(); try { localStorage.setItem('spray64-hint', '1'); } catch { /* 無痕模式 */ } }, { once: true, capture: true });
-  }
+  addEventListener('pointerdown', () => hint.setAttribute('hidden', ''), { capture: true });
 
   const ring = document.getElementById('ring')!;
   setDistance(cm); pick(0);
@@ -82,8 +62,19 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
       ring.style.opacity = radius ? '1' : '0';
       if (radius) ring.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${radius / 50})`;
     },
-    /** 能不能復原／完成 */
-    allow(canUndo: boolean, canFinish: boolean) { undo.disabled = !canUndo; finish.disabled = !canFinish; },
+    canUndo(v: boolean) { undo.disabled = !v; },
+    /** 手勢提示，碰到就消失 */
+    hint(kind: 'spray' | 'peel') { hint.setAttribute('class', kind); hint.removeAttribute('hidden'); },
+    progress(i: number, total: number, v: number) {
+      while (cells.children.length < total) cells.append(document.createElement('i'));
+      [...cells.children].forEach((c, k) => { (c as HTMLElement).style.setProperty('--v', String(k < i ? 1 : k === i ? v : 0)); c.className = k < i || v >= 1 && k === i ? 'done' : ''; });
+      const text = `${Math.round(v * 100)}%`;
+      if (num.textContent !== text) num.textContent = text;
+      prog.setAttribute('aria-valuenow', String(Math.round(((i + v) / total) * 100)));
+    },
+    pop() { num.classList.remove('pop'); void num.offsetWidth; num.classList.add('pop'); },
+    /** 撕膠帶時只留靜音 */
+    peeling(v: boolean) { ui.classList.toggle('peeling', v); },
     playing(v: boolean) { ui.hidden = !v; if (v) panel.hidden = true; },
     /** 顯示成績，回傳面板尺寸讓鏡頭避開 */
     result(r: Review) {

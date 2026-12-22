@@ -60,6 +60,28 @@ export class Sound {
     s.connect(f).connect(g).connect(this.out); s.start(t, Math.random()); s.stop(t + 0.04);
   }
 
+  /** 一塊完成：一次比一次高的清脆鈴聲。steps 給多個音就是和弦琶音 */
+  ding(steps: number[]) {
+    if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(steps.length > 1 ? [20, 40, 30] : 24);
+    if (!this.ctx) return;
+    const c = this.ctx, scale = [0, 2, 4, 7, 9, 12, 14, 16, 19];
+    steps.forEach((s, k) => [1, 2.76].forEach((mul, h) => {
+      const t = c.currentTime + k * 0.085, o = c.createOscillator(), g = c.createGain();
+      o.frequency.value = 659.3 * 2 ** (scale[Math.min(s, scale.length - 1)] / 12) * mul;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(h ? 0.05 : 0.2, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0004, t + (h ? 0.35 : 1));
+      o.connect(g).connect(this.out); o.start(t); o.stop(t + 1.05);
+    }));
+  }
+  /** 撕膠帶：一小段一小段的爆裂聲，撕越快越密 */
+  rip(speed: number) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noise; f.type = 'bandpass'; f.frequency.value = 1500 + 2600 * speed + Math.random() * 700; f.Q.value = 1.1;
+    g.gain.setValueAtTime(0.16 + 0.3 * speed, t); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.045);
+    s.connect(f).connect(g).connect(this.out); s.start(t, Math.random()); s.stop(t + 0.05);
+    navigator.vibrate?.(6);
+  }
+
   /** 流漆了：一聲小水滴 + 短震動 */
   drip() {
     const now = performance.now();

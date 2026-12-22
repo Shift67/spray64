@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
-import { CM, FILM_SIZE, UNDO_STEPS, type Spot } from './film';
+import { CM, UNDO_STEPS, type Spot } from './film';
 import { tuning } from './tuning';
 
 /**
@@ -60,12 +60,12 @@ export class Drips {
     const s = this.saves.pop();
     if (s) { Object.assign(this, s); this.anyWet = tuning.dryTime; }
   }
+  forget() { this.saves = []; }
   get undoable() { return this.saves.length; }
 
-  // ---------- 哪些地方噴得到（評分用） ----------
+  // ---------- 整台車的外形 ----------
   /** 整台車合成一份幾何，射線只打一次 */
-  private solid: MeshBVH;
-  private reach = new Uint8Array(SAMPLES); private reachDone = 0;
+  readonly solid: MeshBVH;
   private mergeCar() {
     const inv = this.body.matrixWorld.clone().invert(), geos: THREE.BufferGeometry[] = [];
     this.car.traverse((o) => {
@@ -77,27 +77,22 @@ export class Drips {
     });
     return new MeshBVH(mergeGeometries(geos)!);
   }
-  /** 分批算：從平視到俯視繞一圈，這個點有沒有正面露出來；要翻到車底才看得到的不計分 */
-  surveyReach(budget: number) {
-    const ray = new THREE.Ray(), d = ray.direction, n = new THREE.Vector3();
-    for (const end = Math.min(SAMPLES, this.reachDone + budget); this.reachDone < end; this.reachDone++) {
-      const i = this.reachDone; n.fromArray(this.nrm, i * 3);
-      search: for (const el of [0.2, 0.7, 1.1]) for (let k = 0; k < 12; k++) {
-        const a = (k / 12) * Math.PI * 2; d.set(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el));
-        if (d.dot(n) < 0.5) continue;
-        ray.origin.fromArray(this.pos, i * 3).addScaledVector(n, 0.002);
-        if (!this.solid.raycastFirst(ray, THREE.DoubleSide)) { this.reach[i] = 1; break search; }
-      }
+  // ---------- 一塊一塊噴 ----------
+  /** 目前鏡頭裡正對著、沒被擋住的取樣點 = 這一塊要噴的範圍。需先呼叫 viewChanged */
+  inView(camera: THREE.PerspectiveCamera, box: { x: number; top: number; bottom: number }) {
+    const out: number[] = [], p = new THREE.Vector3(), n = new THREE.Vector3(), eye = this.body.worldToLocal(camera.position.clone());
+    for (let i = 0; i < SAMPLES; i++) {
+      p.fromArray(this.pos, i * 3); n.fromArray(this.nrm, i * 3);
+      if (n.dot(eye.clone().sub(p).normalize()) < 0.5) continue;
+      p.applyMatrix4(this.body.matrixWorld).project(camera);
+      if (Math.abs(p.x) > box.x || p.y > box.top || p.y < box.bottom) continue;
+      if (this.visible(i)) out.push(i);
     }
-    return this.reachDone >= SAMPLES;
-  }
-  /** 噴得到的取樣點在漆膜貼圖裡的位移 */
-  scorePoints() {
-    this.surveyReach(SAMPLES);
-    const out: number[] = [], S = FILM_SIZE;
-    for (let i = 0; i < SAMPLES; i++) if (this.reach[i]) out.push((Math.floor(this.uv[i * 2 + 1] * S) * S + Math.floor(this.uv[i * 2] * S)) * 4);
     return out;
   }
+  thickness(ids: number[]) { return ids.map((i) => this.film[i]); }
+  covered(ids: number[]) { let n = 0; for (const i of ids) if (this.film[i] >= 0.55) n++; return ids.length ? n / ids.length : 1; }
+  fill(ids: number[], level: number, paint: number) { for (const i of ids) if (this.film[i] < level) { this.film[i] = level; this.paint[i] = paint; } }
 
   /** 依面積均勻撒點（固定種子，每次一樣） */
   private scatter() {
