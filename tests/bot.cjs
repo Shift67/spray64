@@ -22,16 +22,20 @@ function inPage([touch, seed, fast]) {
   let q = seed * 7919; Math.random = () => (q = (q * 48271) % 2147483647) / 2147483647;
   const s = __spray, d = s.drips, W = innerWidth, H = innerHeight, cv = document.getElementById('view'), lift = touch ? s.tuning.touchLift : 0, R = Math.random;
   s.renderer.setAnimationLoop(null); s.renderer.setAnimationLoop = () => {};
-  const draw = s.post.render.bind(s.post); s.post.render = () => {};
+  // 平常不畫（慢），只有拍成品圖的那一格（畫布剛好 1080 寬）真的畫
+  const draw = s.post.render.bind(s.post), skip = (...a) => { if (s.renderer.domElement.width === 1080) draw(...a); }; s.post.render = skip;
   let now = performance.now() + 1e4;
   const st = () => s.state();
   const bot = (window.bot = {
     t: 0, st,
     /** 一格 = 1/20 秒 */
     f(n = 1) { for (; n > 0; n--) { bot.t += 0.05; s.frame((now += 50)); } },
-    show() { s.post.render = draw; s.stage.refreshShadow(); bot.f(); s.post.render = () => {}; },
-    /** 真的畫出來（慢）。成品圖是在成績出現的那一格拍的 */
-    real(on) { s.post.render = on ? draw : () => {}; },
+    show() { s.post.render = draw; s.stage.refreshShadow(); bot.f(); s.post.render = skip; },
+    /** 成品圖：尺寸、上面照片那一塊（1000px 高）的平均亮度、最亮的亮度 */
+    async photo() {
+      const m = await createImageBitmap(st().card), c = new OffscreenCanvas(m.width, m.height).getContext('2d'); c.drawImage(m, 0, 0); const px = c.getImageData(0, 0, m.width, 1000).data; let sum = 0, max = 0;
+      for (let i = 0; i < px.length; i += 4) { const v = (px[i] + px[i + 1] + px[i + 2]) / 3; sum += v; if (v > max) max = v; } return { w: m.width, h: m.height, mean: Math.round((sum / (px.length / 4)) * 10) / 10, max: Math.round(max) };
+    },
     ev(k, x, y) { cv.dispatchEvent(new PointerEvent(k, { pointerId: 5, pointerType: touch ? 'touch' : 'mouse', button: 0, clientX: x, clientY: y + lift, bubbles: true })); },
     /** 車身某點在螢幕上的位置 */
     at(i) { const v = s.camera.position.clone().fromArray(d.pos, i * 3).applyMatrix4(s.car().body.matrixWorld).project(s.camera); return [((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H]; },
@@ -88,7 +92,7 @@ function inPage([touch, seed, fast]) {
     /** 撕膠帶到成績出來 */
     peel() { let n = 0; while (st().phase === 'play' && n++ < 100) bot.f(); bot.f(30);
       for (let r = 0; r < 14 && st().phase === 'peel'; r++) { bot.ev('pointerdown', W * 0.4, H * 0.2); for (let i = 0; i < 14; i++) { bot.ev('pointermove', W * (0.4 + i * 0.01), H * (0.2 + i * 0.045)); bot.f(); } bot.ev('pointerup', 50, 300); bot.f(26); }
-      n = 0; while (st().phase !== 'result' && n++ < 160) { bot.real(bot.photo && n > 60); bot.f(); } bot.real(false); const r = st().review; return r && { grade: r.grade, score: r.score, cover: r.cover, even: r.even, clean: r.clean, drips: r.drips, quip: r.quip }; },
+      n = 0; while (st().phase !== 'result' && n++ < 160) bot.f(); const r = st().review; return r && { grade: r.grade, score: r.score, cover: r.cover, even: r.even, clean: r.clean, drips: r.drips, quip: r.quip }; },
     /** 取樣點上，畫面（GPU）跟計分（CPU）對「有沒有漆」看法不同的有幾個 */
     mismatch() { const g = s.film.gather(); let a = 0, b = 0; for (let i = 0; i < d.n; i++) { const x = g[i * 4] >= 0.55, y = d.film[i] >= 0.55; if (x && !y) a++; if (y && !x) b++; } return { screenOnly: a, scoreOnly: b }; },
   });

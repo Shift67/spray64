@@ -35,6 +35,7 @@ const { open } = require('./bot.cjs'); const size = process.argv[2] || 'phone', 
   const W = p.viewportSize().width, H = p.viewportSize().height;
   for (let k = 0; k < 14 && (await st()).phase === 'peel'; k++) { await drag(Array.from({ length: 12 }, (_, i) => [W * (0.4 + i * 0.01), H * (0.2 + i * 0.05)])); await f(24); }
   await g.run(() => { let n = 0; while (bot.st().phase !== 'result' && n++ < 160) bot.f(); }); await p.waitForFunction(() => bot.st().card, null, { timeout: 20000 }).catch(() => bad.push('成品圖沒做出來'));
+  const photo = await g.run(() => bot.photo()).catch((e) => ({ why: e.message })); ok(photo.w === 1080 && photo.h === 1350 && photo.mean > 14 && photo.max > 150, `成品圖尺寸不對或沒拍到車：${JSON.stringify(photo)}`);
   ok(await shown('#result'), '成績沒出來'); const dl = p.waitForEvent('download', { timeout: 8000 }).then((d) => d.suggestedFilename(), () => ''); await press('.acts .accent'); const file = await dl; ok(/r9/i.test(file) && /\.(png|jpg)$/.test(file), `存成品圖沒有下載或檔名不對：${file}`);
   const kept = await p.evaluate(() => JSON.parse(localStorage.getItem('spray64-best'))); ok(kept?.r9?.score >= 0, '成績沒有記下來');
   await press('.acts button:nth-child(2)'); await ready(); await g.run(() => bot.arrive(0)); s = await st(); ok(s.phase === 'play' && s.sec === 0 && (await value()) === 0 && !(await shown('.runs')), '再噴一台沒有歸零');
