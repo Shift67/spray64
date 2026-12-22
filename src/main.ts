@@ -24,13 +24,14 @@ import { CARD, drawCard, saveCard } from './card';
 import { TILT as TILT_DEG } from './drips';
 import { fitCar, measure, type Shape } from './framing';
 import { FACTORY, baseOf, freshKey, infoOf, isBare, migrate, modOf, newItem } from './garage';
-import { ECONOMY, give, has, starter } from './economy';
+import { ECONOMY, buy, give, has, priceOf, starter } from './economy';
 import * as orders from './orders';
 import { buildPages } from './pages';
 import { Unbox, type Label } from './unbox';
 import { SLOT_UV, type Slot } from './skin';
 import { dropFilm, getFilm, putFilm } from './vault';
 import { CARS } from './names';
+import { CAN } from './cans';
 import { tuning } from './tuning';
 
 const debug = new URLSearchParams(location.search).get('debug') === '1' || location.hash === '#debug', D = Math.PI / 180;
@@ -57,7 +58,7 @@ async function boot() {
     const it = item(), key = cur; yield* painter.load(car, isBare(it)); if (key !== cur) return; drips.sync(film.gather()); drips.recolor(film.gather()); drips.dryNow(); drips.count = it.drips; strips.set(it.strips); booth.keep = unpackKeep(it.keep, drips.n);
     for (const d of decals.splice(0)) d.dispose(); for (const s of it.decals) { const d = new Decal(s); car.body.add(d.mesh); d.lay(drips); decals.push(d); }
   }
-  function prep() { need = true; }
+  function prep() { need = true; if (phase === 'bench' && view && item()?.order) { view.deck.update(); item().craft = craftOf(view.car, item().mod, view.deck); pinNote(); } }
   function workFrame() {
     if (need && phase !== 'home' && !(phase === 'bench' && !bench.still)) { need = false; const k = view ? view.shapeKey(item().mod) : cur, now = partsOf(); for (const s of Object.keys(now) as Slot[]) if (now[s] !== parts[s]) { film.wipe(SLOT_UV[s]); saveFilm(); } parts = now; if (`${cur}|${k}` !== loadedShape) { loadedShape = `${cur}|${k}`; job = prepare(); } }
     if (!job || (phase === 'home' && move)) return; warm = 0;
@@ -65,7 +66,7 @@ async function boot() {
   }
   async function bring(key: string) {
     const c = infoOf(key), model = await loadCar(c); if (!shapes.has(c.id)) { model.root.updateMatrixWorld(true); if (model.mod) mods.set(model, new ModView(model, skins)); else model.body.material = skins.car; model.body.castShadow = true; model.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.receiveShadow = true; }); if (model.mod) mods.get(model)!.sync(modOf(key, model.mod)); shapes.set(c.id, measure(model.root, model.body)); }
-    return { model, paint: save.items[key].painted ? await getFilm(key) : null };
+    return { model, paint: await getFilm(key) };
   }
   /** 把握把上的車換成這台，漆也換成它的 */
   function mountCar(key: string, { model, paint }: { model: CarModel; paint: Uint8Array | null }) {
@@ -254,7 +255,7 @@ async function boot() {
   if (debug) {
     const [{ openDebugPanel }, { checkUv }] = await Promise.all([import('./debugPanel'), import('./uvCheck')]), checked = new Map<CarModel, ReturnType<typeof checkUv>>(), uvOf = () => { let u = checked.get(car); if (!u) checked.set(car, (u = checkUv(car.body.geometry))); return u; };
     openDebugPanel(() => { stage.applyTuning(); syncPaintTuning(); resize(); stage.refreshShadow(); }, () => { const a = control.angles; return `${fps.toFixed(0)} fps  畫質 ${level}\nyaw ${a.yaw.toFixed(0)}  pitch ${a.pitch.toFixed(0)}`; });
-    Object.assign(window, { __spray: { THREE, rubs, stage, post, frame, drips, sound, tuning, painter, strips, decals, booth, bench, unbox, pages, orders, begin, goHome, back, save, commit, film, control, camera, renderer, uvOf, gradeOf, give, has, item, bring, mountCar, flushFilm, portrait, MAT_Y, CARS, newItem, freshKey, car: () => car, view: () => view, pick: (k: string) => pick(k), zoom: (z: number) => { zoom = z; }, state: () => ({ phase, level, review, card, cur, moving: !!move, busy: !!job || need || busy, settled, zoom, shine, dirty: !!dirtyAt }) } });
+    Object.assign(window, { __spray: { THREE, rubs, can: (id: string) => CAN[id], priceOf, buy, modOf_: (k: string) => modOf(k, car.mod!), stage, post, frame, drips, sound, tuning, painter, strips, decals, booth, bench, unbox, pages, orders, begin, goHome, back, save, commit, film, control, camera, renderer, uvOf, gradeOf, give, has, item, bring, mountCar, flushFilm, portrait, MAT_Y, CARS, newItem, freshKey, car: () => car, view: () => view, pick: (k: string) => pick(k), zoom: (z: number) => { zoom = z; }, state: () => ({ phase, level, review, card, cur, moving: !!move, busy: !!job || need || busy, settled, zoom, shine, dirty: !!dirtyAt }) } });
   }
 }
 

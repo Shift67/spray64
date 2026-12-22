@@ -1,0 +1,18 @@
+// 不畫面，只跑帳：不同技術的人連做 40 張委託
+module.exports = (ok, info) => async (L) => {
+  await L.ev(() => calm()); const r = await L.ev(() => {
+  const s = __spray, S = s.save, O = s.orders, out = [], priceOf = s.priceOf, buy = s.buy, base = JSON.stringify(S);
+  for (const [name, q, sd] of [['亂做', 0, 1], ['亂做', 0, 2], ['普通', 1, 3], ['普通', 1, 4], ['仔細', 2, 5], ['仔細', 2, 6], ['全搞砸', -1, 7]]) {
+    Object.assign(S, JSON.parse(base)); let g = sd * 7919; Math.random = () => (g = (g * 48271) % 2147483647) / 2147483647; S.orders = []; S.done = 0; S.money = 300; O.refill(); const m = [300], bad = [], tpls = {}; let low = 300, bought = 0;
+    for (let n = 0; n < 40; n++) {
+      const mail = S.orders.filter((o) => o.state === 'mail'); if (!mail.some((o) => O.isFull(o))) bad.push('沒有材料全附的單 ' + n); if (S.orders.length > 3) bad.push('信太多');
+      const need = (o) => { const have = {}; let c = 0; const buyL = []; for (const k of o.tasks) { if (!priceOf(k.id)) continue; have[k.id] ??= s.has(k.id) + (o.gave[k.id] ?? 0); const use = k.kind === 'paint' || k.kind === 'coat' ? 0.6 : 1; if (have[k.id] < use) { c += priceOf(k.id); buyL.push(k.id); have[k.id] += 1; } have[k.id] -= use; } return { c, buyL }; };
+      const can = mail.filter((o) => need(o).c <= S.money).sort((a, b) => b.pay - a.pay), o = can[0]; if (!o) { bad.push('卡死 ' + n); break; } tpls[o.tpl] = (tpls[o.tpl] ?? 0) + 1; const nd = need(o); O.accept(o); O.unpack(o); for (const id of nd.buyL) { if (!buy(id)) bad.push('買不起'); bought += priceOf(id); }
+      for (const [i, c] of o.cars.entries()) { const it = S.items[c]; s.modOf_(c); const T = o.tasks.filter((k) => k.car === i), w = q < 0 ? 0 : 1; const L2 = [0.2, 0.75, 0.93, 0.99][q + 1], thin = [0.5, 0.3, 0.12, 0.02][q + 1]; it.craft = { cut: [1, 0.6, 0.15, 0][q + 1], bare: [1, 0.5, 0.1, 0][q + 1], haze: [1, 0.5, 0.2, 0][q + 1], crooked: [1, 0.4, 0.2, 0.05][q + 1], slip: 0.2, rub: q < 0 };
+        for (const k of T) { if (q < 0 && Math.random() < 0.7) continue; if (k.kind === 'paint') { it.painted = true; it.paint = { cover: L2, thin, thick: 0, peel: 0, muddy: 0, clear: 0, coat: '', mix: { [k.id]: 0.9 } }; it.drips = [6, 5, 1, 0][q + 1]; s.give(k.id, -0.6); } if (k.kind === 'coat' && it.paint) { it.paint.clear = 0.9; it.paint.coat = k.id; s.give(k.id, -0.6); } if (k.kind === 'rough' && it.paint) it.paint.peel = 0.8; if (k.kind === 'decal') { it.decals.push({ id: k.id, air: 0.1, coat: 1 }); s.give(k.id, -1); } if (k.kind === 'wheels') { it.mod.axles = [k.id, k.id]; it.mod.did.wheels = true; s.give(k.id, -1); } if (k.kind === 'wing') { it.mod.wing = k.id; it.mod.did.wing = true; s.give(k.id, -1); } if (k.kind === 'nowing') { it.mod.wing = null; it.mod.did.wing = true; } if (k.kind === 'kit') { it.mod.kits[k.id.replace(/[SR]$/, '')] = k.id; it.mod.did.kit = true; s.give(k.id, -1); } if (k.kind === 'fix') it.mod.did.wheels = true; } }
+      const b = O.settle(o); if (q >= 0 && b.missed.length) bad.push(o.tpl + ':' + b.missed); O.deliver(o, b); if (!Number.isFinite(S.money) || S.money < 0) bad.push('錢壞了'); low = Math.min(low, S.money); m.push(S.money); if (Object.values(S.parts).some((v) => v < 0)) bad.push('零件負的'); }
+    out.push({ name, m5: m[5], m10: m[10], m20: m[20], m40: m[40], low, bought, avg: Math.round((m[m.length - 1] - 300) / (m.length - 1)), tpls: Object.keys(tpls).length, bad: [...new Set(bad)].slice(0, 5), items: Object.keys(S.items).length }); }
+  return out; }); info.r = r;
+  for (const x of r) ok(!x.bad.length, `${x.name}：${x.bad}`); const m = (n) => r.filter((x) => x.name === n).reduce((a, x) => a + x.avg, 0) / 2;
+  ok(m('仔細') > m('亂做') * 1.4, `做得好應該明顯賺得多：${m('仔細')}、${m('亂做')}`); ok(r.every((x) => x.m20 < 11000), `錢太多：${r.map((x) => x.m20)}`); ok(r[r.length - 1].low >= 0, '破產');
+};

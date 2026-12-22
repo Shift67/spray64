@@ -61,7 +61,7 @@ export class Booth {
       for (const p of PATTERNS) out.push(this.chip(p.name, null, () => { const add = x.strips.pattern(p.id, x.roof()); if (x.strips.list.length + add.length > MAX_STRIPS) { this.tell('膠帶貼滿了，先撕幾條'); return; } add.forEach((s) => x.strips.add(s)); x.sound.rip(0.6); this.taped(); }));
     } else if (this.decal) {
       const d = this.decal;
-      if (this.pressing) { this.tell(d.left > 0.06 ? '用手指把氣泡壓掉' : '貼好了'); out.push(this.chip('貼好了', null, () => { this.settleDecal(); this.fresh(); }, 'accent')); }
+      if (this.pressing) { this.tell(d.left > 0.2 ? '用手指把氣泡壓掉' : '貼好了'); out.push(this.chip('貼好了', null, () => { this.settleDecal(); this.fresh(); }, 'accent')); }
       else { this.tell('拖到要貼的位置'); out.push(this.chip('左轉', null, () => this.turnDecal(1)), this.chip('右轉', null, () => this.turnDecal(-1)), this.chip('大', null, () => this.sizeDecal(1.15)), this.chip('小', null, () => this.sizeDecal(1 / 1.15)), this.chip('不貼了', null, () => { this.dropDecal(); }), this.chip('貼上', null, () => this.stick(), 'accent')); }
     } else {
       const own = Object.keys(DECALS).filter((id) => has(id) > 0); this.tell(own.length ? '挑一張水貼' : '沒有水貼，去商店買'); if (this.x.decals.length) out.push(this.chip('撕掉上一張', null, () => { const d = x.decals.pop()!; d.dispose(); this.item.decals.pop(); commit(); x.sound.rip(0.4); this.fresh(); }));
@@ -92,9 +92,9 @@ export class Booth {
     if (this.tool === 'gun') { this.x.painter.move(x, y); return; }
     if (this.tool === 'peel') { this.pull(x, y); return; }
     const h = this.x.painter.touch(x, y - this.lift);
-    if (this.tool === 'tape') { const s = this.strip; if (!s || !h?.on) return; const l = s[s.length - 1]; if (l && l.p.distanceTo(h.p) < 0.012) return; if (l && l.p.distanceTo(h.p) > 0.35) return; this.span(s, h); const t = Strips.make(WIDTHS[this.width][1], s); if (t) this.x.strips.lay(t); this.x.sound.rip(0.15); return; }
+    if (this.tool === 'tape') { const s = this.strip; if (!s || !h || (!s.length && !h.on)) return; const l = s[s.length - 1]; if (l && l.p.distanceTo(h.p) < 0.012) return; this.span(s, h); const t = Strips.make(WIDTHS[this.width][1], s); if (t) this.x.strips.lay(t); this.x.sound.rip(0.15); return; }
     const d = this.decal; if (!d || !h) return;
-    if (this.pressing) { const was = d.left, now = d.press(h.p, 0.075, 0.16); if (now < was - 0.03) this.x.sound.pop(500 + 300 * now, 0.25); if (now < 0.06) { this.x.sound.ding([3]); this.settleDecal(); this.fresh(); } return; }
+    if (this.pressing) { const was = d.left, now = d.press(h.p, 0.1, 0.42); if (now < was - 0.03) this.x.sound.pop(500 + 300 * now, 0.25); if (now < 0.2) { this.x.sound.ding([3]); this.settleDecal(); this.fresh(); } return; }
     if (!h.on) return; d.s.p = h.p.toArray(); d.s.n = h.n.toArray(); if (this.fresh1) { const r = new THREE.Vector3().setFromMatrixColumn(this.x.camera.matrixWorld, 0).transformDirection(this.x.body().matrixWorld.clone().invert()); d.s.u = uprightOn(h.n, r).toArray(); this.fresh1 = false; } else d.s.u = uprightOn(h.n, new THREE.Vector3(...d.s.u)).toArray(); d.lay(this.x.painter.drips); d.mesh.visible = true;
   }
   /** 拖得快時兩點中間補幾點，膠帶才會貼著車身不浮起來 */
@@ -121,20 +121,22 @@ export class Booth {
   private follow(x: number, y: number) { this.x.painter.aim(x, y).at(this.x.painter.dist - 0.35, this.hand); }
   private pull(x: number, y: number) {
     const s = this.x.strips.list[this.at]; if (!s || this.auto) return; const dx = x - this.lastAt.x, dy = y - this.lastAt.y, len = Math.hypot(dx, dy), all = Strips.length(s); this.lastAt = { x, y }; this.follow(x, y); if (!len) return;
+    // 短的拉跟它一樣長就撕完，長的不用拉滿
     const w = this.x.body().matrixWorld, a = this.x.strips.at(s, this.cut), p = a.p.clone().applyMatrix4(w).project(this.x.camera), q = a.p.clone().addScaledVector(a.dir, 0.1).applyMatrix4(w).project(this.x.camera), d = new THREE.Vector2((q.x - p.x) * innerWidth, (p.y - q.y) * innerHeight).normalize(), along = dx * d.x + dy * d.y;
-    const go = ((Math.max(0, along) * 0.75 + len * 0.25) / (Math.min(innerWidth, 560) * tuning.peelDrag)) * Math.max(0.6, all); this.cut = Math.min(all, this.cut + go); this.ripped(go / all);
+    const px = innerHeight / 2 / Math.tan((this.x.camera.fov * Math.PI) / 360) / this.x.painter.dist, go = (Math.max(0, along) * 0.7 + len * 0.3) * Math.max(1 / px, all / (Math.min(innerWidth, 560) * tuning.peelDrag)); this.cut = Math.min(all, this.cut + go); this.ripped(go / all);
   }
   private rip = 0; private ripped(v: number) { this.rip += v; if (this.rip > 0.02) { this.rip = 0; this.x.sound.rip(Math.min(1, v * 22)); } }
-  private drop() { if (this.at < 0 || this.auto) return; const s = this.x.strips.list[this.at]; if (s && this.cut < 0.12) this.x.strips.relax(this.at); this.at = -1; this.x.strips.ribbon.visible = !!s && this.cut >= 0.12; }
+  private drop() { if (this.at < 0 || this.auto) return; const s = this.x.strips.list[this.at]; const back = !!s && this.cut < Math.min(0.12, Strips.length(s) * 0.25); if (back) this.x.strips.relax(this.at); this.at = -1; this.x.strips.ribbon.visible = !!s && !back; }
 
   // ---------- 水貼 ----------
   private decal: Decal | null = null; private pressing = false; private fresh1 = true;
   private soak(id: string) { this.dropDecal(false); const d = new Decal({ id, p: [0, 0, 0], n: [0, 1, 0], u: [1, 0, 0], size: DECALS[id].wide, air: 0, coat: -1 }); d.mesh.visible = false; this.x.body().add(d.mesh); this.decal = d; this.pressing = false; this.fresh1 = true; for (const f of [420, 640, 520]) this.x.sound.pop(f, 0.35); this.fresh(); this.tell('泡好水了，按在車上貼的位置'); }
   private turnDecal(k: number) { const d = this.decal!; if (!d.mesh.visible) return; d.s.u = new THREE.Vector3(...d.s.u).applyAxisAngle(new THREE.Vector3(...d.s.n), (k * Math.PI) / 12).toArray(); d.lay(this.x.painter.drips); }
   private sizeDecal(k: number) { const d = this.decal!; d.s.size = Math.min(0.9, Math.max(0.12, d.s.size * k)); if (d.mesh.visible) d.lay(this.x.painter.drips); }
-  private stick() { const d = this.decal; if (!d || !d.mesh.visible) { this.tell('先按在車上，選好位置'); return; } give(d.s.id, -1); this.x.decals.push(d); this.item.decals.push(d.s); this.pressing = true; d.bubble(); d.left; this.x.sound.pop(300, 0.6); commit(); this.fresh(); }
+  private stick() { const d = this.decal; if (!d || !d.mesh.visible) { this.tell('先按在車上，選好位置'); return; } give(d.s.id, -1); this.x.decals.push(d); this.item.decals.push(d.s); this.pressing = true; d.bubble(); d.left; this.x.sound.pop(300, 0.6); const at = new THREE.Vector3(...d.s.p), f = this.x.painter.drips.facing(new THREE.Vector3(...d.s.n)); this.x.look(f.yaw, f.pitch, at, 2.1); // 拉近，好壓氣泡
+    commit(); this.fresh(); }
   private dropDecal(draw = true) { if (this.decal && !this.pressing) this.decal.dispose(); this.decal = null; this.pressing = false; if (draw) this.fresh(); }
-  private settleDecal() { if (!this.decal) return; if (!this.pressing) this.decal.dispose(); this.decal = null; this.pressing = false; commit(); }
+  private settleDecal() { if (!this.decal) return; if (!this.pressing) this.decal.dispose(); else this.x.whole(); this.decal = null; this.pressing = false; commit(); }
   /** 金油蓋過水貼 */
   private sealDecals(c: Can) { const { drips } = this.x.painter, p = new THREE.Vector3(), m = new THREE.Vector3(); for (const d of this.x.decals) { m.fromArray(d.s.p); let n = 0, sum = 0; for (let i = 0; i < drips.n; i++) if (p.fromArray(drips.pos, i * 3).distanceTo(m) < d.s.size * 0.45) { n++; sum += Math.min(1, drips.clear[i] * 4); } if (n && sum / n > 0.55) d.finish(c.sheen); } }
 

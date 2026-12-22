@@ -108,6 +108,8 @@ export class Drips {
     return out && { ...out, left: todo.length / this.n };
   }
   /** 車轉到這個角度時，鏡頭在車身座標的哪個方向 */
+  /** 車轉到哪個角度，最正對這個方向 */
+  facing(n: THREE.Vector3) { let best = -9, out = { yaw: 0, pitch: 20 }; for (let yaw = -180; yaw < 180; yaw += 15) for (let pitch = tuning.pitchMin; pitch <= tuning.pitchMax; pitch += 10) { const d = this.eyeDir(yaw, pitch).dot(n); if (d > best + 1e-4) { best = d; out = { yaw, pitch }; } } return out; }
   private eyeDir(yaw: number, pitch: number) { const T = (TILT * Math.PI) / 180, D = Math.PI / 180; return new THREE.Vector3(0, Math.sin(T), Math.cos(T)).applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch * D, yaw * D, 0, 'XYZ')).invert()); }
   /** 改用貼圖上真正的漆膜（Film.gather），畫面跟計分就是同一份資料 */
   sync(d: Float32Array) { for (let i = 0; i < this.n; i++) { const o = i * GATHER; this.film[i] = d[o]; this.wet[i] = d[o + 1]; this.peel[i] = d[o + 2]; this.primer[i] = d[o + 8]; this.clear[i] = d[o + 10] * 2; } }

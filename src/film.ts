@@ -220,22 +220,31 @@ export class Film {
   private taped = false;
   private stripMat = new THREE.ShaderMaterial({
     ...PASS, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true,
-    uniforms: { tPos: { value: this.pos }, tNrm: { value: this.nrm }, uP: { value: Array.from({ length: MAX_KNOTS }, () => new THREE.Vector4()) }, uN: { value: Array.from({ length: MAX_KNOTS }, () => new THREE.Vector3()) }, uLen: { value: 0 }, uHalf: { value: 0 }, uCut: { value: 0 }, uTexel: { value: 0.004 } },
-    fragmentShader: `precision highp float; precision highp sampler2D; uniform sampler2D tPos, tNrm; uniform vec4 uP[${MAX_KNOTS}]; uniform vec3 uN[${MAX_KNOTS}]; uniform int uLen; uniform float uHalf, uCut, uTexel; out vec4 o;
-      void main(){ ivec2 at = ivec2(gl_FragCoord.xy); vec4 P = texelFetch(tPos, at, 0); if (P.w == 0.) discard; vec3 N = normalize(texelFetch(tNrm, at, 0).xyz * 2. - 1.); float best = 9.;
+    uniforms: { tPos: { value: this.pos }, tNrm: { value: this.nrm }, uP: { value: Array.from({ length: MAX_KNOTS }, () => new THREE.Vector4()) }, uN: { value: Array.from({ length: MAX_KNOTS }, () => new THREE.Vector3()) }, uLen: { value: 0 }, uHalf: { value: 0 }, uCut: { value: 0 }, uTexel: { value: 0.004 }, uLo: { value: new THREE.Vector3() }, uUp: { value: new THREE.Vector3() } },
+    fragmentShader: `precision highp float; precision highp sampler2D; uniform sampler2D tPos, tNrm; uniform vec4 uP[${MAX_KNOTS}]; uniform vec3 uN[${MAX_KNOTS}]; uniform int uLen; uniform float uHalf, uCut, uTexel; uniform vec3 uLo, uUp; out vec4 o;
+      void main(){ ivec2 at = ivec2(gl_FragCoord.xy); vec4 P = texelFetch(tPos, at, 0); if (P.w == 0. || any(lessThan(P.xyz, uLo)) || any(greaterThan(P.xyz, uUp))) discard; vec3 N = normalize(texelFetch(tNrm, at, 0).xyz * 2. - 1.); float best = 9., far = (uHalf + .13) * (uHalf + .13);
         for (int i = 0; i < uLen - 1; i++) {
           vec3 a = uP[i].xyz, ab = uP[i + 1].xyz - a, r = P.xyz - a; float L2 = max(dot(ab, ab), 1e-9), t = dot(r, ab) / L2;
-          if ((i == 0 && t < 0.) || (i == uLen - 2 && t > 1.)) continue; t = clamp(t, 0., 1.);
+          if ((i == 0 && t < 0.) || (i == uLen - 2 && t > 1.)) continue; t = clamp(t, 0., 1.); r -= ab * t; if (dot(r, r) > far) continue;
           vec3 n = normalize(mix(uN[i], uN[i + 1], t)); if (dot(N, n) < .05 || mix(uP[i].w, uP[i + 1].w, t) < uCut) continue;
-          r -= ab * t; float up = dot(r, n); if (abs(up) > .12) continue; best = min(best, length(r - n * up));
+          float up = dot(r, n); if (abs(up) > .12) continue; best = min(best, length(r - n * up));
         }
         float e = uHalf - best, on = clamp(.5 + e / uTexel, 0., 1.); if (on <= 0.) discard; o = vec4(on, clamp(e / .02, 0., 1.), 0., 1.); }`,
   });
-  setStrips(list: Strip[]) {
-    this.taped = list.length > 0; this.wipeRt(this.mask); const r = this.renderer, u = this.stripMat.uniforms, auto = r.autoClear; r.autoClear = false; this.quad.material = this.stripMat; r.setRenderTarget(this.mask);
+  /** 其他膠帶畫好存一份，正在貼、正在撕的那條（live）每一格只重算它自己 */
+  private still = this.mask.clone(); private stillOf: Strip[] | null = null;
+  private stillMat = new THREE.ShaderMaterial({ ...PASS, uniforms: { tFrom: { value: this.still.texture } }, fragmentShader: `precision highp float; precision highp sampler2D; uniform sampler2D tFrom; out vec4 o; void main(){ o = texelFetch(tFrom, ivec2(gl_FragCoord.xy), 0); }` });
+  setStrips(list: Strip[], live?: Strip) {
+    this.taped = list.length > 0; const rest = live ? list.filter((s) => s !== live) : list, old = this.stillOf;
+    if (!live || !old || old.length !== rest.length || rest.some((s, i) => s !== old[i])) { const to = live ? this.still : this.mask; this.wipeRt(to); this.drawStrips(rest, to); this.stillOf = live ? rest : null; }
+    if (!live) return; const r = this.renderer; this.quad.material = this.stillMat; r.setRenderTarget(this.mask); r.render(this.quad as unknown as THREE.Scene, this.cam); this.drawStrips([live], this.mask);
+  }
+  private drawStrips(list: Strip[], to: THREE.WebGLRenderTarget) {
+    const r = this.renderer, u = this.stripMat.uniforms, auto = r.autoClear, box = new THREE.Box3(), p = new THREE.Vector3(); r.autoClear = false; this.quad.material = this.stripMat; r.setRenderTarget(to);
     for (const s of list) {
-      const n = Math.min(MAX_KNOTS, s.p.length / 3); let len = 0;
-      for (let i = 0; i < n; i++) { if (i) len += Math.hypot(s.p[i * 3] - s.p[i * 3 - 3], s.p[i * 3 + 1] - s.p[i * 3 - 2], s.p[i * 3 + 2] - s.p[i * 3 - 1]); u.uP.value[i].set(s.p[i * 3], s.p[i * 3 + 1], s.p[i * 3 + 2], len); u.uN.value[i].fromArray(s.n, i * 3); }
+      const n = Math.min(MAX_KNOTS, s.p.length / 3); let len = 0; box.makeEmpty();
+      for (let i = 0; i < n; i++) { if (i) len += Math.hypot(s.p[i * 3] - s.p[i * 3 - 3], s.p[i * 3 + 1] - s.p[i * 3 - 2], s.p[i * 3 + 2] - s.p[i * 3 - 1]); u.uP.value[i].set(s.p[i * 3], s.p[i * 3 + 1], s.p[i * 3 + 2], len); u.uN.value[i].fromArray(s.n, i * 3); if (len >= s.cut || i === n - 1) { if (i) box.expandByPoint(p.fromArray(s.p, i * 3 - 3)); box.expandByPoint(p.fromArray(s.p, i * 3)); } }
+      u.uLo.value.copy(box.min).subScalar(s.half + 0.13); u.uUp.value.copy(box.max).addScalar(s.half + 0.13);
       u.uLen.value = n; u.uHalf.value = s.half; u.uCut.value = s.cut; u.uTexel.value = this.texel * 1.4; r.render(this.quad as unknown as THREE.Scene, this.cam);
     }
     r.setRenderTarget(null); r.autoClear = auto; this.quad.material = this.sim;

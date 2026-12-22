@@ -41,7 +41,7 @@ export class Strips {
   /** 換車、讀檔：直接換成這幾條 */
   set(list: Strip[]) { this.list = list; this.film.freshTape(); this.lay(); }
   /** 重畫遮蓋範圍；extra 是還在拉、沒放手的那條 */
-  lay(extra?: Strip) { this.film.setStrips(extra ? [...this.list, extra] : this.list); if (!extra) this.maskSamples(); }
+  lay(extra?: Strip) { this.film.setStrips(extra ? [...this.list, extra] : this.list, extra); if (!extra) this.maskSamples(); }
   add(s: Strip) { if (this.list.length >= MAX_STRIPS) return false; if (!this.list.length) this.film.freshTape(); this.list.push(s); this.lay(); return true; }
   drop(i: number) { this.list.splice(i, 1); this.lay(); }
   private maskSamples() { const { drips } = this, p = new THREE.Vector3(), n = new THREE.Vector3(); for (let i = 0; i < drips.n; i++) { p.fromArray(drips.pos, i * 3); n.fromArray(drips.nrm, i * 3); drips.mask[i] = this.list.some((s) => this.off(s, p, n) < s.half) ? 1 : 0; } }
@@ -86,7 +86,7 @@ export class Strips {
   }
   /** cut：撕了多長；hand：手指在世界座標的位置 */
   peel(i: number, cut: number, hand: THREE.Vector3, body: THREE.Object3D, eye: THREE.Vector3) {
-    const s = this.list[i], all = Strips.length(s); s.cut = Math.min(all, cut); this.film.setStrips(this.list);
+    const s = this.list[i], all = Strips.length(s), was = s.cut; s.cut = Math.min(all, cut); if (s.cut !== was) this.film.setStrips(this.list, s);
     const f = this.at(s, s.cut), foot = f.p.applyMatrix4(body.matrixWorld), up = f.n.transformDirection(body.matrixWorld), fwd = f.dir.transformDirection(body.matrixWorld), wide = up.clone().cross(fwd).normalize();
     const len = Math.min(1.1, 0.12 + s.cut * 0.8), pull = hand.clone().sub(foot).addScaledVector(eye.clone().sub(foot).normalize(), 0.12), end = foot.clone().addScaledVector(pull.normalize(), len), mid = foot.clone().addScaledVector(fwd, len * 0.12).addScaledVector(up, len * 0.45);
     this.shape(foot, mid, end, wide, s.half); this.ribbon.visible = true; this.ribbon.position.set(0, 0, 0); return foot;

@@ -93,17 +93,20 @@ export const save: Save = newest() ?? legacy();
 export let saved = true;
 const heard = new Set<(ok: boolean) => void>();
 export const onSave = (f: (ok: boolean) => void) => { heard.add(f); };
+/** 讀回備份之後到重新載入之前，記憶體裡的舊進度不能再寫回去 */
+let frozen = false;
 export function commit() {
+  if (frozen) return;
   save.rev++; save.at = Date.now();
   try { localStorage.setItem(SLOTS[save.rev % 2], seal(save)); saved = true; } catch { saved = false; }
   heard.forEach((f) => f(saved));
 }
 
 /** 同時開兩個分頁時，回來的那頁要換成最新的進度，不能用舊的蓋掉 */
-document.addEventListener('visibilitychange', () => { if (!document.hidden && (newest()?.rev ?? 0) > save.rev) location.reload(); });
+document.addEventListener('visibilitychange', () => { if (!frozen && !document.hidden && (newest()?.rev ?? 0) > save.rev) location.reload(); });
 /** 請瀏覽器不要在空間不足時清掉這個網站的資料 */
 export const keepForever = () => { void navigator.storage?.persist?.().catch(() => false); };
 
 export const sealed = () => seal(save);
 /** 用備份蓋掉現在的進度，重新載入後生效 */
-export function restore(s: Save) { const rev = Math.max(save.rev, s.rev) + 1, text = seal({ ...s, rev }); for (const k of SLOTS) localStorage.setItem(k, text); }
+export function restore(s: Save) { const rev = Math.max(save.rev, s.rev) + 1, text = seal({ ...s, rev }); for (const k of SLOTS) localStorage.setItem(k, text); frozen = true; }
