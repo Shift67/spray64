@@ -13,7 +13,7 @@ const finish = (L) => L.ev(async () => { T.press('噴好了'); await calm(3); mo
 const CASES = {
   /** 噴一台：sloppy 亂噴、careful 仔細 */
   async paint(L) {
-    const [car, style] = arg.split(','); await P.arm(L); await P.car(L, car, 'zinc'); await toBooth(L); if (style === 'sloppy') await spray(L, [[-36, 20], [144, 20]], 1.6, 700); else { await spray(L, face6, 0.8, 330); await touchUp(L, 8); }
+    const [car, style] = arg.split(','); await P.arm(L); await P.car(L, car, 'zinc'); await toBooth(L); if (style === 'sloppy') await spray(L, [[-36, 20], [144, 20]], 1.6, 700); else { await spray(L, /kagami|cuneo/.test(car) ? face6.slice(0, 5) : face6, 0.8, 330); /* 扁車六面都掃，車尾會疊太厚 */ await touchUp(L, 8); }
     const cover = await L.ev(() => __spray.drips.progress()), r = await finish(L); Object.assign(info, { cover, r }); if (style === 'sloppy') ok(r.grade === 'C', `亂噴應該是 C：${JSON.stringify(r)}`); else { ok(cover > 0.96, `每個地方都要噴得到：${cover}`); ok(r.rows[0].endsWith('45/45') && r.rows[1].endsWith('35/35'), `面積、厚度應該拿得到滿分：${r.rows}`); ok(r.grade === 'S' || (r.grade === 'A' && /流漆 [12] 道/.test(r.rows[2])), `仔細噴應該是 S，流一兩道是 A：${JSON.stringify(r)}`); }
   },
   /** 沒噴到就不能滿分：只噴一面 */
