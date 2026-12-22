@@ -79,7 +79,9 @@ async function boot() {
   // ---------- 漆膜存檔 ----------
   let dirtyAt = 0, storing: Promise<unknown> = Promise.resolve();
   function saveFilm() { dirtyAt = performance.now() + 900; }
-  function flushFilm() { if (!dirtyAt) return storing; dirtyAt = 0; const key = cur; storing = film.export().then((d) => (save.items[key] ? putFilm(key, d) : null)).catch((e) => console.error(e)); return storing; }
+  /** 寫漆膜一律排隊：同時寫兩份的話，舊的可能比較晚寫完，把新的蓋掉 */
+  const queue = <T>(f: () => Promise<T>) => (storing = storing.then(f).catch((e) => console.error(e)));
+  function flushFilm() { if (!dirtyAt) return storing; dirtyAt = 0; const key = cur; return queue(async () => { const d = await film.export(); return save.items[key] ? putFilm(key, d) : null; }); }
   /** 收工：把漆面、做工記在車上，計分用 */
   function writeUp() { const it = item(); if (!it) return; if (film.ready && !job && drips.n) { drips.sync(film.gather()); it.keep = packKeep(booth.keep); if (it.painted) { it.drips = drips.count; it.paint = drips.summary(booth.keep, booth.coatOf(it)); } } if (view) { view.deck.update(); it.craft = craftOf(view.car, it.mod, view.deck); } commit(); }
 
@@ -147,7 +149,7 @@ async function boot() {
   function toBench() { phase = 'bench'; save.room = 'bench'; ui.canLeave(true); bench.enter(cur, car, view!, shape.roof); painter.stale = true; pinNote(); for (const d of decals) d.mesh.visible = true; }
 
   // ---------- 噴漆間 ----------
-  const booth = new Booth({ painter, strips, sound, camera, decals, body: () => car.body, roof: () => shape.roof, look(yaw, pitch, at, z) { zoom = z; spot = at; turnTo(yaw, pitch); }, zoomed: () => zoom > 1.12, whole() { zoom = 1; spot = null; booth.fresh(); }, hint: ui.hint, ring: ui.ring, saveFilm, clearFilm() { film.clear(); drips.reset(); strips.set(item().strips); void dropFilm(cur); commit(); }, done: fromBooth, todo: next });
+  const booth = new Booth({ painter, strips, sound, camera, decals, body: () => car.body, roof: () => shape.roof, look(yaw, pitch, at, z) { zoom = z; spot = at; turnTo(yaw, pitch); }, zoomed: () => zoom > 1.12, whole() { zoom = 1; spot = null; booth.fresh(); }, hint: ui.hint, ring: ui.ring, saveFilm, clearFilm() { film.clear(); drips.reset(); strips.set(item().strips); dirtyAt = 0; const key = cur; void queue(() => dropFilm(key)); commit(); }, done: fromBooth, todo: next });
   function toBooth() { phase = 'booth'; save.bench = cur; save.room = 'booth'; ui.canLeave(true); zoom = 1; spot = null; lens.d = 0; painter.scale = 1; if (car.mod?.lamps) car.mod.lamps.rotation.z = 0; need = true; booth.enter(item()); if (!move) turnTo(tuning.startYaw, 20); pinNote(); commit(); }
   function fromBooth() { if (phase !== 'booth') return; booth.leave(); writeUp(); void flushFilm(); ui.noHint(); glow.uMiss.value = 0; if (view) toBench(); else complete(); }
   function back() { if (phase === 'booth' && view) fromBooth(); else void goHome(false); }
@@ -168,7 +170,7 @@ async function boot() {
   async function send(o: orders.Order) { if (busy) return; busy = true; if (phase === 'bench') bench.leave(); if (phase === 'booth') booth.leave(); writeUp(); onStand(); pages.pin(null, () => {}); ui.canLeave(false); phase = 'unbox'; shots = []; for (const k of o.cars) { await flushFilm(); if (k !== cur) mountCar(k, await bring(k)); while (job) if (job.next().done) job = null; stage.mount.add(car.root); shots.push(photograph()); } const l = await labelsOf(o); stage.mount.remove(car.root); unbox.pack(o, l); busy = false; }
   let shots: HTMLCanvasElement[] = [];
   function finishOrder(o: orders.Order) {
-    const b = orders.settle(o), names = o.cars.map((k) => infoOf(k).name).join('、'), keys = [...o.cars]; onStand(); shownName = names; review = { grade: b.grade, score: b.score, quip: b.quip, sub: `${o.who} 付了 NT$ ${b.total}`, rows: b.rows, tip: b.tip, again: '下一張委託', other: '回首頁' }; orders.deliver(o, b); commit(); for (const k of keys) void dropFilm(k);
+    const b = orders.settle(o), names = o.cars.map((k) => infoOf(k).name).join('、'), keys = [...o.cars]; onStand(); shownName = names; review = { grade: b.grade, score: b.score, quip: b.quip, sub: `${o.who} 付了 NT$ ${b.total}`, rows: b.rows, tip: b.tip, again: '下一張委託', other: '回首頁' }; orders.deliver(o, b); commit(); for (const k of keys) void queue(() => dropFilm(k));
     phase = 'result'; panel = ui.result(review); control.pose(tuning.startYaw, tuning.startPitch); lens.d = 0; sound.ding(b.grade === 'C' ? [1, 0] : [0, 2, 3, 5]); const made = review; drawCard(shots[0], made, shownName).then((q) => { if (review === made) { card = q; ui.saveReady(); } }).catch((e) => console.error(e));
   }
 

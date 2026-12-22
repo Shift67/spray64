@@ -2,7 +2,7 @@
 const { spawn } = require('node:child_process'), path = require('node:path');
 const GROUPS = [
   [['paint', 'phone', 'sanma,careful'], ['paint', 'phone', 'r9,sloppy'], ['honest', 'phone'], ['tape', 'phone']],
-  [['paint', 'phone', 'r9,careful'], ['decal', 'phone'], ['resume', 'phone'], ['resume', 'wide', 'gl']],
+  [['paint', 'phone', 'r9,careful'], ['decal', 'phone'], ['flush', 'phone'], ['resume', 'phone'], ['resume', 'wide', 'gl']],
   [['wing', 'phone', 'hachi,0'], ['wing', 'wide', 'r9,2'], ['wing', 'phone', 'kagami,1'], ['rub', 'phone', 'hachi'], ['rub', 'wide', 'kuma'], ['fault', 'phone', 'fluff'], ['fault', 'phone', 'bent'], ['kit', 'phone', 'r9'], ['kit', 'wide', 'cuneo'], ['economy', 'small'], ['shop', 'phone'], ['save', 'phone']],
   [['refresh', 'phone', 'wheels'], ['refresh', 'phone', 'wing'], ['order', 'phone', 'repaint,bubble,box'], ['order', 'wide', 'rims,news,blister']],
   [['order', 'mac', 'rims,mag,box'], ['wing', 'mac', 'sanma,2'], ['tape', 'wide'], ['touch', 'phone'], ['mix', 'phone'], ['fast', 'phone'], ['fast', 'phone', 'tap']],

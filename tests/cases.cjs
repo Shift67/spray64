@@ -37,6 +37,13 @@ const CASES = {
     if (arg === 'gl') { await L.ev(() => { window.old = 1; document.getElementById('view').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); }); await L.p.waitForFunction(() => !window.old && window.__spray, null, { timeout: 30000 }); L.errs.length = 0; } else await L.p.reload();
     await L.ready(); const b = await L.ev(async () => { await calm(); return { phase: __spray.state().phase, p: __spray.drips.progress(), strips: __spray.strips.list.length, red: __spray.save.cans.red }; }); info.r = [r, b]; ok(b.phase === 'booth' && Math.abs(b.p - r.p) < 0.06 && b.strips === r.strips && b.red === r.red, `重新整理後不一樣：${JSON.stringify([r, b])}`);
   },
+  /** 連存兩次漆，第一份故意拖慢：留下來的一定要是新的那份 */
+  async flush(L) {
+    await P.arm(L); await P.car(L, 'r9', 'zinc'); await toBooth(L); const p = await L.ev(async () => {
+      const s = __spray, real = s.film.export.bind(s.film); let slow = true, late = false, go; const hold = new Promise((r) => (go = r)); s.film.export = async () => { const w = slow; slow = false; const d = await real(); if (w) await hold; else late = true; return d; };
+      T.face(0, 14); slow = false; T.fill(); T.f(140); await s.flushFilm(); slow = true; T.press('復原'); T.f(6); const first = s.drips.progress() === 0; late = false; void s.flushFilm(); await new Promise((r) => setTimeout(r, 300)); T.fill(); T.f(6); void s.flushFilm(); if (!first || slow) return -1; for (let i = 0; i < 80 && !late; i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 1000)); go(); await new Promise((r) => setTimeout(r, 1500)); await s.flushFilm(); return s.drips.progress(); });
+    ok(p > 0.2, `沒噴到：${p}`); await L.p.reload({ timeout: 30000 }); await L.ready(); const b = await L.ev(async () => { await calm(); return __spray.drips.progress(); }); info.r = [p, b]; ok(Math.abs(b - p) < 0.06, `存到舊的那份：${p} → ${b}`);
+  },
   /** 鋸尾翼到黏新的：0 亂做 C、2 仔細 S，不會鋸到漆，零件不會少 */
   async wing(L) {
     const [car, k] = arg.split(','); await P.arm(L); await P.car(L, car); const r = await L.ev(async ([k, C]) => { mod.begin(); mod.film(); mod.calm(); const a = eval(C), w = await mod.wing('GT', k); const b = eval(C); mod.tap('完成'); let n = 0; while (__spray.state().phase !== 'result' && n++ < 300) bot.f(); const v = __spray.state().review; return { w, same: a === b || [a, b], g: v.grade, s: v.score, rows: v.rows }; }, [+k, COUNT]);
