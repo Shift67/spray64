@@ -7,6 +7,8 @@ import { buildStage, PIVOT_Y } from './stage';
 import { Film, CM, type Spot } from './film';
 import { paintMaterial, syncPaintTuning } from './paintMaterial';
 import { Mist } from './mist';
+import { Drips } from './drips';
+import { Sound } from './sound';
 import { buildUi } from './ui';
 import { COLORS } from './colors';
 import { tuning } from './tuning';
@@ -27,6 +29,8 @@ async function boot() {
   stage.mount.add(car.root);
   const film = new Film(renderer, car.body, car.root);
   car.body.material = paintMaterial(film, car.grooves ? grooveMaps(car.grooves, renderer) : {});
+  const sound = new Sound();
+  const drips = new Drips(car.body, car.root, () => sound.drip());
   const mist = new Mist();
   stage.scene.add(mist.points);
 
@@ -83,12 +87,13 @@ async function boot() {
   ray.firstHitOnly = true;
   let paint = COLORS[0], cm = tuning.startDistance;
   /** 噴漆中的螢幕座標；prev 是上一格的位置，兩點之間會補噴 */
-  let gun: { x: number; y: number; px: number; py: number; lift: number; depth: number } | null = null;
+  let gun: { x: number; y: number; px: number; py: number; lift: number; depth: number; speed: number } | null = null;
   let showRingUntil = 0, hoverAt: { x: number; y: number } | null = null;
   const ui = buildUi({
     color(i) { paint = COLORS[i]; },
     distance(v) { cm = v; showRingUntil = performance.now() + 700; },
-  });
+    mute(v) { sound.setMuted(v); },
+  }, sound.muted);
   showRingUntil = 0;
   const p2 = new THREE.Vector2(), toBody = new THREE.Matrix4();
   const aim = (x: number, y: number) => ray.setFromCamera(p2.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera);
@@ -96,7 +101,7 @@ async function boot() {
 
   function sprayFrame(dt: number) {
     if (!gun) return null;
-    if (visStale) { film.updateVisibility(stage.scene, camera); visStale = false; }
+    if (visStale) { film.updateVisibility(stage.scene, camera); drips.viewChanged(camera.position); visStale = false; }
     toBody.copy(car.body.matrixWorld).invert();
     const pxPerUnit = innerHeight / 2 / Math.tan((camera.fov * D) / 2) / dist;
     // 補噴間距小於噴幅的 0.6 倍 → 不會斷成一顆一顆；每 1/40 秒至少一次 → 顆粒感不隨 fps 改變
@@ -114,6 +119,11 @@ async function boot() {
       spots.push({ nozzle, dir: dir.transformDirection(toBody), seconds: dt / n });
     }
     film.spray(spots, paint, cm, dt);
+    drips.spray(spots, cm, COLORS.indexOf(paint));
+    // 每秒移動半個畫面寬 ≈ 很快
+    const speed = Math.min(1, Math.hypot(gun.x - gun.px, gun.y - gun.py) / dt / (Math.min(innerWidth, 560) * 1.2));
+    gun.speed += (speed - gun.speed) * (1 - Math.exp(-dt * 12));
+    sound.spray(true, cm, gun.speed);
     gun.px = gun.x; gun.py = gun.y;
     return hit;
   }
@@ -132,7 +142,8 @@ async function boot() {
       hoverAt = null;
       if (mode === 'turn') { control.grab(); return; }
       control.halt(); ui.spraying(true); visStale = true;
-      gun = { x, y, px: x, py: y, lift: touch ? tuning.touchLift : 0, depth: dist };
+      gun = { x, y, px: x, py: y, lift: touch ? tuning.touchLift : 0, depth: dist, speed: 0 };
+      sound.click(true);
     },
     move(mode, dx, dy, dt, x, y) {
       if (mode === 'spray') { if (gun) { gun.x = x; gun.y = y; } return; }
@@ -141,7 +152,7 @@ async function boot() {
     },
     end(mode, idle) {
       if (mode === 'turn') control.release(idle);
-      else { gun = null; ui.spraying(false); }
+      else { gun = null; ui.spraying(false); sound.spray(false, cm, 0); sound.click(false); }
     },
   });
 
@@ -158,6 +169,7 @@ async function boot() {
 
     // 漆量用真實經過的時間，掉格也不會少噴；切回分頁那一大格不算
     const real = raw > 0 && raw < 0.4 ? raw : dt;
+    film.drawDrips(drips.update(real));
     const at = sprayFrame(real);
     if (!at) film.dry(real);
     const unitPx = 1 / 2 / Math.tan((camera.fov * D) / 2);
@@ -179,7 +191,7 @@ async function boot() {
   renderer.setAnimationLoop(frame);
   // 切到背景時完全停下，回來不會跳一大格
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) renderer.setAnimationLoop(null);
+    if (document.hidden) { renderer.setAnimationLoop(null); gun = null; ui.spraying(false); sound.spray(false, cm, 0); }
     else { last = performance.now(); renderer.setAnimationLoop(frame); }
   });
 
@@ -190,7 +202,7 @@ async function boot() {
       const a = control.angles;
       return `${fps.toFixed(0)} fps  畫質 ${level}\nyaw ${a.yaw.toFixed(0)}  pitch ${a.pitch.toFixed(0)}\nUV 島 ${uv.islands} 重疊 ${uv.overlapPx}px 島距 ${uv.minGapPx}px`;
     });
-    Object.assign(window, { __spray: { stage, post, frame, ray,  film, control, uv, car, camera, renderer, fitDistance } });
+    Object.assign(window, { __spray: { stage, post, frame, ray, drips, sound, tuning,  film, control, uv, car, camera, renderer, fitDistance } });
   }
 }
 

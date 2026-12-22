@@ -54,6 +54,29 @@ export const tuning = {
   /** 濕漆自己流平的速度。調高：很快變成鏡面；調低：顆粒留比較久，像沒流開。 */
   leveling: 14,
 
+  /** 超過幾公分開始出現橘皮。調高：要離很遠才會粗；調低：中距離就會粗。 */
+  peelStart: 20,
+  /** 橘皮紋路深淺。調高：像橘子皮一樣明顯；調低：只剩一點霧。 */
+  peelBump: 1.1,
+
+  // ---------- 垂流 ----------
+  /** 濕漆厚過這個值就掛不住。調高：比較不會流漆；調低：稍微噴多就流。 */
+  sagAt: 1.8,
+  /** 過厚之後多快長出漆滴。調高：一過厚馬上流；調低：會撐一下才流。 */
+  dripChance: 0.55,
+  /** 漆滴之間的最小間距（車長 = 2）。調高：滴數少、分得開；調低：密密麻麻。 */
+  dripGap: 0.1,
+  /** 流速。調高：一下就衝到底；調低：慢慢爬。 */
+  dripSpeed: 0.26,
+  /** 起步到全速的快慢。調高：一開始就快；調低：起步更黏、後面才加速。 */
+  dripAccel: 0.9,
+  /** 每滴能流多遠。調高：痕跡長；調低：短短一截就停。 */
+  dripLength: 0.26,
+  /** 漆滴粗細。調高：又胖又明顯；調低：細線。 */
+  dripSize: 0.021,
+  /** 漆滴立體感。調高：圓珠更凸、反光更強；調低：比較扁。 */
+  dripBump: 2.2,
+
   // ---------- 鏡頭 ----------
   /** 車佔畫面寬度。調高：車更大但空白處變少、較難轉車；調低：車變小。 */
   carWidth: 0.75,
@@ -83,7 +106,8 @@ export const ranges: Record<TuningKey, [number, number, number]> = {
   yawPerScreen: [60, 600, 5], pitchPerScreen: [30, 400, 5], followSpeed: [4, 60, 1], spinInertia: [0, 2, 0.05],
   pitchMin: [-60, 0, 1], pitchMax: [10, 89, 1], startYaw: [-180, 180, 1], startPitch: [-30, 60, 1],
   flow: [0.3, 8, 0.1], coneSize: [0.04, 0.3, 0.005], nearDense: [0, 2.5, 0.05], grain: [0, 1.5, 0.05], startDistance: [5, 25, 1], touchLift: [0, 90, 1],
-  maxFilm: [1.5, 6, 0.1], seeThrough: [0.2, 1.2, 0.05], fullGloss: [0.3, 1.5, 0.05], dryTime: [1, 20, 0.5], wetGloss: [0.02, 0.3, 0.01], dryGloss: [0.02, 0.5, 0.01], wetDeepen: [0, 0.6, 0.02], leveling: [0, 40, 1],
+  maxFilm: [1.5, 6, 0.1], seeThrough: [0.2, 1.2, 0.05], fullGloss: [0.3, 1.5, 0.05], dryTime: [1, 20, 0.5], wetGloss: [0.02, 0.3, 0.01], dryGloss: [0.02, 0.5, 0.01], wetDeepen: [0, 0.6, 0.02], leveling: [0, 40, 1], peelStart: [10, 25, 1], peelBump: [0, 5, 0.1],
+  sagAt: [1, 4, 0.1], dripChance: [0, 5, 0.05], dripGap: [0.02, 0.2, 0.005], dripSpeed: [0.02, 1.5, 0.02], dripAccel: [0.1, 6, 0.1], dripLength: [0.03, 1, 0.01], dripSize: [0.008, 0.05, 0.001], dripBump: [0, 8, 0.1],
   carWidth: [0.4, 1, 0.01], zoomFollow: [0, 1, 0.05], carRaise: [-0.2, 0.25, 0.01], blur: [0, 2, 0.05], focusRange: [0.2, 3, 0.05],
   lamp: [0, 250, 1], fill: [0, 3, 0.05], reflection: [0, 2, 0.05], exposure: [0.3, 2, 0.05],
 };

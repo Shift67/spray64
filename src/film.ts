@@ -1,20 +1,24 @@
 import * as THREE from 'three';
 import { tuning } from './tuning';
+import { COLORS } from './colors';
+import type { DripQuad } from './drips';
 
 /**
  * 漆膜模擬。1024x1024，每個點記錄：
- *   state：R 厚度（1.0 = 理想） G 濕度（0..1） B 橘皮 A 垂流（B、A 由階段三使用）
+ *   state：R 厚度（1.0 = 理想） G 濕度（0..1） B 橘皮（0..1） A 垂流留下的隆起
  *   color：RGB 漆色（線性） A 金屬感
  * 每個貼圖點先烘好車身座標與法線，噴漆時逐點判斷是否落在噴錐裡，
  * 所以跨 UV 接縫的噴痕是連續的。噴漆途中完全不讀回 GPU。
  */
 export const FILM_SIZE = 1024;
 const MAX_SPOTS = 8;
+const MAX_QUADS = 40 * 5;
 /** 1 公分換算成場景單位：1:64 車長約 7 公分 = 2 單位 */
 export const CM = 2 / 7;
 
 export interface Spot { nozzle: THREE.Vector3; dir: THREE.Vector3; seconds: number }
 export interface Paint { color: THREE.Color; metal: number }
+const PALETTE = COLORS.map((c) => new THREE.Vector4(c.color.r, c.color.g, c.color.b, c.metal));
 
 export class Film {
   private rt = [0, 1].map(() => new THREE.WebGLRenderTarget(FILM_SIZE, FILM_SIZE, {
@@ -28,7 +32,13 @@ export class Film {
   private wetFor = 0;
   private dryDebt = 0;
   /** 給材質用，永遠指向最新的貼圖 */
-  readonly uniforms = { tFilm: { value: this.rt[0].textures[0] }, tPaint: { value: this.rt[0].textures[1] } };
+  readonly uniforms = { tFilm: { value: this.rt[0].textures[0] }, tPaint: { value: this.rt[0].textures[1] }, tDrip: { value: null as THREE.Texture | null }, tPeel: { value: null as THREE.Texture | null } };
+
+  // 這一格的漆滴：R 痕跡高度 G 漆色編號 B 圓珠高度（只顯示、不留下） A 濕度
+  private dripRt = new THREE.WebGLRenderTarget(FILM_SIZE, FILM_SIZE, { type: THREE.HalfFloatType, depthBuffer: false });
+  private dripGeo = new THREE.BufferGeometry();
+  private dripMesh: THREE.Mesh;
+  private dripState: 'none' | 'fresh' | 'shown' = 'none';
 
   private vis = new THREE.WebGLRenderTarget(1024, 1024, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   private visCam = new THREE.PerspectiveCamera();
@@ -39,12 +49,14 @@ export class Film {
   });
 
   constructor(private renderer: THREE.WebGLRenderer, private body: THREE.Mesh, car: THREE.Object3D) {
-    const { pos, nrm } = bake(body.geometry);
+    const { pos, nrm, peel } = bake(body.geometry);
+    this.dripMesh = this.buildDripPass(pos);
+    this.uniforms.tDrip.value = this.dripRt.texture; this.uniforms.tPeel.value = peel;
     const v3 = () => Array.from({ length: MAX_SPOTS }, () => new THREE.Vector3());
     this.sim = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
       uniforms: {
-        tState: { value: null }, tColor: { value: null }, tPos: { value: pos }, tNrm: { value: nrm }, tVis: { value: this.vis.texture },
+        tState: { value: null }, tColor: { value: null }, tPos: { value: pos }, tNrm: { value: nrm }, tVis: { value: this.vis.texture }, tDrip: { value: this.dripRt.texture }, uDrip: { value: false }, uPalette: { value: PALETTE }, uPeel: { value: 0 },
         uVisView: { value: new THREE.Matrix4() }, uVisProj: { value: new THREE.Matrix4() },
         uCount: { value: 0 }, uNozzle: { value: v3() }, uDir: { value: v3() }, uAmount: { value: new Float32Array(MAX_SPOTS) },
         uCone: { value: 0 }, uReach: { value: 1 }, uGrain: { value: 0 }, uSeed: { value: 0 }, uDry: { value: 0 }, uLevel: { value: 0 }, uMax: { value: 4 },
@@ -54,7 +66,7 @@ export class Film {
       fragmentShader: /* glsl */ `
         precision highp float; precision highp sampler2D;
         layout(location = 0) out vec4 oState; layout(location = 1) out vec4 oColor;
-        uniform sampler2D tState, tColor, tPos, tNrm, tVis;
+        uniform sampler2D tState, tColor, tPos, tNrm, tVis, tDrip; uniform bool uDrip; uniform vec4 uPalette[6]; uniform float uPeel;
         uniform mat4 uVisView, uVisProj;
         uniform int uCount; uniform vec3 uNozzle[${MAX_SPOTS}], uDir[${MAX_SPOTS}]; uniform float uAmount[${MAX_SPOTS}];
         uniform float uCone, uReach, uGrain, uSeed, uDry, uMax, uLevel; uniform vec4 uPaint;
@@ -113,8 +125,17 @@ export class Film {
           if (add > 0.) {
             float over = 1. - exp(-add * 4.5);                         // 新漆蓋過舊色的程度
             col = mix(col, uPaint, max(over, add / (st.r + add)));
+            st.b = mix(st.b, uPeel, add / (st.r + add));              // 遠噴的漆半乾才落下，留下橘皮
             st.r = min(uMax, st.r + add);
             st.g = min(1., st.g + add * 5.);
+          }
+          if (uDrip) {
+            vec4 d = texelFetch(tDrip, at, 0); float h = max(d.r, d.b);
+            if (h > 0.) {
+              float on = smoothstep(0., .2, h);
+              st.a = max(st.a, d.r); st.g = max(st.g, on * d.a);
+              col = mix(col, uPalette[int(d.g + .5)], on);
+            }
           }
           oState = st; oColor = col;
         }`,
@@ -129,6 +150,7 @@ export class Film {
     const r = this.renderer, a = r.getClearAlpha(), c = r.getClearColor(new THREE.Color());
     r.setClearColor(0, 0);
     for (const t of this.rt) { r.setRenderTarget(t); r.clear(); }
+    r.setRenderTarget(this.dripRt); r.clear(); this.dripState = 'none';
     r.setRenderTarget(null); r.setClearColor(c, a);
     this.wetFor = 0;
   }
@@ -154,6 +176,7 @@ export class Film {
     u.uCone.value = tuning.coneSize / (13 * CM);
     u.uReach.value = cm * CM; u.uGrain.value = tuning.grain; u.uMax.value = tuning.maxFilm;
     u.uPaint.value.set(paint.color.r, paint.color.g, paint.color.b, paint.metal);
+    u.uPeel.value = THREE.MathUtils.smoothstep(cm, tuning.peelStart - 1, 25);
     const rate = tuning.flow * (13 / cm) ** tuning.nearDense;
     for (let i = 0; i < spots.length; i += MAX_SPOTS) {
       const part = spots.slice(i, i + MAX_SPOTS);
@@ -167,17 +190,69 @@ export class Film {
 
   /** 沒在噴的時候只跑乾燥；每兩格一次就夠，全乾後完全不跑 */
   dry(dt: number) {
+    if (this.dripState === 'fresh') this.wetFor = Math.max(this.wetFor, dt * 2);
     if (this.wetFor <= 0) return;
     this.dryDebt += dt; this.wetFor -= dt;
-    if (this.dryDebt < 1 / 32 && this.wetFor > 0) return;
+    if (this.dryDebt < 1 / 32 && this.wetFor > 0 && this.dripState !== 'fresh') return;
     this.sim.uniforms.uCount.value = 0;
     this.step(this.dryDebt); this.dryDebt = 0;
+  }
+
+  /** 每格重畫漆滴層；之後的 spray / dry 會把痕跡併進漆膜 */
+  drawDrips(quads: DripQuad[]) {
+    if (!quads.length && this.dripState === 'none') return;
+    const g = this.dripGeo, n = Math.min(MAX_QUADS, quads.length), at = (k: string) => g.attributes[k] as THREE.BufferAttribute;
+    for (let i = 0; i < n; i++) {
+      const q = quads[i], half = q.half + 2 / FILM_SIZE;
+      for (let k = 0; k < 4; k++) {
+        const o = i * 4 + k;
+        at('position').setXYZ(o, (q.uv.x + (k & 1 ? half : -half)) * 2 - 1, (q.uv.y + (k & 2 ? half : -half)) * 2 - 1, 0);
+        at('a').setXYZ(o, q.a.x, q.a.y, q.a.z); at('b').setXYZ(o, q.b.x, q.b.y, q.b.z);
+        at('size').setXYZW(o, q.trailR, q.trailH, q.headR, q.headH); at('paint').setXY(o, q.paint, q.wet);
+      }
+    }
+    for (const k of ['position', 'a', 'b', 'size', 'paint']) at(k).needsUpdate = true;
+    g.setDrawRange(0, n * 6);
+    const r = this.renderer;
+    r.setRenderTarget(this.dripRt); r.setClearColor(0, 0); r.clear();
+    if (n) r.render(this.dripMesh as unknown as THREE.Scene, this.cam);
+    r.setRenderTarget(null);
+    this.dripState = n ? 'fresh' : 'none';
+    if (n) this.wetFor = tuning.dryTime + 0.2; // 漆滴流過的地方重新變濕，要多跑一輪乾燥
+  }
+
+  private buildDripPass(pos: THREE.Texture) {
+    const g = this.dripGeo, idx: number[] = [];
+    for (const [k, s] of [['position', 3], ['a', 3], ['b', 3], ['size', 4], ['paint', 2]] as [string, number][])
+      g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(MAX_QUADS * 4 * s), s).setUsage(THREE.DynamicDrawUsage));
+    for (let i = 0; i < MAX_QUADS; i++) { const o = i * 4; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
+    g.setIndex(idx);
+    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms: { tPos: { value: pos } },
+      // 同一滴的前後段、相鄰的滴疊在一起時取最高
+      blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+      vertexShader: `in vec3 a, b; in vec4 size; in vec2 paint; flat out vec3 vA, vB; flat out vec4 vSize; flat out vec2 vPaint;
+        void main(){ vA = a; vB = b; vSize = size; vPaint = paint; gl_Position = vec4(position.xy, 0., 1.); }`,
+      fragmentShader: `precision highp float; precision highp sampler2D;
+        uniform sampler2D tPos; flat in vec3 vA, vB; flat in vec4 vSize; flat in vec2 vPaint; out vec4 o;
+        float dome(float d, float r){ float x = 1. - (d * d) / (r * r); return x > 0. ? x : 0.; }
+        void main(){
+          vec4 P = texelFetch(tPos, ivec2(gl_FragCoord.xy), 0); if (P.w == 0.) discard;
+          vec3 ab = vB - vA; float t = clamp(dot(P.xyz - vA, ab) / max(dot(ab, ab), 1e-9), 0., 1.);
+          float trail = dome(distance(P.xyz, vA + ab * t), vSize.x) * vSize.y, head = dome(distance(P.xyz, vB), vSize.z) * vSize.w;
+          if (trail + head <= 0.) discard;
+          o = vec4(trail, vPaint.x, head, vPaint.y); }`,
+    }));
+    m.frustumCulled = false;
+    return m;
   }
 
   private step(dt: number) {
     const u = this.sim.uniforms, from = this.rt[this.cur], to = this.rt[1 - this.cur], r = this.renderer;
     u.tState.value = from.textures[0]; u.tColor.value = from.textures[1]; u.uDry.value = dt / tuning.dryTime;
     u.uLevel.value = 1 - Math.exp(-dt * tuning.leveling);
+    u.uDrip.value = this.dripState === 'fresh';
+    if (this.dripState === 'fresh') this.dripState = 'shown';
     r.setRenderTarget(to); r.render(this.quad as unknown as THREE.Scene, this.cam); r.setRenderTarget(null);
     this.cur = 1 - this.cur;
     this.uniforms.tFilm.value = to.textures[0]; this.uniforms.tPaint.value = to.textures[1];
@@ -246,5 +321,22 @@ function bake(geo: THREE.BufferGeometry) {
     t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true;
     return t;
   };
-  return { pos: make(pos, THREE.FloatType), nrm: make(bytes, THREE.UnsignedByteType) };
+  // 橘皮的紋路：以車身座標算 3D 雜訊，跨接縫也連續
+  const grain = new Uint8Array(S * S);
+  for (let o = 0; o < S * S; o++) if (pos[o * 4 + 3]) grain[o] = 255 * (0.65 * noise(pos[o * 4] * 92, pos[o * 4 + 1] * 92, pos[o * 4 + 2] * 92) + 0.35 * noise(pos[o * 4] * 175 + 9, pos[o * 4 + 1] * 175, pos[o * 4 + 2] * 175));
+  const peel = new THREE.DataTexture(grain, S, S, THREE.RedFormat, THREE.UnsignedByteType);
+  peel.minFilter = peel.magFilter = THREE.LinearFilter; peel.needsUpdate = true;
+  return { pos: make(pos, THREE.FloatType), nrm: make(bytes, THREE.UnsignedByteType), peel };
+}
+
+/** 3D 值雜訊 0..1 */
+function noise(x: number, y: number, z: number) {
+  const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z), f = (t: number) => t * t * (3 - 2 * t), u = f(x - X), v = f(y - Y), w = f(z - Z);
+  const h = (i: number, j: number, k: number) => {
+    let n = Math.imul(X + i, 374761393) ^ Math.imul(Y + j, 668265263) ^ Math.imul(Z + k, 1274126177);
+    n = Math.imul(n ^ (n >>> 13), 1103515245);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  };
+  const l = (a: number, b: number, t: number) => a + (b - a) * t;
+  return l(l(l(h(0, 0, 0), h(1, 0, 0), u), l(h(0, 1, 0), h(1, 1, 0), u), v), l(l(h(0, 0, 1), h(1, 0, 1), u), l(h(0, 1, 1), h(1, 1, 1), u), v), w);
 }

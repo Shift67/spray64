@@ -4,7 +4,7 @@ import { tuning } from './tuning';
 export const NEAR = 5, FAR = 25;
 
 /** 顏色列、距離滑桿、噴點圈 */
-export function buildUi(on: { color(i: number): void; distance(cm: number): void }) {
+export function buildUi(on: { color(i: number): void; distance(cm: number): void; mute(v: boolean): void }, muted: boolean) {
   const ui = document.getElementById('ui')!;
   const bar = document.createElement('div'); bar.className = 'colors'; bar.setAttribute('role', 'radiogroup'); bar.setAttribute('aria-label', '漆色');
   const buttons = COLORS.map((c, i) => {
@@ -37,7 +37,14 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
     const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
     if (d) { setDistance(cm + d); e.preventDefault(); }
   });
-  ui.append(bar, slider);
+
+  const mute = document.createElement('button');
+  mute.className = 'mute'; mute.setAttribute('aria-label', '靜音');
+  mute.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#fff" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="#fff"/><path class="on" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="m16 9.5 5 5m0-5-5 5"/></svg>';
+  const setMute = (v: boolean) => { mute.setAttribute('aria-pressed', String(v)); on.mute(v); };
+  mute.onclick = () => setMute(mute.getAttribute('aria-pressed') !== 'true');
+  setMute(muted);
+  ui.append(bar, slider, mute);
 
   addEventListener('wheel', (e) => { if (!(e.target as Element).closest('#dbg')) setDistance(cm + Math.sign(e.deltaY) * 0.7); }, { passive: true });
   addEventListener('keydown', (e) => { const i = Number(e.key) - 1; if (!e.ctrlKey && !e.metaKey && COLORS[i]) pick(i); });

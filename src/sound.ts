@@ -1,0 +1,75 @@
+/** 全部用 Web Audio 生成，沒有音檔。 */
+export class Sound {
+  private ctx?: AudioContext; private out!: GainNode; private noise!: AudioBuffer;
+  private air!: { gain: GainNode; band: BiquadFilterNode; body: GainNode };
+  private lastDrip = 0;
+  muted = false;
+
+  constructor() {
+    try { this.muted = localStorage.getItem('spray64-muted') === '1'; } catch { /* 無痕模式 */ }
+    // 手機要等「放開」才算使用者互動，所以按下與放開都試著啟動
+    for (const k of ['pointerdown', 'pointerup', 'touchend', 'keydown']) addEventListener(k, () => this.wake(), { capture: true, passive: true });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) void this.ctx?.suspend(); else this.wake(); });
+  }
+
+  private wake() {
+    if (!this.ctx) this.build();
+    if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+  }
+
+  private build() {
+    if (typeof AudioContext === 'undefined') return;
+    const c = (this.ctx = new AudioContext());
+    this.out = c.createGain(); this.out.gain.value = this.muted ? 0 : 1; this.out.connect(c.destination);
+    this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+    const d = this.noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    // 氣流：帶通（嘶）+ 低通（氣管的悶聲）
+    const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
+    const band = c.createBiquadFilter(); band.type = 'bandpass';
+    const low = c.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 420;
+    const gain = c.createGain(), body = c.createGain(); gain.gain.value = body.gain.value = 0;
+    src.connect(band).connect(gain).connect(this.out); src.connect(low).connect(body).connect(this.out);
+    src.start();
+    this.air = { gain, band, body };
+  }
+
+  setMuted(v: boolean) {
+    this.muted = v;
+    if (this.ctx) this.out.gain.setTargetAtTime(v ? 0 : 1, this.ctx.currentTime, 0.02);
+    try { localStorage.setItem('spray64-muted', v ? '1' : '0'); } catch { /* 無痕模式 */ }
+  }
+
+  /** cm：噴槍距離；speed：0 停住 .. 1 很快。沒在噴時 on = false */
+  spray(on: boolean, cm: number, speed: number) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, far = (cm - 5) / 20, { gain, band, body } = this.air;
+    gain.gain.setTargetAtTime(on ? 0.2 - 0.05 * far + 0.07 * speed : 0, t, on ? 0.025 : 0.05);
+    body.gain.setTargetAtTime(on ? 0.1 + 0.14 * far : 0, t, on ? 0.03 : 0.07);
+    if (!on) return;
+    band.frequency.setTargetAtTime((7200 - 4600 * far) * (1 + 0.28 * speed), t, 0.05); // 近：尖；遠：鬆散
+    band.Q.setTargetAtTime(1.9 - 1.5 * far, t, 0.05);
+  }
+
+  /** 噴槍按鈕：按下比放開清楚一點 */
+  click(down: boolean) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noise; f.type = 'bandpass'; f.frequency.value = down ? 1900 : 1250; f.Q.value = 3;
+    g.gain.setValueAtTime(down ? 0.32 : 0.2, t); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.028);
+    s.connect(f).connect(g).connect(this.out); s.start(t, Math.random()); s.stop(t + 0.04);
+  }
+
+  /** 流漆了：一聲小水滴 + 短震動 */
+  drip() {
+    const now = performance.now();
+    if (now - this.lastDrip < 160) return;
+    this.lastDrip = now;
+    if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(16);
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(), f = 620 + Math.random() * 160;
+    o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 1.9, t + 0.07);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.12);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.14);
+  }
+}
