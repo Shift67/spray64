@@ -1,0 +1,156 @@
+import * as THREE from 'three';
+import { Post } from './post'; // 先載入：會改寫 three 的著色器片段
+import { loadCar } from './carModel';
+import { CarControl } from './carControl';
+import { bindInput } from './input';
+import { buildStage, PIVOT_Y } from './stage';
+import { tuning } from './tuning';
+
+const debug = new URLSearchParams(location.search).get('debug') === '1' || location.hash === '#debug';
+const D = Math.PI / 180;
+
+async function boot() {
+  const canvas = document.getElementById('view') as HTMLCanvasElement;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  const stage = buildStage(renderer);
+  const post = new Post(renderer);
+  const camera = new THREE.PerspectiveCamera(26, 1, 0.5, 40);
+  const control = new CarControl();
+
+  const car = await loadCar();
+  car.body.material = new THREE.MeshStandardMaterial({
+    color: 0x6d747d, metalness: 0.65, roughness: 0.56, // 霧面鋅合金
+    ...(car.grooves && grooveMaps(car.grooves, renderer)),
+  });
+  car.root.position.y = -PIVOT_Y;
+  stage.mount.add(car.root);
+
+  // ---------- 鏡頭：車寬固定佔畫面比例 ----------
+  const hull = sampleHull(car.root);
+  const v = new THREE.Vector3(), rot = new THREE.Matrix4(), eul = new THREE.Euler();
+  const TILT = 9 * D, camDir = new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT)), camUp = new THREE.Vector3(0, Math.cos(TILT), -Math.sin(TILT));
+  /** 某個姿態要多遠才剛好佔滿設定的寬度 */
+  function fitDistance(yaw: number, pitch: number) {
+    rot.makeRotationFromEuler(eul.set(pitch * D, yaw * D, 0, 'XYZ'));
+    const th = Math.tan((camera.fov * D) / 2), tw = th * camera.aspect;
+    const at = (d: number) => {
+      let l = 0, r = 0, b = 0, t = 0;
+      for (const p of hull) {
+        v.copy(p).applyMatrix4(rot); v.y += PIVOT_Y;
+        const z = d - v.dot(camDir), x = v.x / z / tw, y = v.dot(camUp) / z / th;
+        l = Math.min(l, x); r = Math.max(r, x); b = Math.min(b, y); t = Math.max(t, y);
+      }
+      return Math.max((r - l) / 2 / tuning.carWidth, (t - b) / 2 / 0.74);
+    };
+    let d = 8;
+    for (let i = 0; i < 4; i++) d *= at(d);
+    return d;
+  }
+  let dist = 0, refDist = 8;
+  function placeCamera(dt: number) {
+    const { yaw, pitch } = control.angles;
+    const want = Math.max(3, fitDistance(yaw, pitch) ** tuning.zoomFollow * refDist ** (1 - tuning.zoomFollow));
+    dist = dist ? dist + (want - dist) * (1 - Math.exp(-dt * 7)) : want;
+    camera.position.copy(camDir).multiplyScalar(dist);
+    camera.lookAt(0, 0, 0);
+  }
+
+  // ---------- 尺寸與自動降級 ----------
+  const LEVELS = [{ dpr: 2, shadow: 1024 }, { dpr: 1.6, shadow: 1024 }, { dpr: 1.3, shadow: 512 }, { dpr: 1, shadow: 512 }];
+  let level = 0;
+  function resize() {
+    const w = innerWidth, h = innerHeight;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, LEVELS[level].dpr));
+    renderer.setSize(w, h, false);
+    post.setSize(renderer.domElement.width, renderer.domElement.height);
+    stage.setShadowSize(LEVELS[level].shadow);
+    camera.aspect = w / h;
+    camera.setViewOffset(w, h, 0, h * tuning.carRaise, w, h);
+    refDist = fitDistance(tuning.startYaw, tuning.startPitch);
+    dist = 0;
+  }
+  addEventListener('resize', resize);
+  stage.applyTuning();
+  resize();
+
+  // ---------- 操作 ----------
+  const ray = new THREE.Raycaster();
+  ray.firstHitOnly = true;
+  bindInput(canvas, {
+    hitsCar(p) { ray.setFromCamera(p, camera); return ray.intersectObject(car.root, true).length > 0; },
+    start(mode) { if (mode === 'turn') control.grab(); },
+    move(mode, dx, dy, dt) {
+      if (mode !== 'turn') return;
+      const ref = Math.min(innerWidth, 560); // 電腦螢幕寬，用固定參考寬度手感才一致
+      control.drag(dx / ref, dy / ref, dt);
+    },
+    end(mode, idle) { if (mode === 'turn') control.release(idle); },
+  });
+
+  // ---------- 主迴圈 ----------
+  let last = 0, fps = 60, slow = 0, warm = 0;
+  function frame(now: number) {
+    const raw = (now - last) / 1000; last = now;
+    const dt = Math.min(raw, 0.05);
+    if (control.update(dt, stage.mount)) stage.refreshShadow();
+    placeCamera(dt);
+    post.render(stage.scene, camera, dist);
+
+    if (raw > 0 && raw < 0.5) fps += (1 / raw - fps) * 0.05;
+    if ((warm += dt) > 2 && level < LEVELS.length - 1) {
+      slow = fps < 45 ? slow + dt : 0;
+      if (slow > 1) { level++; slow = 0; warm = 0; fps = 60; resize(); }
+    }
+  }
+  stage.refreshShadow();
+  renderer.setAnimationLoop(frame);
+  // 切到背景時完全停下，回來不會跳一大格
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) renderer.setAnimationLoop(null);
+    else { last = performance.now(); renderer.setAnimationLoop(frame); }
+  });
+
+  if (debug) {
+    const [{ openDebugPanel }, { checkUv }] = await Promise.all([import('./debugPanel'), import('./uvCheck')]);
+    const uv = checkUv(car.body.geometry);
+    openDebugPanel(() => { stage.applyTuning(); resize(); stage.refreshShadow(); }, () => {
+      const a = control.angles;
+      return `${fps.toFixed(0)} fps  畫質 ${level}\nyaw ${a.yaw.toFixed(0)}  pitch ${a.pitch.toFixed(0)}\nUV 島 ${uv.islands} 重疊 ${uv.overlapPx}px 島距 ${uv.minGapPx}px`;
+    });
+    Object.assign(window, { __spray: { control, uv, car, camera, renderer, fitDistance } });
+  }
+}
+
+/** 門縫線同時當凹凸與變暗 */
+function grooveMaps(cv: HTMLCanvasElement, renderer: THREE.WebGLRenderer) {
+  const bump = new THREE.CanvasTexture(cv);
+  bump.flipY = false; bump.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  const map = bump.clone(); map.colorSpace = THREE.SRGBColorSpace;
+  return { map, bumpMap: bump, bumpScale: 1.5 };
+}
+
+/** 取車子外形的代表點，用來算畫面占比 */
+function sampleHull(root: THREE.Object3D) {
+  const dirs = new THREE.IcosahedronGeometry(1, 2).attributes.position;
+  const best: { d: number; p: THREE.Vector3 }[] = Array.from({ length: dirs.count }, () => ({ d: -1e9, p: new THREE.Vector3() }));
+  const p = new THREE.Vector3(), n = new THREE.Vector3(), rel = new THREE.Matrix4();
+  root.parent!.updateMatrixWorld(true);
+  const inv = root.parent!.matrixWorld.clone().invert();
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const a = m.geometry.attributes.position; rel.multiplyMatrices(inv, m.matrixWorld);
+    for (let i = 0; i < a.count; i += 3) {
+      p.fromBufferAttribute(a, i).applyMatrix4(rel);
+      best.forEach((b, k) => { const d = p.dot(n.fromBufferAttribute(dirs, k)); if (d > b.d) { b.d = d; b.p.copy(p); } });
+    }
+  });
+  return best.map((b) => b.p);
+}
+
+boot().catch((e) => {
+  console.error(e);
+  const p = document.createElement('p'); p.id = 'fatal';
+  p.textContent = '這個瀏覽器開不了 3D 畫面，換一個瀏覽器或更新系統試試。';
+  document.body.append(p);
+});
