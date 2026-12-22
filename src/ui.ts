@@ -1,6 +1,10 @@
 import { COLORS } from './colors';
 import { tuning } from './tuning';
-import type { Review } from './review';
+import type { Grade } from './review';
+import { onSave } from './save';
+
+/** 成績面板要的字：每一列 [項目, 分數] */
+export interface Report { grade: Grade; quip: string; sub: string; rows: [string, string][]; again: string }
 
 export const NEAR = 5, FAR = 25;
 
@@ -42,7 +46,14 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
   const say = document.createElement('span'); say.textContent = '放棄這台？';
   const drop = button('放棄', 'accent', () => { ask(false); on.home(); }), stay = button('繼續噴', 'line', () => ask(false)); sure.append(say, drop, stay);
   function ask(v: boolean) { sure.hidden = !v; back.hidden = v; ui.classList.toggle('asking', v); if (v) stay.focus({ preventScroll: true }); }
-  top.append(back, sure, mute);
+  // 存檔狀態：存好了閃一下；存不進去就一直掛著
+  const kept = document.createElement('span'); kept.className = 'kept'; kept.setAttribute('role', 'status'); let lastKept = 0;
+  onSave((ok) => {
+    kept.classList.toggle('bad', !ok); if (!ok) { kept.textContent = '這個瀏覽器存不了進度'; return; }
+    if (performance.now() - lastKept < 12000 && kept.textContent === '已存檔') return;
+    lastKept = performance.now(); kept.textContent = '已存檔'; replay(kept);
+  });
+  top.append(back, sure, kept, mute);
   const undo = button('復原', 'text undo', on.undo);
   undo.setAttribute('aria-label', '復原上一筆');
   const next = button('這面好了', 'accent next', on.next); next.hidden = true;
@@ -81,7 +92,7 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
     },
     canUndo(v: boolean) { undo.disabled = !v; },
     /** 手勢提示，碰到就消失 */
-    hint(kind: 'spray' | 'peel' | 'peel side') { hint.setAttribute('class', kind); hint.removeAttribute('hidden'); },
+    hint(kind: 'spray' | 'peel' | 'peel side') { hint.removeAttribute('style'); hint.setAttribute('class', kind); hint.removeAttribute('hidden'); },
     progress(i: number, total: number, v: number) {
       while (cells.children.length < total) cells.append(document.createElement('i'));
       [...cells.children].forEach((c, k) => { (c as HTMLElement).style.setProperty('--v', String(k < i ? 1 : k === i ? v : 0)); c.className = k < i || v >= 1 && k === i ? 'done' : k === i ? 'now' : ''; });
@@ -106,14 +117,15 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
     canLeave(v: boolean) { ask(false); back.hidden = !v; },
     panelSize() { return panel.getBoundingClientRect(); },
     /** 顯示成績，回傳面板尺寸讓鏡頭避開 */
-    result(r: Review) {
+    result(r: Report) {
       const el = (tag: string, cls: string, text: string) => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
       const rows = document.createElement('dl');
-      for (const [k, v, max] of [['覆蓋率', r.cover, 45], ['均勻度', r.even, 35], ['乾淨度', r.clean, 20]] as [string, number, number][]) {
-        const row = document.createElement('div'); row.append(el('dt', '', k), el('dd', '', `${v} / ${max}`)); rows.append(row);
+      again.textContent = r.again;
+      for (const [k, v] of r.rows) {
+        const row = document.createElement('div'); row.append(el('dt', '', k), el('dd', '', v)); rows.append(row);
       }
       const head = document.createElement('div'); head.className = 'head';
-      const said = document.createElement('div'); said.append(el('p', 'quip', r.quip), el('p', 'sub', `${r.score} 分，垂流 ${r.drips} 道`));
+      const said = document.createElement('div'); said.append(el('p', 'quip', r.quip), el('p', 'sub', r.sub));
       const grade = el('strong', 'grade', r.grade); grade.setAttribute('aria-label', `等級 ${r.grade}`);
       head.append(grade, said);
       panel.replaceChildren(head, rows, acts);

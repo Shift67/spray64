@@ -81,8 +81,8 @@ async function cars(size) {
   for (const [i, id] of CARS.entries()) {
     r.cars[id] = await g.run(async (i) => {
       await bot.pick(i); let n = 0; while (bot.st().busy && n++ < 3000) bot.f();
-      const s = __spray, u = s.uvOf(), parts = new Set(), P = ['body', 'glass', 'lights', 'wheels', 'trim']; s.car().root.traverse((o) => { if (!o.isMesh) return; while (o && !P.includes(o.name)) o = o.parent; parts.add(o ? o.name : '沒有名字'); }); let far = 0; const b = s.car().body.geometry; b.computeBoundingBox();
-      for (let k = 0; k < s.drips.n * 3; k++) { const v = s.drips.pos[k], a = 'xyz'[k % 3]; if (v < b.boundingBox.min[a] - 1e-3 || v > b.boundingBox.max[a] + 1e-3) far++; }
+      const s = __spray, u = s.uvOf(), parts = new Set(), P = ['body', 'glass', 'lights', 'wheels', 'trim']; s.car().root.traverse((o) => { if (!o.isMesh || o.name === 'socket') return; while (o && !P.includes(o.name)) o = o.parent; parts.add(o ? o.name : '沒有名字'); }); let far = 0; const b = s.car().body.geometry; b.computeBoundingBox();
+      if (!s.car().mod) for (let k = 0; k < s.drips.n * 3; k++) { const v = s.drips.pos[k], a = 'xyz'[k % 3]; if (v < b.boundingBox.min[a] - 1e-3 || v > b.boundingBox.max[a] + 1e-3) far++; }
       return { car: bot.st().car, name: document.querySelector('.name b').textContent, overlap: u.overlapPx, gap: u.minGapPx, outside: u.outside, points: s.drips.n, far, parts: [...parts].sort().join() };
     }, i);
   }

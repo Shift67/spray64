@@ -1,8 +1,8 @@
 // 自動玩家：從首頁選車開始，用假時鐘把遊戲一格一格往前推，模擬不同技術的人。遊戲要用 ?debug=1 開（會掛上 __spray）。
 const { chromium } = require('playwright');
 
-const SIZES = { phone: [390, 844, true], safari: [393, 660, true], wide: [844, 390, true], desktop: [1366, 768, false] };
-const CARS = ['r9', 'mochi', 'tofu', 'kuma', 'sanma'];
+const SIZES = { phone: [390, 844, true], safari: [393, 660, true], wide: [844, 390, true], desktop: [1366, 768, false], mac: [1440, 900, false] };
+const CARS = ['r9', 'hachi', 'mochi', 'tofu', 'kuma', 'sanma'];
 const URL = process.env.URL || 'http://localhost:4180/';
 
 /** car：開哪台；home：停在首頁不要開始。fast：不跑 GPU 漆膜，只用 CPU 取樣點，給調數值用；正式測試一律跑真的 */
@@ -14,7 +14,7 @@ async function open(size = 'phone', { seed = 1, fast = false, dpr = 1, car = 'r9
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (e) => e.type() === 'error' && errors.push(e.text()));
   await page.goto(URL + '?debug=1'); await page.waitForFunction('window.__spray');
   await page.evaluate(inPage, [touch, seed, fast]); await page.evaluate((i) => bot.pick(i), CARS.indexOf(car)); if (!home) await page.evaluate(() => bot.begin());
-  return { page, errors, close: () => browser.close(), run: (fn, arg) => page.evaluate(fn, arg), shot: async (path) => { await page.evaluate(() => bot.show()); await page.screenshot({ path }); } };
+  return { page, errors, touch, seed, fast, close: () => browser.close(), run: (fn, arg) => page.evaluate(fn, arg), shot: async (path) => { await page.evaluate(() => bot.show()); await page.screenshot({ path }); } };
 }
 
 function inPage([touch, seed, fast]) {
@@ -27,7 +27,7 @@ function inPage([touch, seed, fast]) {
   let now = performance.now() + 1e4;
   const st = () => s.state();
   const bot = (window.bot = {
-    t: 0, st,
+    t: 0, st, lift,
     /** 一格 = 1/20 秒 */
     f(n = 1) { for (; n > 0; n--) { bot.t += 0.05; s.frame((now += 50)); } },
     show() { s.post.render = draw; s.stage.refreshShadow(); bot.f(); s.post.render = skip; },
@@ -37,6 +37,8 @@ function inPage([touch, seed, fast]) {
       for (let i = 0; i < px.length; i += 4) { const v = (px[i] + px[i + 1] + px[i + 2]) / 3; sum += v; if (v > max) max = v; } return { w: m.width, h: m.height, mean: Math.round((sum / (px.length / 4)) * 10) / 10, max: Math.round(max) };
     },
     ev(k, x, y) { cv.dispatchEvent(new PointerEvent(k, { pointerId: 5, pointerType: touch ? 'touch' : 'mouse', button: 0, clientX: x, clientY: y + lift, bubbles: true })); },
+    /** 不加手指偏移的事件 */
+    raw(k, x, y) { cv.dispatchEvent(new PointerEvent(k, { pointerId: 5, pointerType: touch ? 'touch' : 'mouse', button: 0, clientX: x, clientY: y, bubbles: true })); },
     /** 車身某點在螢幕上的位置 */
     at(i) { const v = s.camera.position.clone().fromArray(d.pos, i * 3).applyMatrix4(s.car().body.matrixWorld).project(s.camera); return [((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H]; },
     /** 這一面在螢幕上的範圍 */
@@ -105,4 +107,4 @@ function inPage([touch, seed, fast]) {
   bot.f();
 }
 
-module.exports = { open, SIZES, CARS };
+module.exports = { open, inPage, SIZES, CARS };

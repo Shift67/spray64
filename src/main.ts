@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Post } from './post'; // 先載入：會改寫 three 的著色器片段
-import { loadCar, type CarModel } from './carModel';
+import { PIVOT_Y, loadCar, type CarModel } from './carModel';
 import { CarControl } from './carControl';
 import { bindInput } from './input';
 import { buildStage } from './stage';
@@ -10,10 +10,15 @@ import { glow, paintMaterial, syncPaintTuning } from './paintMaterial';
 import { Mist } from './mist';
 import { Drips } from './drips';
 import { Sound } from './sound';
-import { buildUi } from './ui';
+import { buildUi, type Report } from './ui';
 import { buildHome } from './home';
 import { COLORS } from './colors';
-import { judge, type Review } from './review';
+import { judge, type Grade } from './review';
+import { Bench, modOf } from './mod/bench';
+import { ModView } from './mod/view';
+import { rubs } from './mod/parts';
+import { commit, keepForever, save } from './save';
+import { buildKeepsake } from './keepsake';
 import { CARD, drawCard, saveCard } from './card';
 import { TILT as TILT_DEG, frameOf, viewBox, views } from './views';
 import { fitCar, measure, type Shape } from './framing';
@@ -47,7 +52,7 @@ async function boot() {
   stage.scene.add(mist.points);
 
   // ---------- 車 ----------
-  let phase: 'home' | 'play' | 'peel' | 'spin' | 'result' = 'home';
+  let phase: 'home' | 'bench' | 'play' | 'peel' | 'spin' | 'result' = 'home';
   let car!: CarModel, info = CARS[0], shape!: Shape, frameSet = frameOf('', 0);
   const shapes = new Map<string, Shape>();
   /** 換車後噴漆資料要算一陣子，拆到每一格做一點；算完才能噴 */
@@ -58,8 +63,12 @@ async function boot() {
     warm = 0;
     for (const t = performance.now(), budget = phase === 'home' ? 5 : 14; job && performance.now() - t < budget; ) if (job.next().done) { job = null; visStale = true; }
   }
+  /** 可以拆的車：把改裝狀態變成零件 */
+  const mods = new Map<string, ModView>();
+  function wearGrooves(model: CarModel) { Object.assign(model.body.material, grooves.maps); model.body.castShadow = true; model.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.receiveShadow = true; }); }
   async function bring(i: number) {
     const c = CARS[i], model = await loadCar(c);
+    if (model.mod && !mods.has(c.id)) { mods.set(c.id, new ModView(model)); wearGrooves(model); mods.get(c.id)!.sync(modOf(c.id)); mods.get(c.id)!.deck.load(modOf(c.id).field); }
     if (!shapes.has(c.id)) shapes.set(c.id, measure(model.root, model.body));
     return model;
   }
@@ -68,11 +77,13 @@ async function boot() {
     if (car) stage.mount.remove(car.root);
     car = model; info = CARS[i]; shape = shapes.get(info.id)!; frameSet = frameOf(info.id, shape.roof);
     stage.mount.add(car.root); car.root.updateWorldMatrix(true, true);
-    car.body.material = coat; grooves.draw(car);
-    job = prepare(); dress(); setLastCar(info.id); reframe();
+    grooves.draw(car);
+    if (car.mod) { job = null; mods.get(info.id)!.sync(modOf(info.id)); } else { car.body.material = coat; job = prepare(); }
+    dress(); setLastCar(info.id); reframe();
   }
   /** 首頁展示：玩家在這台車上最好的配色，還沒玩過就用原廠配色 */
   function dress() {
+    if (car.mod) return;
     const c = COLORS[tapes.wear(info.id, best(info.id)?.look).paint];
     glow.uCoat.value.set(c.color.r, c.color.g, c.color.b, c.metal); glow.uShow.value = true;
   }
@@ -146,7 +157,7 @@ async function boot() {
   }
   /** 視窗大小變了：重新構圖，這一面的範圍也要重算 */
   function resize() {
-    applyQuality(); reframe();
+    applyQuality(); if (phase === 'bench') { bench.resize(); return; } reframe();
     lens.d = 0; visStale = true; stage.lamp.visible = !tall(); // 直式的燈罩剛好在標題後面，只藏起來，光照不變
     if (phase === 'result') panel = ui.panelSize();
     if (phase === 'play') { const m = move; move = null; m?.mid?.(); arrived = false; }
@@ -172,7 +183,7 @@ async function boot() {
     undo() { if (gun || sealing || !drips.undoable) return; film.undo(); drips.undo(); check = 0; refreshButtons(); },
     next: sectionDone,
     save() { if (card && review) void saveCard(card, review.grade, info.name); },
-    again: begin,
+    again: () => begin(),
     home: goHome,
     painted: () => touched && (phase === 'play' || phase === 'peel'),
   }, sound.muted);
@@ -216,25 +227,45 @@ async function boot() {
   }
   function goHome() {
     if (phase === 'home') return;
+    if (phase === 'bench') { bench.leave(); backOnStand(); control.pose(tuning.startYaw, tuning.startPitch); }
     const done = phase === 'spin' || phase === 'result'; // 剛完成的車直接擺著看；中途放棄的換回展示配色
     phase = 'home'; gun = null; hold = false; hoverAt = null; sealing = 0; touched = false; review = null; card = null; glow.uMiss.value = 0; shine = glow.uShine.value = -1; rest = 0; want = CARS.indexOf(info);
     sound.spray(false, cm, 0); ui.spraying(false); ui.playing(false); ui.peeling(false); ui.canLeave(false);
-    home.select(want); home.show(true); reframe();
-    if (done) turnTo(tuning.startYaw, tuning.startPitch);
+    home.select(want); home.ready(); home.show(true); keepsake.show(true); reframe();
+    if (car.mod) turnTo(tuning.startYaw, tuning.startPitch); else if (done) turnTo(tuning.startYaw, tuning.startPitch);
     else turnTo(tuning.startYaw, tuning.startPitch, 1, tuning.whirlSeconds, () => { dress(); shine = 0; });
   }
   /** 開始噴：車轉一圈，漆在最快的那一刻換成素車加膠帶，鏡頭同時靠近 */
   function begin() {
-    if (phase === 'play' || phase === 'peel') return;
+    if (phase === 'play' || phase === 'peel' || phase === 'bench') return;
     const m = move; move = null; m?.mid?.();
     if (want !== CARS.indexOf(info)) { eager = true; return; } // 這台還在生成，好了就開始
-    eager = false;
+    eager = false; keepsake.show(false); keepForever();
+    if (car.mod) { beginBench(); return; }
     phase = 'play'; review = null; card = null; mine = []; sealing = 0; idle = 0; closing = 1; touched = false; glow.uMiss.value = 0; shine = glow.uShine.value = -1;
     home.show(false); ui.peeling(false); ui.playing(true); ui.canLeave(true); ui.runs(0); openSection(0); refreshButtons(); sound.shake();
     const s = sections()[0];
     turnTo(s.yaw, s.pitch, 1, tuning.whirlSeconds * 1.5, () => { film.clear(); if (!job) drips.clear(); tapes.deal(info.id); glow.uShow.value = false; refreshButtons(); });
   }
   start = begin;
+
+  // ---------- 改裝 ----------
+  const bench = new Bench({ stage, camera, sound, ring: ui.ring, photo: snapshot, done(r) {
+    backOnStand(); control.pose(-90, 14);
+    review = { grade: r.grade, score: r.score, quip: r.quip, sub: r.sub, rows: r.rows, again: '再改一次' }; keepBest(info.id, { grade: r.grade, score: r.score }); showOff();
+  } });
+  function beginBench() {
+    phase = 'bench'; review = null; card = null; touched = false; home.show(false); ui.playing(false); ui.canLeave(true);
+    bench.enter(info.id, car, mods.get(info.id)!); visStale = true;
+  }
+  function backOnStand() { stage.mount.add(car.root); car.root.position.set(0, -PIVOT_Y, 0); car.root.rotation.set(0, 0, 0); lens.d = 0; visStale = true; }
+  /** 幫零件拍一張小圖，給下面那排按鈕用 */
+  function snapshot(o: THREE.Object3D) {
+    const w = 176, h = 132, s = new THREE.Scene(), c = new THREE.PerspectiveCamera(20, w / h, 0.5, 20), lamp = new THREE.DirectionalLight(0xffe2c0, 3.2), out = document.createElement('canvas'); out.width = w; out.height = h;
+    s.background = new THREE.Color(0x1c1a19); s.environment = stage.scene.environment; s.environmentIntensity = 1.5; lamp.position.set(-2, 3, 3); s.add(o, lamp); c.position.set(0, 0.7, 3.6); c.lookAt(0, 0, 0);
+    renderer.setRenderTarget(null); renderer.setPixelRatio(1); renderer.setSize(w, h, false); renderer.render(s, c); out.getContext('2d')!.drawImage(renderer.domElement, 0, 0); applyQuality();
+    return out.toDataURL('image/png');
+  }
 
   // ---------- 一塊一塊噴 ----------
   /** 從現在的漆開始算下一面，進度一定從 0 開始 */
@@ -336,17 +367,22 @@ async function boot() {
   function follow(x: number, y: number) { aim(x, y); ray.ray.at(dist - 0.35, hand); }
 
   // ---------- 結算 ----------
-  let review: Review | null = null, card: Blob | null = null, spin = 0, turn = 360, from = { yaw: 0, pitch: 0 };
+  let review: (Report & { score: number; grade: Grade }) | null = null, card: Blob | null = null, spin = 0, turn = 360, from = { yaw: 0, pitch: 0 };
   /** 掃過車身的亮光（秒），負的 = 沒有 */
   let shine = -1;
   function finish() {
+    ui.playing(false);
+    // 只看玩家自己噴的，自動補滿的不算
+    const r = judge(Float32Array.from(mine), mine.filter((_, i) => i % 4 === 0).map((_, i) => i * 4), drips.count);
+    review = { ...r, sub: `${r.score} 分，垂流 ${r.drips} 道`, rows: [['覆蓋率', `${r.cover} / 45`], ['均勻度', `${r.even} / 35`], ['乾淨度', `${r.clean} / 20`]], again: '再噴一台' };
+    keepBest(info.id, { grade: r.grade, score: r.score, look }); showOff();
+  }
+  /** 轉一圈，再顯示成績 */
+  function showOff() {
     phase = 'spin'; spin = 0; hold = false; shine = 0;
     from = { ...control.angles };
     turn = 360 + ((((tuning.startYaw - from.yaw) % 360) + 540) % 360) - 180; // 轉一圈後停在最好看的角度
-    ui.playing(false); sound.ding([0, 2, 3, 5]);
-    // 只看玩家自己噴的，自動補滿的不算
-    review = judge(Float32Array.from(mine), mine.filter((_, i) => i % 4 === 0).map((_, i) => i * 4), drips.count);
-    keepBest(info.id, { grade: review.grade, score: review.score, look });
+    sound.ding([0, 2, 3, 5]);
   }
   function spinFrame(dt: number) {
     const t = Math.min(1, (spin += dt) / tuning.spinSeconds), e = t * t * (3 - 2 * t);
@@ -418,6 +454,7 @@ async function boot() {
     hitsCar() { return phase === 'play'; },
     start(mode, x, y, touch) {
       hoverAt = null;
+      if (phase === 'bench') { bench.down(x, y, touch); return; }
       if (phase === 'peel') { hold = true; follow(x, y); return; }
       if (phase === 'spin') return;
       if (mode === 'turn') { if (phase === 'home' && move) { if (move.mid) return; move = null; } control.grab(); return; }
@@ -427,6 +464,7 @@ async function boot() {
       sound.click(true);
     },
     move(mode, dx, dy, dt, x, y) {
+      if (phase === 'bench') { bench.drag(dx, dy, x, y); return; }
       if (mode === 'spray') { if (gun) { gun.x = x; gun.y = y; } return; }
       if (phase === 'peel') { follow(x, y); peelDrag(dx, dy); return; }
       if ((phase !== 'result' && phase !== 'home') || !control.held) return;
@@ -434,6 +472,7 @@ async function boot() {
       control.drag(dx / ref, dy / ref, dt);
     },
     end(mode, idle) {
+      if (phase === 'bench') { bench.release(); return; }
       if (mode === 'turn') { hold = false; if (control.held) control.release(idle); }
       else if (gun) { refreshButtons(); gun = null; ui.spraying(false); sound.spray(false, cm, 0); sound.click(false); }
     },
@@ -444,6 +483,12 @@ async function boot() {
   function frame(now: number) {
     const raw = (now - last) / 1000; last = now;
     const dt = Math.min(raw, 0.05);
+    // 降畫質會清空畫布，一定要在畫之前做，不然會閃一格黑
+    if (raw > 0 && raw < 0.5) fps += (1 / raw - fps) * 0.05;
+    if ((warm += dt) > 2 && level < LEVELS.length - 1) {
+      slow = fps < 45 ? slow + dt : 0;
+      if (slow > 1) { level++; slow = 0; warm = 0; fps = 60; applyQuality(); }
+    }
     workFrame();
     if (phase === 'home') homeFrame(dt);
     if (phase === 'spin') spinFrame(dt);
@@ -451,13 +496,13 @@ async function boot() {
     if (phase === 'peel') peelFrame(dt);
     if (shine >= 0 && phase !== 'play') { glow.uShine.value = shine; if ((shine += dt) > 1) { shine = -1; glow.uShine.value = -1; } }
     if (control.update(dt, stage.mount)) { odd = !odd; if (odd || phase !== 'home' || move || control.held) stage.refreshShadow(); visStale = true; } // 首頁慢慢轉時，影子隔一格更新就夠
-    placeCamera(dt);
+    if (phase === 'bench') bench.frame(dt); else placeCamera(dt);
     stage.scene.updateMatrixWorld(); camera.updateMatrixWorld();
 
     // 漆量用真實經過的時間，掉格也不會少噴；切回分頁那一大格不算
     const real = raw > 0 && raw < 0.4 ? raw : dt;
     if (phase === 'play') sectionFrame(dt);
-    const wet = phase !== 'home' && !job;
+    const wet = phase !== 'home' && phase !== 'bench' && !job && !car.mod;
     if (wet) film.drawDrips(drips.update(real));
     const at = wet ? sprayFrame(real) : null;
     if (!at) film.dry(real);
@@ -466,30 +511,35 @@ async function boot() {
     const r = (sigma() * 1.7 * unitPx * innerHeight) / dist;
     if (gun) ui.ring(gun.x, gun.y - gun.lift, r, !!at && drips.under > tuning.tooThick);
     else if (hoverAt && phase === 'play') ui.ring(hoverAt.x, hoverAt.y, r);
-    else ui.ring(innerWidth / 2, innerHeight * (0.5 - tuning.carRaise), phase === 'play' && now < showRingUntil ? r : 0);
+    else if (phase !== 'bench') ui.ring(innerWidth / 2, innerHeight * (0.5 - tuning.carRaise), phase === 'play' && now < showRingUntil ? r : 0);
 
-    post.render(stage.scene, camera, dist);
-
-    if (raw > 0 && raw < 0.5) fps += (1 / raw - fps) * 0.05;
-    if ((warm += dt) > 2 && level < LEVELS.length - 1) {
-      slow = fps < 45 ? slow + dt : 0;
-      if (slow > 1) { level++; slow = 0; warm = 0; fps = 60; applyQuality(); }
-    }
+    post.render(stage.scene, camera, phase === 'bench' ? bench.dist : dist);
   }
 
   // ---------- 開場 ----------
   stage.applyTuning();
   ui.playing(false); ui.canLeave(false);
-  want = Math.max(0, CARS.findIndex((c) => c.id === lastCar())); home.select(want);
+  const keepsake = buildKeepsake();
+  want = Math.max(0, CARS.findIndex((c) => c.id === (save.bench ?? lastCar()))); home.select(want);
   let first = await bring(want).catch((e) => { console.error(e); return null; });
   if (!first) { want = CARS.findIndex((c) => !c.file); home.select(want); first = await bring(want); } // 自己加的模型壞了，換一台能開的
   mountCar(want, first); resize(); addEventListener('resize', resize);
   control.pose(tuning.startYaw, tuning.startPitch); stage.refreshShadow();
+  if (save.bench === info.id && car.mod) begin(); // 上次改到一半：直接回到工作桌
   frame(performance.now()); canvas.classList.add('on'); home.ready();
   renderer.setAnimationLoop(frame);
   // 切到背景時完全停下，回來不會跳一大格
+  // 顯示核心被系統收走（手機切到背景常見）：進度都在存檔裡，重開頁面接著做
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault(); renderer.setAnimationLoop(null); if (phase === 'bench') { bench.release(); commit(); }
+    let again = 0; try { again = Number(sessionStorage.getItem('spray64-lost')); sessionStorage.setItem('spray64-lost', String(Date.now())); } catch { /* 無痕模式 */ }
+    const reload = () => { if (!document.hidden) location.reload(); };
+    if (Date.now() - again < 15000) { home.show(true); fatal('畫面一直當掉，進度已經存好了。關掉其他分頁再重新整理。'); return; }
+    if (document.hidden) document.addEventListener('visibilitychange', reload); else setTimeout(reload, 400);
+  });
+  addEventListener('pagehide', () => { if (phase === 'bench') { bench.release(); commit(); } });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { renderer.setAnimationLoop(null); if (gun) { gun = null; ui.spraying(false); sound.spray(false, cm, 0); refreshButtons(); } }
+    if (document.hidden) { if (phase === 'bench') { bench.release(); commit(); } renderer.setAnimationLoop(null); if (gun) { gun = null; ui.spraying(false); sound.spray(false, cm, 0); refreshButtons(); } }
     else { last = performance.now(); renderer.setAnimationLoop(frame); }
   });
 
@@ -501,7 +551,7 @@ async function boot() {
       return `${fps.toFixed(0)} fps  畫質 ${level}\nyaw ${a.yaw.toFixed(0)}  pitch ${a.pitch.toFixed(0)}\nUV 島 ${uv.islands} 重疊 ${uv.overlapPx}px 島距 ${uv.minGapPx}px`;
     });
     Object.assign(window, { __spray: {
-      stage, post, frame, drips, sound, tuning, judge, tapes, begin, goHome, film, control, camera, renderer, uvOf,
+      stage, post, frame, drips, sound, tuning, judge, tapes, rubs, begin, goHome, bench, save, commit, film, control, camera, renderer, uvOf,
       ids: () => ids, mine: () => mine, car: () => car, brush: () => sections()[sec].brush, frameSet: () => frameSet, pick: (i: number) => pick(i),
       state: () => ({ phase, level, review, card, sec, share, arrived, strip, peeled, closing, ids: ids.length, mine: mine.length / 4, moving: !!move, sealing, blink: glow.uMiss.value, car: info.id, busy: !!job, show: glow.uShow.value, touched }),
     } });

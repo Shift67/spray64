@@ -1,11 +1,19 @@
 # 1:64 噴漆工坊
 
-3D 噴漆小遊戲原型。Three.js + Vite + TypeScript。
+3D 模型車噴漆、改裝小遊戲。Three.js + Vite + TypeScript。
 
 - 遊玩：https://shift67.github.io/spray64/ （加 `?debug=1` 開調整面板）
 - 開發：`npm install`、`npm run dev`；推到 `main` 會自動部署
-- 驗收測試：先 `npm run build`，再 `npm test`（自動玩家真的噴完整局，要有全域的 Playwright，約 6 分鐘；`npm test -- 1` 只跑第一組）
+- 驗收測試：先 `npm run build`，再 `npm test`（自動玩家真的噴完整局，要有全域的 Playwright，約 10 分鐘；`npm test -- 1` 只跑第一組）
 - 手感數值：`src/tuning.ts`
+
+## 改裝工作桌
+
+`src/mod/`。`bench.ts` 是流程（一個步驟一個 `Act`），`parts.ts` 是輪框和尾翼的尺寸，`deck.ts` 是車尾的切口、補土、膠，`judge.ts` 是評分。
+
+## 存檔
+
+`src/save.ts`。整份進度是一個 `Save` 物件，改完呼叫 `commit()`。輪流寫兩格 localStorage、各帶檢查碼，壞一格會用另一格。加新欄位時，在 `Save` 和 `fresh()` 各加一行，舊存檔讀進來會自動補上。
 
 ## 車
 
@@ -19,6 +27,7 @@
 
 **用程式生成新車：** 在 `src/cars/` 加一個檔案，再登記到 `src/cars/index.ts`。
 
+- 要能拆開改裝的車，另外回傳 `mod`（見 `src/mod/car.ts` 和範例 `src/cars/hachi.ts`）
 - 膠帶圖案和首頁展示配色：`src/tape.ts` 的 `CARDS`，沒寫的車會用通用圖案
 - 五個噴漆角度的取景：`src/views.ts` 的 `FRAMES`，沒寫的車會依車高自動算
 - 首頁小圖：`src/cars/icons.ts`，沒有的車直接顯示車名

@@ -1,10 +1,10 @@
-import type { Review } from './review';
+import type { Grade } from './review';
 
 export const CARD = { w: 1080, h: 1350, photo: 1010 };
 const FONT = '-apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
 
 /** 成品圖：上面是車的特寫，下面黑底放車名、等級、短評 */
-export function drawCard(photo: HTMLCanvasElement, r: Review, car: string): Promise<Blob> {
+export function drawCard(photo: HTMLCanvasElement, r: { grade: Grade; quip: string; score: number }, car: string): Promise<Blob> {
   const c = document.createElement('canvas'); c.width = CARD.w; c.height = CARD.h;
   const g = c.getContext('2d')!;
   g.fillStyle = '#0b0908'; g.fillRect(0, 0, c.width, c.height);

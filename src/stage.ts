@@ -1,10 +1,13 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PIVOT_Y } from './carModel';
 import { tuning } from './tuning';
 
 /** 工作桌、握把、檯燈、環境反射。車子以外的一切。 */
 
 const TABLE_Y = -1.32;
+/** 工作桌模式的墊子表面高度 */
+export const MAT_Y = -0.38;
 const LAMP_POS = new THREE.Vector3(-1.25, 2.55, 1.35);
 
 export interface Stage {
@@ -13,6 +16,8 @@ export interface Stage {
   mount: THREE.Group;
   /** 背景裡看得到的燈罩和燈架（只是擺設，不影響光照） */
   lamp: THREE.Group;
+  /** 換成工作桌：桌面升到車底下、鋪切割墊、收起握把 */
+  bench(on: boolean): void;
   applyTuning(): void;
   setShadowSize(px: number): void;
   refreshShadow(): void;
@@ -34,9 +39,10 @@ export function buildStage(renderer: THREE.WebGLRenderer): Stage {
   fill.position.set(3, 0.6, 2.2);
   scene.add(lamp, lamp.target, fill);
 
+  const props = new THREE.Group(), stand = new THREE.Group(), clutter = new THREE.Group(); let into: THREE.Group = props; scene.add(props, stand); props.add(clutter);
   const std = (color: number, roughness: number, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
   const put = <M extends THREE.Material>(g: THREE.BufferGeometry, m: M, x = 0, y = 0, z = 0) => {
-    const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; scene.add(o); return o;
+    const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; into.add(o); return o;
   };
   const cyl = (r1: number, r2: number, h: number, seg = 40) => new THREE.CylinderGeometry(r1, r2, h, seg).translate(0, h / 2, 0);
 
@@ -48,6 +54,7 @@ export function buildStage(renderer: THREE.WebGLRenderer): Stage {
   put(new THREE.PlaneGeometry(30, 16), std(0x1d1713, 0.95), 0, 3, -5.2).castShadow = false;
 
   // 握把：木座 + 滾花金屬桿 + 球接頭
+  into = stand;
   const steel = std(0x8d8a85, 0.34, 1), blackMetal = std(0x161616, 0.45, 0.6);
   put(new THREE.CylinderGeometry(0.4, 0.43, 0.13, 64).translate(0, 0.065, 0), std(0x3a2213, 0.55), 0, TABLE_Y, 0);
   const knurl = knurlTexture();
@@ -57,6 +64,7 @@ export function buildStage(renderer: THREE.WebGLRenderer): Stage {
   put(cyl(0.026, 0.036, 0.43, 24), steel, 0, TABLE_Y + 0.58, 0);
   put(new THREE.SphereGeometry(0.05, 32, 20), steel, 0, PIVOT_Y, 0);
 
+  into = clutter;
   // 背景雜物：只負責變成模糊的色塊
   const jar = (x: number, z: number, h: number, body: number, cap: number) => {
     put(cyl(0.2, 0.2, h, 28), new THREE.MeshPhysicalMaterial({ color: body, roughness: 0.25, clearcoat: 1 }), x, TABLE_Y, z);
@@ -91,6 +99,10 @@ export function buildStage(renderer: THREE.WebGLRenderer): Stage {
   const elbow = new THREE.Vector3(-2.3, 1.2, -2.6);
   rod(new THREE.Vector3(-2.0, TABLE_Y, -2.7), elbow); rod(elbow, new THREE.Vector3(-1.05, 1.76, -1.95));
 
+  // 切割墊：深灰、細白格線
+  const mat = new THREE.Mesh(new RoundedBoxGeometry(4.6, 0.03, 5, 3, 0.012).translate(0, -0.015, 0), std(0x24282a, 0.86)); mat.position.set(0, MAT_Y, 0.8); mat.receiveShadow = true; mat.visible = false; scene.add(mat);
+  { const t = gridTexture(), g = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.8).rotateX(-Math.PI / 2).translate(0, 0.0012, 0), new THREE.MeshStandardMaterial({ map: t, roughness: 0.86 })); g.receiveShadow = true; mat.add(g); }
+
   const mount = new THREE.Group();
   mount.position.y = PIVOT_Y;
   scene.add(mount);
@@ -101,6 +113,7 @@ export function buildStage(renderer: THREE.WebGLRenderer): Stage {
 
   return {
     scene, mount, lamp: prop,
+    bench(on) { props.position.y = on ? MAT_Y - 0.032 - TABLE_Y : 0; clutter.position.z = on ? -1 : 0; stand.visible = !on; mat.visible = on; prop.position.y = on ? 0.45 : 0; },
     applyTuning() {
       lamp.intensity = tuning.lamp; fill.intensity = tuning.fill;
       scene.environmentIntensity = tuning.reflection;
@@ -160,6 +173,13 @@ function woodTexture() {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2); t.anisotropy = 4;
   return t;
+}
+
+function gridTexture() {
+  const c = document.createElement('canvas'); c.width = 1408; c.height = 1536;
+  const g = c.getContext('2d')!; g.fillStyle = '#262a2c'; g.fillRect(0, 0, c.width, c.height);
+  for (let i = 0; i <= 48; i++) { g.fillStyle = i % 4 ? '#343a3c' : '#565d60'; const w = i % 4 ? 1 : 2; g.fillRect(Math.min(c.width - w, i * 32), 0, w, c.height); g.fillRect(0, Math.min(c.height - w, i * 32), c.width, w); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
 function knurlTexture() {

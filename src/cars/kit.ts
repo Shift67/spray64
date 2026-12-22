@@ -212,7 +212,7 @@ const lit = (color: number, roughness: number, more: THREE.MeshPhysicalMaterialP
 export const MAT = {
   glass: lit(0x06080a, 0.08), black: std(0x0d0d0e, 0.62), steel: std(0x9a9894, 0.3, 1),
   lens: lit(0xcfd0cd, 0.16, { metalness: 0.55 }), red: lit(0x7a0507, 0.2, { emissive: 0x2a0000 }), amber: lit(0xb85a08, 0.22, { emissive: 0x2a0e00 }),
-  rubber: std(0x111111, 0.82), metal: std(0xb9b7b2, 0.28, 1), dark: std(0x0a0a0a, 0.7), gun: std(0x3c3d40, 0.36, 1), cream: std(0xcfc8b6, 0.42),
+  rubber: std(0x111111, 0.82), dull: std(0x8f8d88, 0.62, 0.35), gold: std(0xb98d3a, 0.32, 1), seat: std(0x5a1512, 0.85), plastic: std(0x17181a, 0.58), resin: std(0x8b8d8c, 0.7), metal: std(0xb9b7b2, 0.28, 1), dark: std(0x0a0a0a, 0.7), gun: std(0x3c3d40, 0.36, 1), cream: std(0xcfc8b6, 0.42),
 };
 const DOUBLE = std(0x0d0d0e, 0.62); DOUBLE.side = THREE.DoubleSide;
 const PIPE = MAT.steel.clone(); PIPE.side = THREE.DoubleSide;
@@ -220,7 +220,7 @@ type Mat = THREE.Material;
 type Trim = Exclude<PartName, 'body'>;
 
 /** 輪框款式：七輻、八輻短胖、鐵圈加圓蓋、越野深盤、耐力賽中鎖 */
-export type Rim = 'seven' | 'eight' | 'steel' | 'dish' | 'lock';
+export type Rim = 'seven' | 'eight' | 'steel' | 'dish' | 'lock' | 'plain' | 'mesh' | 'star';
 
 export class Kit {
   private charts: Chart[] = [];
@@ -243,14 +243,21 @@ export class Kit {
     const p = (a: number, b: number): V3 => f === 'top' ? [a, half[1], b] : f === 'front' ? [half[0], y(b), a] : f === 'rear' ? [-half[0], y(b), a] : [a, y(b), f === 'left' ? half[2] : -half[2]];
     return (a, b) => { const q = roundBox(p(a, b), half, o.r); return o.map(q[0], (q[1] - ext + o.hy) / (2 * o.hy), q[2]); };
   }
+  /** 車殼上面挖掉一塊長方形，之後由別的曲面補上。四邊要先放進 xs、zs */
+  hole(key: string, a0: number, a1: number, b0: number, b1: number) {
+    const c = this.charts.find((q) => q.key === `${key}-top`)!, na = c.A.length, e = 1e-3, out: number[] = [];
+    const inside = (v: number) => { const a = c.A[v % na], b = c.B[Math.floor(v / na)]; return a > a0 - e && a < a1 + e && b > b0 - e && b < b1 + e; };
+    for (let i = 0; i < c.idx.length; i += 3) if (!(inside(c.idx[i]) && inside(c.idx[i + 1]) && inside(c.idx[i + 2]))) out.push(c.idx[i], c.idx[i + 1], c.idx[i + 2]);
+    c.idx = out;
+  }
   /** 同上，但高度給實際的 y */
   atY(key: string, f: Face): At {
     const { o } = this.shells.get(key)!, at = this.at(key, f), side = f === 'left' || f === 'right';
     return (a, y) => at(a, side ? o.h!(a, 1, y) : o.h!(f === 'front' ? o.lx : -o.lx, a / o.lz, y));
   }
 
-  /** 任意參數曲面 → 單一圖塊，跟車殼一起上漆。out：中央點應該朝外的方向 */
-  sheet(key: string, na: number, nb: number, at: (i: number, j: number) => V3, out: V3) {
+  /** 任意參數曲面 → 單一圖塊，跟車殼一起上漆。out：第 test 比例那一點應該朝外的方向 */
+  sheet(key: string, na: number, nb: number, at: (i: number, j: number) => V3, out: V3, test = 0.5) {
     const verts: V3[] = [];
     for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) verts.push(at(i / (na - 1), j / (nb - 1)));
     const len = (p: V3, q: V3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
@@ -260,7 +267,7 @@ export class Kit {
     const uv: [number, number][] = [];
     for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) uv.push([U[i], V[j]]);
     const v = (i: number, j: number) => new THREE.Vector3(...verts[j * na + i]);
-    const ci = na >> 1, cj = nb >> 1, o = v(ci, cj);
+    const ci = Math.floor(na * test), cj = nb >> 1, o = v(ci, cj);
     const flip = v(ci + 1, cj).sub(o).cross(v(ci, cj + 1).sub(o)).dot(new THREE.Vector3(...out)) < 0;
     const idx: number[] = [];
     for (let j = 0; j < nb - 1; j++) for (let i = 0; i < na - 1; i++) {
@@ -275,7 +282,7 @@ export class Kit {
       const a = -s * Math.PI * 2, c = Math.cos(a), z = lerp(-w.span, w.span, t);
       const y = Math.sin(a) * w.thick * (0.55 + 0.45 * c) - w.thick * 0.923 * (1 - c * c), x = (c * w.chord) / 2;
       return [w.x + x * Math.cos(w.tilt) + y * Math.sin(w.tilt) - (w.sweep ?? 0) * (z / w.span) ** 2, w.y - x * Math.sin(w.tilt) + y * Math.cos(w.tilt) - (w.droop ?? 0) * Math.abs(z / w.span) ** 3, z];
-    }, [0, -1, 0]);
+    }, [0, -1, 0], 0.25); // 用下表面判斷朝外：中間那點剛好是翼尾，方向不準
   }
 
   /** 板件縫線，用殼的參數座標。左右面 (x, 高度 0..1)、上面 (x, z)、前後面 (z, 高度 0..1)；w = 線寬（場景單位） */
@@ -325,7 +332,7 @@ export class Kit {
 
   /** 一顆輪子的零件，軸向 +Y 朝外 */
   tyre(R: number, W: number, rim: Rim, knobs = false): [Mat, THREE.BufferGeometry][] {
-    const k = { seven: 0.68, eight: 0.62, steel: 0.6, dish: 0.55, lock: 0.72 }[rim], out: [Mat, THREE.BufferGeometry][] = [], put = (m: Mat, g: THREE.BufferGeometry) => out.push([m, g]);
+    const k = { seven: 0.68, eight: 0.62, steel: 0.6, dish: 0.55, lock: 0.72, plain: 0.6, mesh: 0.7, star: 0.74 }[rim], out: [Mat, THREE.BufferGeometry][] = [], put = (m: Mat, g: THREE.BufferGeometry) => out.push([m, g]);
     const ring = (r: number, t: number, y: number, m: Mat) => put(m, new THREE.TorusGeometry(r, t, 10, 48).rotateX(Math.PI / 2).translate(0, y, 0));
     const cyl = (r1: number, r2: number, h: number, y: number, m: Mat, n = 40) => put(m, new THREE.CylinderGeometry(r1, r2, h, n).translate(0, y, 0));
     put(MAT.rubber, new THREE.LatheGeometry(([[R * k, -W], [R * 0.93, -W], [R * 0.99, -W * 0.78], [R, -W * 0.5], [R, W * 0.5], [R * 0.99, W * 0.78], [R * 0.93, W], [R * (k + 0.04), W], [R * k, W * 0.8]] as [number, number][]).map(([x, y]) => new THREE.Vector2(x, y)), 48));
@@ -347,6 +354,9 @@ export class Kit {
       for (let i = 0; i < 6; i++) put(MAT.dark, new THREE.CylinderGeometry(R * 0.085, R * 0.085, 0.004, 16).translate(R * 0.37, W * 0.2 + 0.0105, 0).rotateY((i / 6) * Math.PI * 2));
       for (let i = 0; i < 6; i++) put(MAT.steel, new THREE.CylinderGeometry(0.0055, 0.0055, 0.012, 6).translate(R * 0.17, W * 0.36 + 0.028, 0).rotateY(((i + 0.5) / 6) * Math.PI * 2));
     }
+    if (rim === 'plain') { cyl(R * k, R * k, 0.016, W * 0.6, MAT.dull); cyl(R * 0.2, R * 0.2, 0.01, W * 0.76, MAT.dull, 12); for (let i = 0; i < 4; i++) put(MAT.dark, new THREE.CylinderGeometry(R * 0.1, R * 0.1, 0.003, 10).translate(R * 0.37, W * 0.6 + 0.009, 0).rotateY((i / 4) * Math.PI * 2)); }
+    if (rim === 'mesh') { ring(R * k, 0.01, W * 0.84, MAT.metal); cyl(R * k, R * k, 0.01, W * 0.12, MAT.dark); for (const t of [-1, 1]) { const s = out.length; spokes(12, 0.004, 0.0035, k - 0.02, W * 0.6, MAT.gold, 0.01); for (let i = s; i < out.length; i++) out[i][1].rotateY(t * 0.12); } cyl(R * 0.16, R * 0.2, 0.024, W * 0.58, MAT.gold, 24); cyl(R * 0.08, R * 0.08, 0.008, W * 0.8, MAT.metal, 16); }
+    if (rim === 'star') { ring(R * k, 0.008, W * 0.86, MAT.metal); cyl(R * k, R * k * 0.86, 0.02, W * 0.1, MAT.metal); cyl(R * k * 0.84, R * k * 0.84, 0.01, W * 0.18, MAT.dark); spokes(5, 0.03, 0.013, k - 0.03, W * 0.5, MAT.cream, 0.018); cyl(R * 0.2, R * 0.24, 0.024, W * 0.48, MAT.cream, 24); for (let i = 0; i < 5; i++) put(MAT.steel, new THREE.CylinderGeometry(0.004, 0.004, 0.01, 6).translate(R * 0.14, W * 0.48 + 0.014, 0).rotateY(((i + 0.5) / 5) * Math.PI * 2)); }
     if (rim === 'lock') { ring(R * k, 0.006, W * 0.84, MAT.metal); cyl(R * k, R * k, 0.01, W * 0.12, MAT.dark); for (const t of [-1, 1]) { const s = out.length; spokes(5, 0.008, 0.006, k - 0.01, W * 0.62, MAT.gun, 0.012); for (let i = s; i < out.length; i++) out[i][1].rotateY(t * 0.13); } cyl(0.02, 0.024, 0.026, W * 0.6, MAT.gun, 24); cyl(0.013, 0.013, 0.02, W * 0.9, MAT.red, 6); }
     return out;
   }
@@ -374,8 +384,11 @@ export class Kit {
     // 地面 y = 0 → 車身置中
     shell.translate(0, -0.3, 0);
     const root = new THREE.Group(), body = new THREE.Mesh(shell, new THREE.MeshStandardMaterial() as THREE.Material);
-    body.name = 'body'; root.add(body);
-    // 同材質的零件合成一塊，畫起來才快
+    body.name = 'body'; root.add(body); this.bitsInto(root);
+    return { root, body, grooves: (c2) => this.draw(c2, rects, scale), ...more };
+  }
+  /** 不上漆的零件。同材質的合成一塊，畫起來才快 */
+  bitsInto(root: THREE.Object3D) {
     for (const part of Object.keys(this.bits) as Trim[]) {
       const g = new THREE.Group(); g.name = part; root.add(g);
       for (const [m, geos] of this.bits[part]) {
@@ -383,7 +396,7 @@ export class Kit {
         g.add(new THREE.Mesh(mergeGeometries(geos)!.translate(0, -0.3, 0), m));
       }
     }
-    return { root, body, grooves: (c2) => this.draw(c2, rects, scale), ...more };
+    return root;
   }
 
   /** 縫線直接畫在 UV 上 */

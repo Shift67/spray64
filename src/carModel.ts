@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BUILD } from './cars';
+import type { ModCar } from './mod/car';
 import type { CarInfo } from './names';
 
 /** 部件名稱。只有 body 能上漆，其他視為已遮蓋。 */
@@ -17,6 +18,8 @@ export interface CarModel {
   body: THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
   /** 可選：把車殼 UV 空間的門縫線畫到 1024x1024 畫布上，白 = 平面、黑 = 溝 */
   grooves?(to: CanvasRenderingContext2D): void;
+  /** 可選：這台車能拆開來改 */
+  mod?: ModCar;
 }
 
 /** 球接頭在車身座標的高度：車底中央 */
@@ -42,7 +45,7 @@ function socket(root: THREE.Object3D) {
   root.updateMatrixWorld(true);
   const hit = new THREE.Raycaster(new THREE.Vector3(0, PIVOT_Y, 0), new THREE.Vector3(0, 1, 0)).intersectObject(root, true)[0], y = hit ? hit.point.y : PIVOT_Y + 0.07;
   const line = [[0.052, PIVOT_Y], [0.066, PIVOT_Y], [0.066, y - 0.014], [0.115, y - 0.014], [0.115, y + 0.004]].map(([r, h]) => new THREE.Vector2(r, Math.max(PIVOT_Y, h)));
-  const m = new THREE.Mesh(new THREE.LatheGeometry(line, 40), new THREE.MeshStandardMaterial({ color: 0x55534f, metalness: 1, roughness: 0.4, side: THREE.DoubleSide })); m.name = 'trim';
+  const m = new THREE.Mesh(new THREE.LatheGeometry(line, 40), new THREE.MeshStandardMaterial({ color: 0x55534f, metalness: 1, roughness: 0.4, side: THREE.DoubleSide })); m.name = 'socket';
   return m;
 }
 

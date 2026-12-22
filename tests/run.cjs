@@ -1,4 +1,4 @@
-// 自動驗收：npm test，或只跑一組 npm test -- 2。需要全域的 Playwright。一次平行跑四個，一組約一分鐘。
+// 自動驗收：npm test，或只跑一組 npm test -- 2。需要全域的 Playwright。一次平行跑四個，一組約一分鐘（共 9 組）。
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const URL = process.env.URL || 'http://localhost:4180/';
@@ -35,19 +35,27 @@ const GROUPS = [
     ['input', 'phone', 0, (r) => r.bad.map((why) => [false, why])], ['input', 'desktop', 0, (r) => r.bad.map((why) => [false, why])],
     ['cars', 'phone', 1, (r) => Object.entries(r.cars).flatMap(([id, c]) => [[c.car === id && !c.far, `${id} 換上去後資料是對的：${JSON.stringify(c)}`], [!c.overlap && !c.outside && c.gap >= 8, `${id} 的 UV：重疊 ${c.overlap}、島距 ${c.gap}`], [c.parts === 'body,glass,lights,trim,wheels', `${id} 的部件：${c.parts}`]])],
   ],
+  // 改裝：亂做、普通、仔細三種人；每一步重新整理；磨到、膠太多太少；存檔
+  [
+    ['bench-play', 'phone', '0,1', (r) => [[r.reviews.every((v) => v.grade === 'C' || v.grade === 'B'), `亂做應為 B、C：${JSON.stringify(r.reviews)}`], [r.lost.length === 0, `零件數量不對：${r.lost}`]]],
+    ['bench-play', 'wide', '1,2', (r) => [[r.reviews.every((v) => 'SAB'.includes(v.grade)), `普通應為 S、A、B：${JSON.stringify(r.reviews)}`], [r.lost.length === 0, `零件數量不對：${r.lost}`]]],
+    ['bench-play', 'desktop', '2,3', (r) => [[r.reviews.every((v) => v.grade === 'S'), `仔細應為 S：${JSON.stringify(r.reviews)}`], [r.lost.length === 0, `零件數量不對：${r.lost}`]]],
+  ],
+  [['bench-refresh', 'phone', 'wheels', (r) => r.bad.map((why) => [false, why])], ['bench-refresh', 'phone', 'wing', (r) => r.bad.map((why) => [false, why])], ['bench-slip', 'phone', 1, (r) => r.bad.map((why) => [false, why])]],
+  [['bench-rub', 'phone', 3, (r) => r.bad.map((why) => [false, why])], ['bench-glue', 'phone', 4, (r) => r.bad.map((why) => [false, why])], ['bench-save', 'phone', 1, (r) => r.bad.map((why) => [false, why])], ['bench-touch', 'phone', 1, (r) => r.bad.map((why) => [false, why])]],
   // 其他四台車各玩兩局：仔細噴拿得到 S 或 A，亂揮只有 B 或 C
   [['careful', 'phone', 5, careful, 'mochi'], ['careful', 'safari', 6, careful, 'tofu'], ['careful', 'desktop', 7, careful, 'kuma'], ['careful', 'wide', 8, careful, 'sanma']],
   [['rush', 'wide', 5, wild, 'mochi'], ['rush', 'phone', 6, wild, 'tofu'], ['rush', 'safari', 7, wild, 'kuma'], ['rush', 'phone', 8, wild, 'sanma']],
 ];
 
 const run = ([name, size, seed, check, car = 'r9']) => new Promise((done) => {
-  const p = spawn(process.execPath, name === 'input' ? [path.join(__dirname, 'input.cjs'), size] : [path.join(__dirname, 'cases.cjs'), name, size, seed, car], { env: { ...process.env, URL }, timeout: 150000 }); let out = '';
+  const p = spawn(process.execPath, name === 'input' ? [path.join(__dirname, 'input.cjs'), size] : name.startsWith('bench') ? [path.join(__dirname, 'bench-cases.cjs'), name, size, seed] : [path.join(__dirname, 'cases.cjs'), name, size, seed, car], { env: { ...process.env, URL }, timeout: 150000 }); let out = '';
   p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (out += d));
   p.on('close', () => {
     let r, fails; try { r = JSON.parse(out.trim().split('\n').pop()); } catch { r = { crash: out.slice(-300) || '逾時' }; }
     if (r.crash) fails = [r.crash]; else fails = [...check(r), [!r.errors?.length, `console 錯誤：${r.errors}`]].filter(([ok]) => !ok).map(([, why]) => why);
-    const s = r.review ? `${r.review.grade} ${r.review.score}（${r.review.cover}/${r.review.even}/${r.review.clean}）垂流 ${r.review.drips}` : '';
-    console.log(`${fails.length ? '✗' : '✓'} ${name} ${car} ${size} ${seed} ${s}`); for (const f of fails) console.log(`    ${f}`);
+    const s = r.review && !name.startsWith('bench') ? `${r.review.grade} ${r.review.score}（${r.review.cover}/${r.review.even}/${r.review.clean}）垂流 ${r.review.drips}` : '';
+    console.log(`${fails.length ? '✗' : '✓'} ${name} ${name.startsWith('bench') ? 'hachi' : car} ${size} ${seed} ${s}${(r.reviews ?? []).map((v) => `${v.grade} ${v.score}`).join('、')}`); for (const f of fails) console.log(`    ${f}`);
     done(!fails.length);
   });
 });

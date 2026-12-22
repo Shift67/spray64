@@ -1,6 +1,7 @@
 import { ICONS } from './cars/icons';
 import { CARS } from './names';
 import { best } from './records';
+import { modOfCar } from './mod/state';
 
 /** 首頁的字和按鈕：選車、開始。握把上的車由 main.ts 換 */
 export function buildHome(on: { pick(i: number): void; start(): void }) {
@@ -38,7 +39,7 @@ export function buildHome(on: { pick(i: number): void; start(): void }) {
   return {
     select(i: number) { at = i; paint(); },
     show(v: boolean) { shown = v; root.classList.toggle('off', !v); root.inert = !v; if (v) paint(); },
-    ready() { go.disabled = false; go.textContent = '開始噴漆'; },
+    ready() { go.disabled = false; go.textContent = CARS[at].mod ? (modOfCar(CARS[at].id) ? '繼續改裝' : '開始改裝') : '開始噴漆'; },
     /** 自己加的模型讀不進來 */
     broken() { kind.textContent = '這台車讀不進來'; go.disabled = true; },
     /** 留給車的空位（px）：直式在標題和車單中間，橫式在右邊 */

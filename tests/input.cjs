@@ -10,9 +10,9 @@ const { open } = require('./bot.cjs'); const size = process.argv[2] || 'phone', 
   /** 換車要等瀏覽器先畫一次車單，再把轉盤的假時間推完 */
   const swap = async () => { await p.waitForFunction(() => bot.st().moving, null, { timeout: 8000 }).catch(() => bad.push('點了車沒有轉')); await f(20); };
 
-  // 首頁：點第三台、拖曳轉車、開始
+  // 首頁：點第四台、拖曳轉車、開始
   let s = await st(); ok(s.phase === 'home' && s.show && !(await shown('.back')) && !(await shown('#ui')), '一開始不是首頁'); ok(await shown('.mute'), '首頁沒有靜音鍵');
-  await press('.cars button:nth-child(3)'); await swap(); s = await st(); ok(s.car === 'tofu' && (await text('.name b')) === 'KUROSE TOFU' && (await p.locator('.cars button:nth-child(3)').getAttribute('aria-checked')) === 'true', `點第三台沒換車：${s.car}`);
+  await press('.cars button:nth-child(4)'); await swap(); s = await st(); ok(s.car === 'tofu' && (await text('.name b')) === 'KUROSE TOFU' && (await p.locator('.cars button:nth-child(4)').getAttribute('aria-checked')) === 'true', `點第四台沒換車：${s.car}`);
   const yaw = () => g.run(() => __spray.control.angles.yaw), y0 = await yaw(), V = p.viewportSize(); await drag(Array.from({ length: 8 }, (_, i) => [V.width * 0.6 + i * 12, V.height * 0.45])); ok((await yaw()) - y0 > 15, `首頁拖曳沒有轉車：${(await yaw()) - y0}`);
   if (!touch) { await p.keyboard.press('ArrowRight'); await swap(); ok((await st()).car === 'kuma', '方向鍵沒換車'); }
   // 點了車馬上按開始：換好自動開始
@@ -36,9 +36,9 @@ const { open } = require('./bot.cjs'); const size = process.argv[2] || 'phone', 
   for (let k = 0; k < 14 && (await st()).phase === 'peel'; k++) { await drag(Array.from({ length: 12 }, (_, i) => [W * (0.4 + i * 0.01), H * (0.2 + i * 0.05)])); await f(24); }
   await g.run(() => { let n = 0; while (bot.st().phase !== 'result' && n++ < 160) bot.f(); }); await p.waitForFunction(() => bot.st().card, null, { timeout: 20000 }).catch(() => bad.push('成品圖沒做出來'));
   const photo = await g.run(() => bot.photo()).catch((e) => ({ why: e.message })); ok(photo.w === 1080 && photo.h === 1350 && photo.mean > 14 && photo.max > 150, `成品圖尺寸不對或沒拍到車：${JSON.stringify(photo)}`);
-  ok(await shown('#result'), '成績沒出來'); const dl = p.waitForEvent('download', { timeout: 8000 }).then((d) => d.suggestedFilename(), () => ''); await press('.acts .accent'); const file = await dl; ok(/r9/i.test(file) && /\.(png|jpg)$/.test(file), `存成品圖沒有下載或檔名不對：${file}`);
-  const kept = await p.evaluate(() => JSON.parse(localStorage.getItem('spray64-best'))); ok(kept?.r9?.score >= 0, '成績沒有記下來');
-  await press('.acts button:nth-child(2)'); await ready(); await g.run(() => bot.arrive(0)); s = await st(); ok(s.phase === 'play' && s.sec === 0 && (await value()) === 0 && !(await shown('.runs')), '再噴一台沒有歸零');
+  ok(await shown('#result'), '成績沒出來'); const dl = p.waitForEvent('download', { timeout: 8000 }).then((d) => d.suggestedFilename(), () => ''); await press('#result .acts .accent'); const file = await dl; ok(/r9/i.test(file) && /\.(png|jpg)$/.test(file), `存成品圖沒有下載或檔名不對：${file}`);
+  const kept = await g.run(() => { const t = ['a', 'b'].map((k) => localStorage.getItem('spray64-save-' + k)).filter(Boolean).map((t) => JSON.parse(t.slice(t.indexOf('|') + 1))); return t.sort((a, b) => b.rev - a.rev)[0]?.best; }); ok(kept?.r9?.score >= 0, '成績沒有記下來');
+  await press('#result .acts button:nth-child(2)'); await ready(); await g.run(() => bot.arrive(0)); s = await st(); ok(s.phase === 'play' && s.sec === 0 && (await value()) === 0 && !(await shown('.runs')), '再噴一台沒有歸零');
   // 還沒噴就回首頁不用問；噴了要先問
   await press('.back'); s = await st(); ok(s.phase === 'home', '沒噴漆時按返回應該直接回首頁'); await f(30); ok((await text('.name em')) === kept.r9.grade, '首頁沒顯示最佳成績');
   await press('.go'); await ready(); await g.run(() => bot.arrive(0)); await drag(row(0.4));

@@ -2,7 +2,7 @@
 export class Sound {
   private ctx?: AudioContext; private out!: GainNode; private noise!: AudioBuffer;
   private air!: { gain: GainNode; band: BiquadFilterNode; body: GainNode };
-  private lastDrip = 0;
+  private lastDrip = 0; private grind!: { gain: GainNode; band: BiquadFilterNode };
   muted = false;
 
   constructor() {
@@ -32,6 +32,8 @@ export class Sound {
     src.connect(band).connect(gain).connect(this.out); src.connect(low).connect(body).connect(this.out);
     src.start();
     this.air = { gain, band, body };
+    // 摩擦聲：鋸、磨、刮共用一條
+    const gb = c.createBiquadFilter(), gg = c.createGain(); gb.type = 'bandpass'; gb.Q.value = 1.2; gg.gain.value = 0; src.connect(gb).connect(gg).connect(this.out); this.grind = { gain: gg, band: gb };
   }
 
   setMuted(v: boolean) {
@@ -57,6 +59,19 @@ export class Sound {
   tick(v: number) { this.knock(0, 1500 + 1300 * v, 6, 0.1 + 0.12 * v, 0.02); }
   /** 搖漆罐：鋼珠在罐子裡來回敲 */
   shake() { for (let i = 0; i < 8; i++) this.knock(0.02 + (i >> 1) * 0.15 + (i & 1) * 0.055 + Math.random() * 0.012, (i & 1 ? 3300 : 2700) + Math.random() * 300, 9, i & 1 ? 0.5 : 0.8, 0.05); }
+  /** 持續的摩擦：v 是多用力（0 = 停），freq 越高越尖 */
+  rub(v: number, freq = 2400, q = 1.2) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime; this.grind.gain.gain.setTargetAtTime(Math.min(1, v) * 0.42, t, 0.025);
+    if (v > 0) { this.grind.band.frequency.setTargetAtTime(freq, t, 0.03); this.grind.band.Q.setTargetAtTime(q, t, 0.03); }
+  }
+  /** 起子滑掉：一串喀喀聲 */
+  slip() { for (let i = 0; i < 4; i++) this.knock(i * 0.035, 2600 - i * 260, 5, 0.6 - i * 0.1, 0.03); this.buzz([12, 20, 12]); }
+  /** 零件卡進定位、螺絲鎖到底 */
+  clunk(v = 1) { this.knock(0, 420, 1.6, 0.9 * v, 0.07); this.knock(0.012, 1500, 4, 0.5 * v, 0.04); this.buzz(18); }
+  /** 膠擠出來、零件拔開的小聲音 */
+  pop(freq = 700, v = 0.4) { this.knock(0, freq, 7, v, 0.06); }
+  private buzz(p: number | number[]) { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(p); }
   private knock(delay: number, freq: number, q: number, vol: number, len: number) {
     if (!this.ctx) return;
     const c = this.ctx, t = c.currentTime + delay, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
