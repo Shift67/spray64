@@ -33,12 +33,11 @@ export function buildMochi() {
   });
 
   const cab = (f: Face) => (a: number, b: number): V3 => k.at('cabin', f)(a * (f === 'front' || f === 'rear' ? CZ : CX), b);
-  k.patch('glass', MAT.glass, cab('front'), [-0.89, 0.89], [0.2, 0.9], [1, 0.5, 0], 10, 1.2, 40);
-  k.patch('glass', MAT.glass, cab('rear'), [-0.8, 0.8], [0.27, 0.86], [-1, 0.5, 0], 9);
+  k.patch('glass', MAT.glass, cab('front'), [-0.89, 0.89], [0.2, 0.9], [1, 0.5, 0], 18, 1.2, 40);
+  k.patch('glass', MAT.glass, cab('rear'), [-0.8, 0.8], [0.27, 0.86], [-1, 0.5, 0], 18);
   for (const f of ['left', 'right'] as Face[]) {
     const o: V3 = [0, 0.2, f === 'left' ? 1 : -1];
-    k.patch('glass', MAT.glass, cab(f), [-0.13, 0.87], [0.24, 0.85], o, 10);
-    k.patch('glass', MAT.glass, cab(f), [-0.8, -0.2], [0.26, 0.83], o, 8);
+    k.win(cab(f), [[-0.13, 0.25], [0.88, 0.25], [0.85, 0.86], [-0.13, 0.86]], o, 0.02, 16); k.win(cab(f), [[-0.82, 0.27], [-0.19, 0.25], [-0.19, 0.86], [-0.76, 0.84]], o, 0.02, 16);
   }
 
   const F = k.atY('body', 'front'), R = k.atY('body', 'rear'), fo: V3 = [1, 0, 0], ro: V3 = [-1, 0, 0];
@@ -46,7 +45,7 @@ export function buildMochi() {
   k.patch('trim', MAT.black, F, [-0.375, 0.375], [0.238, 0.312], fo, 16);
   k.patch('trim', MAT.black, F, [-0.25, 0.25], [0.118, 0.178], fo, 9);
   for (const s of [-1, 1]) {
-    k.patch('lights', MAT.lens, F, [s * 0.366, s * 0.225], [0.245, 0.306], fo, 10, 2.2);
+    k.patch('lights', MAT.lens, F, [s * 0.366, s * 0.225], [0.245, 0.306], fo, 18, 2.2);
     k.patch('lights', MAT.amber, F, [s * 0.385, s * 0.3], [0.196, 0.218], fo, 10, 1.4);
     const c = F(s * 0.31, 0.148); k.lamp(MAT.lens, [c[0] - 0.004, c[1], c[2]], 0.03, 1, MAT.black);
   }

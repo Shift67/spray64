@@ -5,6 +5,8 @@ import { MAT_Y, type Stage } from '../stage';
 import type { Sound } from '../sound';
 import { MAT } from '../cars/kit';
 import { PART_NAMES } from '../names';
+import { TIPS, jobOf } from '../guide';
+import type { Todo } from '../orders';
 import { commit, save, type ModSave, type Step } from '../save';
 import { tuning } from '../tuning';
 import { nearestCan, CANS, type Can } from '../cans';
@@ -47,7 +49,7 @@ export class Bench {
   private flying: { o: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; keep?: () => void }[] = [];
   private acts: Record<Step, Act>;
 
-  constructor(private x: { stage: Stage; camera: THREE.PerspectiveCamera; sound: Sound; ring(x: number, y: number, r: number, hot?: boolean): void; photo(o: THREE.Object3D): string; painter: Painter; prep(): void; paint(): void; done(): void; saveFilm(): void; useCan(can: Can): boolean }) {
+  constructor(private x: { stage: Stage; camera: THREE.PerspectiveCamera; sound: Sound; ring(x: number, y: number, r: number, hot?: boolean): void; photo(o: THREE.Object3D): string; painter: Painter; prep(): void; paint(): void; done(): void; saveFilm(): void; useCan(can: Can): boolean; todo(): Todo | null }) {
     x.stage.scene.add(this.extra); this.extra.add(...Object.values(this.tools), this.dust.mesh); this.extra.visible = false; this.dust.floor = MAT_Y + 0.004;
     this.acts = this.build();
   }
@@ -85,8 +87,10 @@ export class Bench {
   /** 車殼和底盤都停好了嗎：停好才能算噴漆資料 */
   get still() { const { shell, chassis } = this.view.car; return !this.m.open && shell.position.distanceTo(chassis.position) < 0.002 && shell.quaternion.angleTo(chassis.quaternion) < 0.004; }
   private go(s: Step) {
-    this.clear(); this.tray.say(null); this.m.step = s; this.hinted = false; this.quiet = 0; this.acts[s].enter?.(); this.view.sync(this.m); this.keep(); this.fresh();
+    this.clear(); this.tray.say(null); this.m.step = s; this.hinted = false; this.quiet = 0; this.tray.note(jobOf(s), TIPS[s]); this.acts[s].enter?.(); this.view.sync(this.m); this.keep(); this.fresh();
   }
+  /** 再示範一次手勢 */
+  again() { this.hinted = false; this.quiet = 0.6; }
   private fresh() { this.tray.set(this.acts[this.m.step].tray?.() ?? []); }
   /** 存檔。每個步驟做完、每次放開手指都會存 */
   private keep() { this.m.field = this.view.deck.save(); commit(); }
@@ -303,12 +307,12 @@ export class Bench {
     return {
       hub: {
         view: () => ({ at: at(0, 0.3 + T() * 0.5, 0), w: 2.2, h: 1.45 + T(), el: 24 }),
-        enter: () => { this.spinV = 0; this.x.prep(); },
+        enter: () => { this.spinV = 0; this.x.prep(); const w = this.x.todo(); this.tray.say(w ? w.text : '想改哪裡，就點哪裡'); this.tray.note(w ? w.title : '', w ? w.tip : '改好按「完成」看分數'); },
         tray: () => {
           const it = save.items[this.key], out: TrayItem[] = [{ text: '輪框', kind: 'line', run: () => this.go('unscrew') }, { text: '撥輪子', kind: 'line', run: () => this.go('flick') }];
           out.push(m().wing ? { text: '鋸尾翼', kind: 'line', run: () => { m().cut = 0; m().off = 0; this.go('saw'); } } : { text: '裝尾翼', kind: 'line', run: () => this.go('wing') });
           out.push({ text: '套件', kind: 'line', run: () => this.go('kits') }, { text: '噴漆・水貼', kind: 'accent', run: () => { this.keep(); this.x.paint(); } }, { text: it.order ? '交件' : '完成', kind: 'accent', run: () => { this.keep(); this.x.done(); } });
-          return out;
+          const w = this.x.todo(); for (const b of out) if (w?.go.includes(b.text)) b.next = true; return out;
         },
         down: () => { this.spinV = 0; },
         drag: (_, dx, _dy, dt) => { const d = (dx / this.ref) * tuning.yawPerScreen; this.yaw += d; this.spinV += (d / dt - this.spinV) * 0.4; },

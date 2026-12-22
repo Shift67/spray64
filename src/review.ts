@@ -1,5 +1,6 @@
 import { isBare } from './garage';
 import type { Item } from './save';
+import { FIX } from './guide';
 import { tuning } from './tuning';
 
 export type Grade = 'S' | 'A' | 'B' | 'C';
@@ -24,7 +25,7 @@ const QUIPS: Record<Flaw, string[]> = {
 let lastQuip = '';
 /** v 從 lo 到 hi 換算成 0..1 */
 const ramp = (v: number, lo: number, hi: number) => Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
-export interface Mark { grade: Grade; score: number; quip: string; flaw: Flaw; rows: [string, string][]; cover: number; even: number; clean: number }
+export interface Mark { grade: Grade; score: number; quip: string; flaw: Flaw; rows: [string, string][]; cover: number; even: number; clean: number; /** 扣最多的一兩項，下次怎麼改 */ tip: string[] }
 
 /** 看整台車打分數。漆：蓋住多少、厚度勻不勻、乾不乾淨；改裝：切口、黏合、輪子。沒動過的項目不算 */
 export function gradeOf(it: Item, wantRough = false): Mark {
@@ -47,5 +48,5 @@ export function gradeOf(it: Item, wantRough = false): Mark {
   if (it.decals.length) { const air = it.decals.reduce((a, d) => a + d.air, 0) / it.decals.length, naked = it.decals.some((d) => d.coat < 0); full += 10; got += 10 - 5 * Math.min(1, air * 2) - (naked ? 2 : 0); rows.push(['水貼', `${air > 0.12 ? '有氣泡' : naked ? '沒上金油' : '服貼'}　${Math.round(10 - 5 * Math.min(1, air * 2) - (naked ? 2 : 0))}/10`]); }
   const score = full ? Math.round((got / full) * 100) : 0, cap = p && rows[0]?.[0] === '蓋住的面積' && (it.drips || p.cover < 0.96) ? 89 : 100, s = Math.min(cap, score), grade: Grade = s >= 90 ? 'S' : s >= 75 ? 'A' : s >= 55 ? 'B' : 'C';
   const flaw = grade === 'S' ? 'none' : loss.reduce((a, b) => (b[1] > a[1] ? b : a))[0], pool = QUIPS[flaw].filter((q) => q !== lastQuip); lastQuip = pool[Math.floor(Math.random() * pool.length)];
-  return { grade, score: s, quip: full ? lastQuip : '還沒動手，就想聽評語？', flaw, rows, cover: Math.round(cover), even: Math.round(even), clean: Math.round(clean) };
+  return { grade, score: s, quip: full ? lastQuip : '還沒動手，就想聽評語？', flaw, rows, cover: Math.round(cover), even: Math.round(even), clean: Math.round(clean), tip: loss.filter((q) => q[0] !== 'none' && q[1] > 1.5 && (full ? 1 : 0)).sort((a, b) => b[1] - a[1]).slice(0, 2).map((q) => FIX[q[0]]) };
 }

@@ -28,14 +28,14 @@ export function buildSanma() {
 
   const cab = (f: Face) => (a: number, b: number): V3 => k.at('cabin', f)(a * (f === 'front' || f === 'rear' ? CZ : CX), b);
   k.patch('glass', MAT.glass, cab('front'), [-0.94, 0.94], [0.26, 0.93], [1, 0.5, 0], 8, 1.3, 40);
-  for (const f of ['left', 'right'] as Face[]) k.patch('glass', MAT.glass, cab(f), [0.02, 0.93], [0.34, 0.86], [0, 0.3, f === 'left' ? 1 : -1], 7);
+  for (const f of ['left', 'right'] as Face[]) k.patch('glass', MAT.glass, cab(f), [0.02, 0.93], [0.34, 0.86], [0, 0.3, f === 'left' ? 1 : -1], 11);
 
   const F = k.atY('body', 'front'), R = k.atY('body', 'rear'), T = k.at('body', 'top'), up: V3 = [0.3, 1, 0], fo: V3 = [1, 0, 0], ro: V3 = [-1, 0, 0];
   k.patch('trim', MAT.black, F, [-0.17, 0.17], [0.076, 0.112], fo, 10);
   k.patch('trim', MAT.black, R, [-0.4, 0.4], [0.17, 0.262], ro, 14);
   for (const s of [-1, 1]) {
     // 頭燈埋在前輪拱斜面上
-    k.patch('trim', MAT.black, T, [0.815, 0.925], [s * 0.395, s * 0.262], up, 7);
+    k.patch('trim', MAT.black, T, [0.815, 0.925], [s * 0.395, s * 0.262], up, 11);
     k.patch('lights', MAT.lens, T, [0.835, 0.915], [s * 0.385, s * 0.328], up, 6, 2.2); k.patch('lights', MAT.lens, T, [0.828, 0.905], [s * 0.318, s * 0.272], up, 6, 2.2);
     // 前輪拱上的散熱百葉、側面進氣口
     for (let i = 0; i < 4; i++) k.patch('trim', MAT.black, T, [0.655 - i * 0.034, 0.675 - i * 0.034], [s * 0.4, s * 0.31], [0, 1, 0], 14, 1.3, 10);

@@ -3,6 +3,9 @@ import { CAN, CANS, type Can } from './cans';
 import { DECALS, Decal, sheet, uprightOn } from './decals';
 import { has, give } from './economy';
 import type { Strip } from './film';
+import { CAN_USE } from './guide';
+import { isBare } from './garage';
+import type { Todo } from './orders';
 import type { Painter } from './painter';
 import { commit, save, type Item } from './save';
 import type { Sound } from './sound';
@@ -18,7 +21,7 @@ export function canSvg(c: Can) {
   return `<svg viewBox="0 0 44 78" aria-hidden="true"><path d="M17 3h10v7H17z" fill="#e8e6e0"/><path d="M12 10h20l4 7H8z" fill="#9a9894"/><path d="M6 17h32v57a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3z" fill="${flat}"/><path d="M6 17h32v4H6z" fill="#c9c7c1"/>${c.metal > 0.3 ? `<path d="M11 24h4v49h-4z" fill="#fff" opacity=".45"/>` : c.sheen > 0.6 ? `<path d="M11 24h2.500v49H11z" fill="#fff" opacity=".35"/>` : ''}<text x="22" y="66" font-size="9" font-weight="800" text-anchor="middle" fill="${ink}">${c.type}</text></svg>`;
 }
 
-export interface Hooks { painter: Painter; strips: Strips; sound: Sound; camera: THREE.PerspectiveCamera; decals: Decal[]; body(): THREE.Object3D; roof(): number; look(yaw: number, pitch: number, at: THREE.Vector3 | null, zoom: number): void; zoomed(): boolean; whole(): void; hint(kind: 'peel' | 'peel side' | 'spray', x?: number, y?: number): void; ring(x: number, y: number, r: number, hot?: boolean): void; saveFilm(): void; clearFilm(): void; done(): void }
+export interface Hooks { painter: Painter; strips: Strips; sound: Sound; camera: THREE.PerspectiveCamera; decals: Decal[]; body(): THREE.Object3D; roof(): number; look(yaw: number, pitch: number, at: THREE.Vector3 | null, zoom: number): void; zoomed(): boolean; whole(): void; hint(kind: 'peel' | 'peel side' | 'spray', x?: number, y?: number): void; ring(x: number, y: number, r: number, hot?: boolean): void; saveFilm(): void; clearFilm(): void; done(): void; todo(painted?: boolean): Todo | null }
 /** 噴漆間：噴漆、貼膠帶、貼水貼。車插在握把上，隨便轉 */
 export class Booth {
   tool: Tool = 'gun'; item!: Item; keep: Uint8Array | null = null; private reach = 1; private width = 1; private strip: { p: THREE.Vector3; n: THREE.Vector3 }[] | null = null;
@@ -36,7 +39,9 @@ export class Booth {
       if (e.ctrlKey || e.metaKey) return; const i = Number(e.key) - 1, c = this.cans()[i]; if (c && this.tool === 'gun') this.pick(c);
     });
   }
-  enter(item: Item) { this.item = item; this.closing = false; this.flash = 0; this.reach = 1; this.x.painter.cm = REACH[1][1]; const p = this.x.painter; if (has(p.can.id) <= 0) p.can = this.cans()[0] ?? CANS[0]; this.root.hidden = false; this.use('gun'); this.check = 0; if (!save.seen.spray) { save.seen.spray = 1; this.x.hint('spray'); } }
+  enter(item: Item) { this.item = item; this.closing = false; this.flash = 0; this.reach = 1; this.x.painter.cm = REACH[1][1]; const p = this.x.painter; if (has(p.can.id) <= 0) p.can = this.cans()[0] ?? CANS[0]; this.root.hidden = false; this.picked = false; this.use('gun'); this.check = 0; if (!save.seen.spray) { save.seen.spray = 1; this.x.hint('spray'); } }
+  /** 右上角問號要講哪一種 */
+  get topic() { return this.tool === 'peel' ? 'tape' : this.tool; }
   leave() { this.root.hidden = true; this.settleDecal(); this.x.painter.forget(); this.x.strips.tint(null); this.x.ring(0, 0, 0); }
   dim(v: boolean) { this.root.classList.toggle('dim', v); }
   /** 留給車的空位 */
@@ -46,12 +51,36 @@ export class Booth {
   // ---------- 下面那排 ----------
   use(t: Tool) { this.settleDecal(); this.tool = t; for (const k of ['gun', 'tape', 'decal']) this.buttons[k].setAttribute('aria-pressed', String(t === k || (t === 'peel' && k === 'tape'))); this.x.ring(0, 0, 0); this.fresh(); }
   private chip(text: string, on: boolean | null, fn: () => void, cls = 'chip') { const b = el('button', cls, text); if (on !== null) b.setAttribute('aria-pressed', String(on)); b.onclick = fn; return b; }
-  private tell(t: string) { this.say.textContent = t; this.say.hidden = !t; }
+  private held = 0; private marked = '';
+  /** 說一句話。secs：這幾秒內不要被下面的自動建議蓋掉 */
+  private tell(t: string, secs = 0) { if (this.say.textContent !== t) this.say.textContent = t; this.say.hidden = !t; this.held = performance.now() + secs * 1000; }
+  /** 看現在的狀況，說下一步該做什麼；要按的那顆亮起來 */
+  private advise() {
+    if (this.tool !== 'gun') { this.glow(''); return; } const { painter } = this.x, { drips } = painter, c = painter.can, pc = (v: number) => `${Math.max(1, Math.round(v * 100))}%`;
+    if (painter.gun) { if (painter.hot) this.tell('太厚了，快移開，不然會流', 0.8); else if (this.reach === 2 && this.x.todo()?.kind !== 'rough') this.tell('離太遠，漆面會變粗', 0.5); else if (performance.now() > this.held) this.tell('手一直動，來回噴'); this.glow(''); return; }
+    if (performance.now() < this.held) return;
+    const p = drips.progress(), s = drips.spread(); let w = this.x.todo(); if (w?.kind === 'paint' && w.can && drips.shareOf(CANS.indexOf(CAN[w.can]), false, this.keep) > 0.92 && s.thin < 0.12) w = this.x.todo(true); const want = w?.can ? CAN[w.can] : null, own = (id: string) => has(id) > 0;
+    const colored = want && want.kind !== 'clear' ? drips.shareOf(CANS.indexOf(want), false, this.keep) : p, primer = isBare(this.item) && p < 0.02 && !drips.undoable && ['pgrey', 'pwhite', 'pblack'].find(own);
+    if (primer && c.kind !== 'primer' && !this.picked) { this.tell('素金屬先噴底漆，後面比較好上色'); this.glow(primer); return; }
+    if (want && !own(want.id)) { this.tell(`「${want.name}」用完了，去商店買一罐`); this.glow(''); return; }
+    if (want?.kind === 'clear' && c !== want) { this.tell(p < 0.7 ? '先把顏色噴滿，最後才上金油' : `最後噴一層「${want.name}」`); this.glow(p < 0.7 ? '' : want.id); return; }
+    if (want?.kind === 'clear') { const k = drips.shareOf(0, true, this.keep); this.tell(k < 0.6 ? `金油噴到 ${pc(k)}，整台都要` : '金油夠了，按「噴好了」'); this.glow(k < 0.6 ? '' : 'done'); return; }
+    if (want && c !== want && !(c.kind === 'primer' && p < 0.75) && colored < 0.85) { this.tell(`客人要「${want.name}」`); this.glow(want.id); return; }
+    if (p < 0.02) { this.tell(CAN_USE[c.kind]); this.glow(''); return; }
+    if (w?.kind === 'decal') { this.tell('換水貼，貼上客人要的那張'); this.glow('decal'); return; }
+    if (w?.kind === 'rough' && colored > 0.5) { this.tell('客人要砂質感，距離切「遠」再噴一層'); this.glow(''); return; }
+    const part = c.kind === 'primer' ? p : colored; if (part < 0.02) { this.tell('噴滿整台，拖空白處可以轉車'); this.glow(''); return; } if (part < 0.93) { this.tell(`還有 ${pc(1 - part)} 沒噴到，可以按「找漏噴」`); this.glow(''); return; }
+    if (c.kind === 'primer') { this.tell('底漆好了，換一罐色漆'); this.glow(want?.id ?? ''); return; }
+    if (s.thin > 0.12) { this.tell(`${pc(s.thin)} 還太薄，再噴一層就飽滿`); this.glow(''); return; }
+    this.tell(drips.count ? '噴好了。流漆會扣分，下次薄一點' : '很均勻，可以按「噴好了」'); this.glow('done');
+  }
+  private picked = false;
+  private glow(id: string) { this.marked = id; for (const b of this.row.querySelectorAll<HTMLElement>('.can')) b.classList.toggle('next', b.dataset.id === id); this.buttons.done.classList.toggle('next', id === 'done'); this.buttons.decal.classList.toggle('next', id === 'decal'); }
   fresh() {
     const { x, tool } = this, was = this.row.scrollLeft, out: HTMLElement[] = []; this.row.className = `row ${tool}`;
     if (tool === 'gun') {
-      this.tell(this.x.zoomed() ? '兩指可以縮放、轉車' : '按車身噴漆，拖空白處轉車'); out.push(this.chip(`距離 ${REACH[this.reach][0]}`, null, () => { this.reach = (this.reach + 1) % 3; x.painter.cm = REACH[this.reach][1]; x.sound.pop(1100, 0.4); this.fresh(); }));
-      for (const c of this.cans()) { const b = el('button', 'can'); b.innerHTML = canSvg(c); b.append(el('span', '', c.name)); const n = has(c.id), m = el('i'); m.style.setProperty('--v', String(n % 1 || 1)); b.append(m); if (n > 1) b.append(el('em', '', `×${Math.ceil(n)}`)); b.setAttribute('aria-pressed', String(c === x.painter.can)); b.setAttribute('aria-label', `${c.name}（${c.type}）`); b.onclick = () => this.pick(c); out.push(b); }
+      if (performance.now() > this.held) this.tell(this.x.zoomed() ? '兩指可以縮放、轉車' : '按車身噴漆，拖空白處轉車', this.x.painter.gun ? 0 : 1.6); out.push(this.chip(`距離 ${REACH[this.reach][0]}`, null, () => { this.reach = (this.reach + 1) % 3; x.painter.cm = REACH[this.reach][1]; x.sound.pop(1100, 0.4); this.fresh(); }));
+      for (const c of this.cans()) { const b = el('button', 'can'); b.innerHTML = canSvg(c); b.append(el('span', '', c.name)); const n = has(c.id), m = el('i'); m.style.setProperty('--v', String(n % 1 || 1)); b.append(m); if (n > 1) b.append(el('em', '', `×${Math.ceil(n)}`)); b.dataset.id = c.id; b.classList.toggle('next', c.id === this.marked); b.setAttribute('aria-pressed', String(c === x.painter.can)); b.setAttribute('aria-label', `${c.name}（${c.type}）`); b.onclick = () => this.pick(c); out.push(b); }
       if (!this.cans().length) out.push(el('p', '', '漆用完了，去商店買一罐'));
       out.push(this.chip(performance.now() < this.sure ? '真的洗掉？' : '洗掉重噴', null, () => { if (performance.now() < this.sure) { this.sure = 0; x.clearFilm(); this.item.drips = 0; this.item.painted = false; this.item.keep = ''; this.keep = null; x.sound.rub(0); this.fresh(); } else { this.sure = performance.now() + 3000; this.fresh(); setTimeout(() => { if (this.tool === 'gun' && !this.root.hidden) this.fresh(); }, 3100); } }));
     } else if (tool === 'tape' || tool === 'peel') {
@@ -69,19 +98,19 @@ export class Booth {
     }
     this.row.replaceChildren(...out); this.row.scrollLeft = was; this.buttons.done.textContent = tool === 'peel' && this.closing ? '不撕了' : '噴好了';
   }
-  pick(c: Can) { const p = this.x.painter; if (p.can !== c) { p.can = c; this.x.sound.shake(); } this.fresh(); this.row.querySelector<HTMLElement>('[aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); }
+  pick(c: Can) { const p = this.x.painter; if (p.can !== c) { p.can = c; this.x.sound.shake(); } this.picked = c.kind !== 'primer'; this.tell(CAN_USE[c.kind], 2.6); this.fresh(); this.row.querySelector<HTMLElement>('[aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); }
   private undo() { if (this.tool === 'tape' && this.x.strips.list.length) { this.x.strips.drop(this.x.strips.list.length - 1); this.taped(); return; } if (this.x.painter.undo()) { this.item.drips = this.x.painter.drips.count; this.x.saveFilm(); this.check = 0; } }
   private taped() { this.item.strips = this.x.strips.list; commit(); this.check = 0; this.fresh(); }
 
   // ---------- 漏噴 ----------
   /** 鏡頭轉到漏最多的地方，那裡一直閃 */
-  private miss() { const m = this.x.painter.drips.findMiss(); this.flash = 4; if (!m) { this.x.sound.ding([2, 4]); this.tell('沒有漏噴，整台都有漆'); return; } this.x.look(m.yaw, m.pitch, m.at, 1.7); this.tell(`還有 ${Math.max(1, Math.round(m.left * 100))}% 沒噴到，在閃的地方`); }
+  private miss() { const m = this.x.painter.drips.findMiss(); this.flash = 4; if (!m) { this.x.sound.ding([2, 4]); this.tell('沒有漏噴，整台都有漆', 3); return; } this.x.look(m.yaw, m.pitch, m.at, 1.7); this.tell(`還有 ${Math.max(1, Math.round(m.left * 100))}% 沒噴到，在閃的地方`, 4); }
   /** 太薄的地方現在要多亮 */
   blink(dt: number) { this.flash = Math.max(0, this.flash - dt); return this.flash > 0 && !this.x.painter.gun ? 0.5 - 0.5 * Math.cos(this.flash * 6) : 0; }
 
   // ---------- 手指 ----------
   down(x: number, y: number, touch: boolean) {
-    this.dim(true); if (this.tool === 'gun') { if (has(this.x.painter.can.id) <= 0) { this.tell('這罐空了，換一罐'); return; } this.x.painter.down(x, y, touch ? tuning.touchLift : 0); return; }
+    this.dim(true); if (this.tool === 'gun') { if (has(this.x.painter.can.id) <= 0) { this.tell('這罐空了，換一罐', 3); return; } this.x.painter.down(x, y, touch ? tuning.touchLift : 0); return; }
     const lift = touch && this.tool !== 'peel' && !this.pressing ? tuning.touchLift : 0; this.lift = lift; const h = this.x.painter.touch(x, y - lift);
     if (this.tool === 'tape') { this.strip = h?.on ? [h] : []; return; }
     if (this.tool === 'peel') { this.grab(h, x, y); return; }
@@ -152,7 +181,7 @@ export class Booth {
     if (!ready) { this.big.textContent = ''; this.small.textContent = '準備中'; return; }
     const p = drips.progress(), s = drips.spread(), pc = (v: number) => `${Math.round(v * 100)}%`; this.big.textContent = `${Math.floor(p * 100)}%`; this.small.textContent = p < 0.02 ? '整台' : s.thin + s.thick < 0.03 ? '厚度很勻' : `太薄 ${pc(s.thin)}・太厚 ${pc(s.thick)}`;
     const n = drips.count; this.runs.hidden = !n; if (n && this.runs.lastElementChild!.textContent !== String(n)) { this.runs.lastElementChild!.textContent = String(n); this.runs.setAttribute('aria-label', `流漆 ${n} 道`); this.runs.classList.remove('pop'); void this.runs.offsetWidth; this.runs.classList.add('pop'); }
-    this.buttons.undo.disabled = !(drips.undoable || (this.tool === 'tape' && strips.list.length)); this.buttons.whole.hidden = !this.x.zoomed(); this.buttons.miss.hidden = this.tool !== 'gun';
+    this.advise(); this.buttons.undo.disabled = !(drips.undoable || (this.tool === 'tape' && strips.list.length)); this.buttons.whole.hidden = !this.x.zoomed(); this.buttons.miss.hidden = this.tool !== 'gun';
   }
   /** 貼過膠帶的地方是故意留的，不算漏噴 */
   private mark(s: Strip) { const { drips } = this.x.painter, k = (this.keep ??= new Uint8Array(drips.n)); if (k.length !== drips.n) return; for (let i = 0; i < drips.n; i++) if (drips.film[i] < tuning.tooThin && this.x.strips.covers(s, i)) k[i] = 1; }

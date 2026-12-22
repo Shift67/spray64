@@ -112,6 +112,8 @@ export class Drips {
   facing(n: THREE.Vector3) { let best = -9, out = { yaw: 0, pitch: 20 }; for (let yaw = -180; yaw < 180; yaw += 15) for (let pitch = tuning.pitchMin; pitch <= tuning.pitchMax; pitch += 10) { const d = this.eyeDir(yaw, pitch).dot(n); if (d > best + 1e-4) { best = d; out = { yaw, pitch }; } } return out; }
   private eyeDir(yaw: number, pitch: number) { const T = (TILT * Math.PI) / 180, D = Math.PI / 180; return new THREE.Vector3(0, Math.sin(T), Math.cos(T)).applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch * D, yaw * D, 0, 'XYZ')).invert()); }
   /** 改用貼圖上真正的漆膜（Film.gather），畫面跟計分就是同一份資料 */
+  /** 車上有多少是這個顏色（0..1）。金油看有沒有蓋到。keep 是貼膠帶故意留的 */
+  shareOf(can: number, clear: boolean, keep: Uint8Array | null) { let n = 0, on = 0; for (let i = 0; i < this.n; i++) { if (this.mask[i] || keep?.[i]) continue; n++; if (clear ? this.clear[i] > 0.12 : this.paint[i] === can && this.film[i] > tuning.tooThin) on++; } return n ? on / n : 0; }
   sync(d: Float32Array) { for (let i = 0; i < this.n; i++) { const o = i * GATHER; this.film[i] = d[o]; this.wet[i] = d[o + 1]; this.peel[i] = d[o + 2]; this.primer[i] = d[o + 8]; this.clear[i] = d[o + 10] * 2; } }
   /** 讀檔之後：從貼圖上的顏色認出每一點是哪一罐 */
   recolor(d: Float32Array) { for (let i = 0; i < this.n; i++) if (d[i * GATHER] > 0.05) { const o = i * GATHER, q = nearestCan(d[o + 4], d[o + 5], d[o + 6]); this.paint[i] = Math.max(0, q.can); } }

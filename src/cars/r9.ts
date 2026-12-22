@@ -34,12 +34,12 @@ export function buildR9() {
   flares(k, W, side);
 
   const cab = (f: Face) => (a: number, b: number): V3 => k.at('cabin', f)(a * (f === 'front' || f === 'rear' ? CZ : CX), b);
-  k.patch('glass', MAT.glass, cab('front'), [-0.88, 0.88], [0.3, 0.89], [1, 0.5, 0], 9);
-  k.patch('glass', MAT.glass, cab('rear'), [-0.78, 0.78], [0.36, 0.88], [-1, 0.5, 0], 8);
+  k.patch('glass', MAT.glass, cab('front'), [-0.88, 0.88], [0.3, 0.9], [1, 0.5, 0], 18);
+  k.patch('glass', MAT.glass, cab('rear'), [-0.78, 0.78], [0.36, 0.88], [-1, 0.5, 0], 16);
   for (const f of ['left', 'right'] as Face[]) {
     const o: V3 = [0, 0.2, f === 'left' ? 1 : -1];
-    k.patch('glass', MAT.glass, cab(f), [-0.2, 0.86], [0.34, 0.83], o, 9);
-    k.patch('glass', MAT.glass, cab(f), [-0.7, -0.27], [0.36, 0.8], o, 6);
+    // 前窗往後收、後面一小片三角窗，照著車頂線
+    k.win(cab(f), [[-0.2, 0.33], [0.87, 0.33], [0.84, 0.85], [-0.2, 0.86]], o, 0.02, 14); k.win(cab(f), [[-0.72, 0.36], [-0.27, 0.34], [-0.27, 0.85], [-0.56, 0.78]], o, 0.02, 14);
   }
 
   const F = k.atY('body', 'front'), R = k.atY('body', 'rear'), fo: V3 = [1, 0, 0], ro: V3 = [-1, 0, 0];
@@ -48,7 +48,7 @@ export function buildR9() {
   k.patch('trim', MAT.black, F, [-0.23, 0.23], [0.09, 0.155], fo, 9);
   for (const s of [-1, 1]) {
     k.patch('trim', MAT.black, F, [s * 0.27, s * 0.375], [0.095, 0.15], fo, 7);
-    for (const [a, b] of [[0.375, 0.29], [0.28, 0.2]]) k.patch('lights', MAT.lens, F, [s * a, s * b], [0.194, 0.242], fo, 9, 2.2);
+    for (const [a, b] of [[0.375, 0.29], [0.28, 0.2]]) k.patch('lights', MAT.lens, F, [s * a, s * b], [0.194, 0.242], fo, 16, 2.2);
   }
   // 車尾：黑色燈板 + 四顆圓尾燈、下擾流
   k.patch('trim', MAT.black, R, [-0.37, 0.37], [0.232, 0.328], ro, 12);
@@ -76,6 +76,8 @@ export function buildR9() {
   }
   // 引擎蓋、行李廂蓋
   k.line('body-top', [[0.22, -0.36], [0.6, -0.335], [0.9, -0.3], [0.925, -0.27], [0.93, 0], [0.925, 0.27], [0.9, 0.3], [0.6, 0.335], [0.22, 0.36]]);
+  // 引擎蓋散熱孔
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) k.patch('trim', MAT.black, k.at('body', 'top'), [0.5 + i * 0.034, 0.522 + i * 0.034], [s * 0.1, s * 0.23], [0, 1, 0], 14, 1.2, 10);
   for (const s of [-1, 1]) k.line('body-top', [[-0.8, s * 0.34], [-0.97, s * 0.33]]);
   return moddable(k, W, { sill: 0.085, half: 0.43, rim: 'seven', tyre: 0.06, deck: [-0.975, -0.81, 0.3, -0.9], wing: 'r9w' });
 }

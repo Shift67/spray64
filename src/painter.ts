@@ -39,13 +39,15 @@ export class Painter {
   move(x: number, y: number) { if (this.gun) { this.gun.x = x; this.gun.y = y; } }
   up() { if (!this.gun) return; this.gun = null; this.x.sound.spray(false, this.cm, 0); this.x.sound.click(false); }
   undo() { if (this.gun || !this.drips.undoable) return false; this.film.undo(); this.drips.undo(); return true; }
+  /** 現在噴的地方已經太厚了 */
+  hot = false;
   forget() { this.film.forget(); this.drips.forget(); }
 
   /** 每格呼叫一次：流漆、乾燥、噴 */
   frame(real: number, camDir: THREE.Vector3) {
     const { film, drips } = this; if (!film.ready) return; film.drawDrips(drips.update(real)); const at = this.fire(Math.max(real, 1e-3)); if (!at) film.dry(real);
     const unit = 1 / 2 / Math.tan((this.x.camera.fov * D) / 2); this.x.mist.update(real, unit * innerHeight * Math.min(2, devicePixelRatio), at, camDir, (this.cone * this.cm) / 13, this.color.copy(colorOf(this.can)));
-    const g = this.gun; if (g) this.x.ring(g.x, g.y - g.lift, this.radius, !!at && drips.under > tuning.tooThick);
+    const g = this.gun; this.hot = !!at && drips.under > tuning.tooThick; if (g) this.x.ring(g.x, g.y - g.lift, this.radius, this.hot);
   }
   private fire(dt: number) {
     const g = this.gun, { film, drips, cm } = this; if (!g) return null;

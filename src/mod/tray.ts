@@ -1,16 +1,18 @@
 /** 工作桌下方那排：工具、零件、下一步。直式在下面，手機橫放在右邊 */
-export interface TrayItem { text: string; kind: 'accent' | 'line' | 'part' | 'can'; color?: string; warn?: boolean; run(): void; sub?: string; img?: string; count?: number; on?: boolean; off?: boolean }
+export interface TrayItem { text: string; kind: 'accent' | 'line' | 'part' | 'can'; color?: string; warn?: boolean; run(): void; sub?: string; img?: string; count?: number; on?: boolean; off?: boolean; /** 紙條上接下來要做的，框會亮 */ next?: boolean }
 export type HintKind = 'cw' | 'ccw' | 'up' | 'down' | 'saw' | 'hold' | 'flick' | 'tap' | 'slide';
 
 export function buildTray() {
-  const root = document.getElementById('bench')!, tray = root.querySelector<HTMLElement>('.tray')!, hint = document.getElementById('hint')!, cap = document.getElementById('say')!, line = cap.querySelector('b')!, bar = cap.querySelector('i')!;
+  const root = document.getElementById('bench')!, tray = root.querySelector<HTMLElement>('.tray')!, hint = document.getElementById('hint')!, cap = document.getElementById('say')!, line = cap.querySelector('b')!, job = cap.querySelector('small')!, tip = cap.querySelector('em')!, bar = cap.querySelector('i')!;
   return {
     /** 這一步要做什麼，一句話；done 是做到哪（0..1） */
     say(text: string | null, done = -1) { cap.hidden = !text; if (text && line.textContent !== text) line.textContent = text; bar.parentElement!.hidden = done < 0; bar.style.transform = `scaleX(${Math.max(0, done)})`; },
+    /** 小字：做到第幾步、訣竅 */
+    note(a = '', b = '') { job.textContent = a; tip.textContent = b; },
     show(v: boolean) { root.hidden = !v; if (!v) cap.hidden = true; if (!v) hint.setAttribute('hidden', ''); },
     set(items: TrayItem[]) {
       tray.replaceChildren(...items.map((it) => {
-        const b = document.createElement('button'); b.className = it.kind; b.disabled = !!it.off; if (it.on !== undefined) b.setAttribute('aria-pressed', String(it.on));
+        const b = document.createElement('button'); b.className = it.next ? `${it.kind} next` : it.kind; b.disabled = !!it.off; if (it.on !== undefined) b.setAttribute('aria-pressed', String(it.on));
         if (it.color) { const q = document.createElement('i'); q.style.background = it.color; b.append(q); }
         if (it.img) { const i = document.createElement('img'); i.src = it.img; i.alt = ''; b.append(i); }
         const t = document.createElement('span'); t.textContent = it.text; b.append(t);
@@ -27,8 +29,8 @@ export function buildTray() {
     },
     /** 留給車的空位（px） */
     room() {
-      const r = tray.getBoundingClientRect(), W = innerWidth, H = innerHeight, side = W / H >= 0.9 && H < 600;
-      return side ? { x: 56, y: 8, w: W - 56 - Math.max(150, r.width + 24), h: H - 16 } : { x: 0, y: 56, w: W, h: H - 56 - Math.max(104, r.height + 28) };
+      const r = tray.getBoundingClientRect(), W = innerWidth, H = innerHeight, side = W / H >= 0.9 && H < 600, c = cap.hidden ? 0 : cap.offsetHeight, top = c ? Math.max(56, 50 + c) : 56;
+      return side ? { x: 56, y: 8, w: W - 56 - Math.max(150, r.width + 24), h: H - 16 - (c ? c + 8 : 0) } : { x: 0, y: top, w: W, h: H - top - Math.max(104, r.height + 28) };
     },
   };
 }

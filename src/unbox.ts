@@ -104,12 +104,14 @@ export class Unbox {
   private go(p: Phase) {
     this.phase = p; this.t = 0; this.quiet = 0; this.hinted = false; this.pulled = 0; this.hold = null; const i = ['cut', 'open', 'pack', 'note', 'boxes'].indexOf(p); if (i >= 0 && this.o.state === 'box' && this.o.step !== i) { this.o.step = i; this.x.stepped(this.o); }
     this.tapeM.visible = p === 'cut' || p === 'gone'; this.paper.visible = p !== 'boxes' && p !== 'out' && p !== 'tape' && p !== 'gone'; for (const w of this.wraps) w.visible = ['cut', 'open', 'pack'].includes(p); if (i > 1) this.lid = 1;
-    this.tray.say({ cut: '用美工刀沿著膠帶割開，慢一點', open: '往上撥，打開箱蓋', pack: this.o.pack === 'bubble' ? '戳泡泡，或直接往上拉開泡泡紙' : '一張一張撥開', note: '有一張紙條，點開看', boxes: '點盒子，拿出車', out: '', tape: '往右拉，把箱子封起來', gone: '寄出去了', idle: '' }[p] || null); this.tray.set(this.items());
+    this.tray.note(i >= 0 ? `開箱 ${i + 1}/5` : p === 'tape' ? '交件' : '', { cut: '太快會刮到裡面的盒子', open: '手指往上滑', pack: '', note: '客人要改什麼都寫在上面', boxes: '', tape: '封好就寄回去收錢' }[p as 'cut'] ?? ''); this.tray.say({ cut: '用美工刀沿著膠帶割開，慢一點', open: '往上撥，打開箱蓋', pack: this.o.pack === 'bubble' ? '戳泡泡，或直接往上拉開泡泡紙' : '一張一張撥開', note: '有一張紙條，點開看', boxes: '點盒子，拿出車', out: '', tape: '往右拉，把箱子封起來', gone: '寄出去了', idle: '' }[p] || null); this.tray.set(this.items());
   }
   /** 點兩下或按快轉：直接看紙條、拿車 */
   private skip() { if (this.phase === 'boxes') { this.go('out'); return; } this.x.sound.rip(0.8); this.go(this.phase === 'note' ? 'boxes' : 'note'); }
   /** 交件：車放回盒子、裝箱、封膠帶 */
   pack(o: Order, labels: Label[]) { this.build(o, labels); this.lid = 0; this.cut = 0; this.go('tape'); this.tapeM.visible = true; this.tapeM.scale.x = 0.001; }
+  /** 再示範一次手勢 */
+  again() { this.hinted = false; this.quiet = 0.6; }
   leave() { this.phase = 'idle'; this.g.visible = false; this.g.clear(); this.tray.show(false); this.x.sound.rub(0); this.x.stage.bench(false); }
 
   // ---------- 手指 ----------

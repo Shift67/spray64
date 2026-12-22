@@ -7,9 +7,10 @@ import { save } from './save';
 /** 首頁：收藏的車、接委託、商店。握把上的車由 main.ts 換 */
 export function buildHome(on: { pick(key: string): void; start(): void; mail(): void; shop(): void }) {
   const root = document.getElementById('home')!, find = <T extends HTMLElement>(s: string) => root.querySelector<T>(s)!;
-  const title = find('h1'), deck = find('.deck'), name = find('.name b'), kind = find('.name span'), mark = find('.name em'), row = find('.cars'), go = find<HTMLButtonElement>('.go'), mail = find<HTMLButtonElement>('.mail'), shop = find<HTMLButtonElement>('.shop'), money = find('.money'); let at = '', shown = true;
+  const title = find('h1'), deck = find('.deck'), name = find('.name b'), kind = find('.name span'), mark = find('.name em'), row = find('.cars'), go = find<HTMLButtonElement>('.go'), mail = find<HTMLButtonElement>('.mail'), shop = find<HTMLButtonElement>('.shop'), money = find('.money'), lead = find('.lead'); let at = '', shown = true;
   function paint() {
     money.textContent = `NT$ ${save.money}`; const o = active(), n = save.orders.filter((q) => q.state === 'mail').length; mail.replaceChildren(o ? '繼續委託' : '接委託'); if (!o && n) { const b = document.createElement('i'); b.textContent = String(n); mail.append(b); }
+    const news = save.done === 0; lead.textContent = o ? `桌上有${o.who}的委託，還沒交件` : news ? '第一次玩？先按「接委託」，客人會把車寄給你改' : save.done < 3 ? '接委託賺錢，買漆和輪框來改自己的車' : ''; lead.hidden = !lead.textContent; mail.classList.toggle('next', !!o || (news && n > 0));
     row.replaceChildren(...save.shelf.map((key) => {
       const it = save.items[key], c = infoOf(key), b = document.createElement('button'), r = it.best; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(key === at)); b.tabIndex = key === at ? 0 : -1; b.setAttribute('aria-label', `${c.name} ${c.kind}${r ? `，最佳 ${r.grade}` : ''}`);
       if (ICONS[c.id] && !c.file) b.innerHTML = `<svg viewBox="0 0 100 52.2" aria-hidden="true"><path d="${ICONS[c.id]}"/></svg>`; else { const t = document.createElement('small'); t.textContent = c.name; b.append(t); }
