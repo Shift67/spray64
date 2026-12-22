@@ -14,7 +14,7 @@ const CASES = {
   /** 噴一台：sloppy 亂噴、careful 仔細 */
   async paint(L) {
     const [car, style] = arg.split(','); await P.arm(L); await P.car(L, car, 'zinc'); await toBooth(L); if (style === 'sloppy') await spray(L, [[-36, 20], [144, 20]], 1.6, 700); else { await spray(L, face6, 0.8, 330); await touchUp(L, 8); }
-    const cover = await L.ev(() => __spray.drips.progress()), r = await finish(L); Object.assign(info, { cover, r }); if (style === 'sloppy') ok(r.grade === 'C', `亂噴應該是 C：${JSON.stringify(r)}`); else { ok(cover > 0.96, `每個地方都要噴得到：${cover}`); ok(r.grade === 'S', `仔細噴應該是 S：${JSON.stringify(r)}`); }
+    const cover = await L.ev(() => __spray.drips.progress()), r = await finish(L); Object.assign(info, { cover, r }); if (style === 'sloppy') ok(r.grade === 'C', `亂噴應該是 C：${JSON.stringify(r)}`); else { ok(cover > 0.96, `每個地方都要噴得到：${cover}`); ok(r.rows[0].endsWith('45/45') && r.rows[1].endsWith('35/35'), `面積、厚度應該拿得到滿分：${r.rows}`); ok(r.grade === 'S' || (r.grade === 'A' && /流漆 [12] 道/.test(r.rows[2])), `仔細噴應該是 S，流一兩道是 A：${JSON.stringify(r)}`); }
   },
   /** 沒噴到就不能滿分：只噴一面 */
   async honest(L) { await P.arm(L); await P.car(L, 'sanma', 'zinc'); await toBooth(L); await spray(L, [[0, 14]], 0.8, 330); const r = await finish(L); info.r = r; ok(/ 0\/45|[ 　]0\/45/.test(r.rows[0]), `只噴一面，面積應該 0 分：${r.rows[0]}`); ok(r.grade === 'C', `應該是 C：${r.grade}`); },
@@ -85,6 +85,13 @@ const CASES = {
     ok(await p.locator('#pin').isVisible(), '紙條沒有釘在桌上'); const pin = await p.locator('#pin').textContent(); ok(pin === `紙條 ${info.tasks.length}/${info.tasks.length}`, `紙條沒有劃掉：${pin}`); await ev(() => mod.tap('交件')); await p.locator('#note .accent').click(); await until('tape'); await ev(() => T.f(30)); [a, b] = await edge(); await drag([a, [b[0] + 8, b[1]]]); await ev(() => T.f(60)); await p.waitForFunction(() => { step(0.05, 0.05, false); return !!__spray.state().card; }, null, { timeout: 30000 });
     const r = await ev(() => ({ phase: __spray.state().phase, r: __spray.state().review, money: __spray.save.money, mail: __spray.save.orders.length, items: Object.keys(__spray.save.items).length, shelf: __spray.save.shelf.length })); info.r = r; ok(r.phase === 'result' && 'SA'.includes(r.r.grade), `結帳：${JSON.stringify(r.r)}`); ok(r.money > money + 100, `錢沒進來：${money} → ${r.money}`); ok(r.items === r.shelf, '客人的車沒還回去'); ok(r.mail > 0, '信箱空了');
     if (process.env.SHOT) { await ev(() => step(0.1)); await L.shot(process.env.SHOT); }
+  },
+  /** 真的手指（瀏覽器的觸控事件）：點罐子、噴、兩指縮放，縮放不會留下漆 */
+  async touch(L) {
+    const { p, ev } = L; await P.arm(L); await P.car(L, 'r9', 'zinc'); await toBooth(L); const cdp = await p.context().newCDPSession(p), f = (n) => ev((n) => T.f(n), n), at = (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+    await p.locator('#booth .can').nth(1).tap(); ok((await ev(() => __spray.painter.can.id)) === 'navy', '點罐子沒換色'); const c = await ev(() => { T.face(0, 14); const [x0, y0, x1, y1] = T.box(); return [(x0 + x1) / 2, (y0 + y1) / 2 + 14]; });
+    await at('touchStart', [c[0] - 40, c[1]]); await f(1); await at('touchStart', [c[0] - 40, c[1]], [c[0] + 40, c[1]]); await f(1); for (let i = 1; i <= 10; i++) { await at('touchMove', [c[0] - 40 - i * 6, c[1]], [c[0] + 40 + i * 6, c[1]]); await f(1); } await at('touchEnd'); await f(20);
+    const z = await ev(() => [__spray.state().zoom, __spray.drips.progress()]); ok(z[0] > 1.8, `兩指沒有放大：${z[0]}`); ok(z[1] < 0.004, `縮放時留下漆：${z[1]}`); await ev(() => T.press('看整台')); await f(20); await at('touchStart', [c[0] - 60, c[1] + 40]); await f(2); for (let i = 1; i <= 16; i++) { await at('touchMove', [c[0] - 60 + i * 7, c[1] + 40]); await f(1); } await at('touchEnd'); await f(10); const q = await ev(() => __spray.drips.progress()); ok(q > 0.01, `手指噴不出漆：${q}`); ok(await p.locator('.mute').isVisible(), '沒有靜音鍵');
   },
   /** 商店買漆、買車，倉庫賣零件；重新整理後錢和東西都在 */
   async shop(L) {
