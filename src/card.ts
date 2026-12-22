@@ -1,11 +1,10 @@
-import { CAR_NAME } from './names';
 import type { Review } from './review';
 
 export const CARD = { w: 1080, h: 1350, photo: 1010 };
 const FONT = '-apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
 
 /** 成品圖：上面是車的特寫，下面黑底放車名、等級、短評 */
-export function drawCard(photo: HTMLCanvasElement, r: Review): Promise<Blob> {
+export function drawCard(photo: HTMLCanvasElement, r: Review, car: string): Promise<Blob> {
   const c = document.createElement('canvas'); c.width = CARD.w; c.height = CARD.h;
   const g = c.getContext('2d')!;
   g.fillStyle = '#0b0908'; g.fillRect(0, 0, c.width, c.height);
@@ -18,7 +17,7 @@ export function drawCard(photo: HTMLCanvasElement, r: Review): Promise<Blob> {
   const room = CARD.w - 64 - g.measureText(r.grade).width - 48 - 64;
 
   g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `700 68px ${FONT}`;
-  g.fillText(CAR_NAME, 64, 1118, room);
+  g.fillText(car, 64, 1118, room);
   g.font = `400 38px ${FONT}`; g.fillStyle = '#ddd';
   let line = '', y = 1190;
   for (const ch of r.quip) {
@@ -33,8 +32,8 @@ export function drawCard(photo: HTMLCanvasElement, r: Review): Promise<Blob> {
 }
 
 /** 手機叫出分享選單（可以直接存到相簿），其他情況下載 */
-export async function saveCard(blob: Blob, grade: string) {
-  const name = `${CAR_NAME.replace(/\s+/g, '-')}-${grade}.png`, file = new File([blob], name, { type: 'image/png' });
+export async function saveCard(blob: Blob, grade: string, car: string) {
+  const name = `${car.replace(/\s+/g, '-')}-${grade}.png`, file = new File([blob], name, { type: 'image/png' });
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file] }); return; }
     catch (e) { if ((e as Error).name === 'AbortError') return; } // 自己取消就算了；其他錯誤改用下載

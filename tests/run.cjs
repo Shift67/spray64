@@ -31,17 +31,23 @@ const GROUPS = [
     ]],
   ],
   // 真的觸控、滑鼠、鍵盤事件走完整局
-  [['input', 'phone', 0, (r) => r.bad.map((why) => [false, why])], ['input', 'desktop', 0, (r) => r.bad.map((why) => [false, why])]],
+  [
+    ['input', 'phone', 0, (r) => r.bad.map((why) => [false, why])], ['input', 'desktop', 0, (r) => r.bad.map((why) => [false, why])],
+    ['cars', 'phone', 1, (r) => Object.entries(r.cars).flatMap(([id, c]) => [[c.car === id && !c.far, `${id} 換上去後資料是對的：${JSON.stringify(c)}`], [!c.overlap && !c.outside && c.gap >= 8, `${id} 的 UV：重疊 ${c.overlap}、島距 ${c.gap}`], [c.parts === 'body,glass,lights,trim,wheels', `${id} 的部件：${c.parts}`]])],
+  ],
+  // 其他四台車各玩兩局：仔細噴拿得到 S 或 A，亂揮只有 B 或 C
+  [['careful', 'phone', 5, careful, 'mochi'], ['careful', 'safari', 6, careful, 'tofu'], ['careful', 'desktop', 7, careful, 'kuma'], ['careful', 'wide', 8, careful, 'sanma']],
+  [['rush', 'wide', 5, wild, 'mochi'], ['rush', 'phone', 6, wild, 'tofu'], ['rush', 'safari', 7, wild, 'kuma'], ['rush', 'phone', 8, wild, 'sanma']],
 ];
 
-const run = ([name, size, seed, check]) => new Promise((done) => {
-  const p = spawn(process.execPath, name === 'input' ? [path.join(__dirname, 'input.cjs'), size] : [path.join(__dirname, 'cases.cjs'), name, size, seed], { env: { ...process.env, URL }, timeout: 150000 }); let out = '';
+const run = ([name, size, seed, check, car = 'r9']) => new Promise((done) => {
+  const p = spawn(process.execPath, name === 'input' ? [path.join(__dirname, 'input.cjs'), size] : [path.join(__dirname, 'cases.cjs'), name, size, seed, car], { env: { ...process.env, URL }, timeout: 150000 }); let out = '';
   p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (out += d));
   p.on('close', () => {
     let r, fails; try { r = JSON.parse(out.trim().split('\n').pop()); } catch { r = { crash: out.slice(-300) || '逾時' }; }
     if (r.crash) fails = [r.crash]; else fails = [...check(r), [!r.errors?.length, `console 錯誤：${r.errors}`]].filter(([ok]) => !ok).map(([, why]) => why);
     const s = r.review ? `${r.review.grade} ${r.review.score}（${r.review.cover}/${r.review.even}/${r.review.clean}）垂流 ${r.review.drips}` : '';
-    console.log(`${fails.length ? '✗' : '✓'} ${name} ${size} ${seed} ${s}`); for (const f of fails) console.log(`    ${f}`);
+    console.log(`${fails.length ? '✗' : '✓'} ${name} ${car} ${size} ${seed} ${s}`); for (const f of fails) console.log(`    ${f}`);
     done(!fails.length);
   });
 });

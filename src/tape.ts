@@ -17,18 +17,40 @@ const slash = (c: number, w: number, deg: number): Tape => {
   const r = (deg * Math.PI) / 180;
   return { a: V(Math.cos(r), 0, Math.sin(r)), c, w, l: V(-Math.sin(r), 0, Math.cos(r)), from: -0.75, to: 0.75, g: V(0, 1, 0) };
 };
-const PATTERNS: (() => Tape[])[] = [
-  () => [top(0.095, 0.06), top(-0.095, 0.06)],
-  () => [top(0, 0.13), top(0.2, 0.022), top(-0.2, 0.022)],
-  () => [slash(0.62, 0.075, 28), slash(0.42, 0.045, 28), slash(0.28, 0.022, 28)],
-  () => [top(0.15, 0.1), top(0.015, 0.018), top(-0.04, 0.018)],
-];
+/** 車側的橫帶，左右各一條。y：車身座標的高度（地面是 -0.3） */
+const sides = (y: number, w: number): Tape[] => [1, -1].map((s) => ({ a: V(0, 1, 0), c: y, w, l: V(-s, 0, 0), from: -1.02, to: 1.02, g: V(0, 0, s) }));
+/** 橫跨車頂的帶子，只到車頂邊緣，不會跑到輪拱上 */
+const cross = (x: number, w: number): Tape => ({ a: V(1, 0, 0), c: x, w, l: V(0, 0, 1), from: -0.385, to: 0.385, g: V(0, 1, 0) });
+const PATTERNS: Record<string, () => Tape[]> = {
+  twin: () => [top(0.095, 0.06), top(-0.095, 0.06)],
+  centre: () => [top(0, 0.13), top(0.2, 0.022), top(-0.2, 0.022)],
+  slash: () => [slash(0.62, 0.075, 28), slash(0.42, 0.045, 28), slash(0.28, 0.022, 28)],
+  offset: () => [top(0.15, 0.1), top(0.015, 0.018), top(-0.04, 0.018)],
+  fenders: () => [top(0.33, 0.05), top(-0.33, 0.05), top(0, 0.035)],
+  hoop: () => [cross(-0.42, 0.13), cross(-0.21, 0.024)],
+  mochiSide: () => sides(0.005, 0.045),
+  tofuBelt: () => sides(0.205, 0.062),
+  tofuPin: () => [...sides(0.245, 0.03), ...sides(0.165, 0.014)],
+  kumaBelt: () => [...sides(0.235, 0.034), ...sides(0.165, 0.014)],
+};
+/** 一台車完成的樣子：車色、膠帶圖案、膠帶底下的顏色（顏色是 COLORS 的第幾個） */
+export interface Look { paint: number; tapes: string; under: number }
+/** art：首頁展示的配色。deck：會抽到的圖案 */
+const CARDS: Record<string, { art: Look; deck: string[] }> = {
+  r9: { art: { paint: 0, tapes: 'centre', under: 3 }, deck: ['centre', 'twin', 'slash', 'offset'] },
+  mochi: { art: { paint: 2, tapes: 'offset', under: 4 }, deck: ['offset', 'mochiSide', 'twin', 'slash'] },
+  tofu: { art: { paint: 3, tapes: 'tofuBelt', under: 0 }, deck: ['tofuBelt', 'hoop', 'tofuPin', 'centre'] },
+  kuma: { art: { paint: 1, tapes: 'kumaBelt', under: 3 }, deck: ['kumaBelt', 'centre', 'hoop', 'twin'] },
+  sanma: { art: { paint: 5, tapes: 'fenders', under: 0 }, deck: ['fenders', 'offset', 'centre', 'slash'] },
+};
+const cardOf = (id: string) => CARDS[id] ?? CARDS.r9;
 /** 每個車色底下可能藏的顏色：都是對比夠強、好看的組合 */
 const HIDDEN = [[3, 4, 2], [3, 2, 0], [4, 1, 0], [0, 1, 4], [2, 0, 5], [0, 1, 4]];
 
 export class Tapes {
   list: Tape[] = [];
-  private last = -1;
+  /** 現在是哪個圖案、底下藏什麼顏色 */
+  key = ''; under = 0;
   readonly uniforms = {
     uTapeN: { value: 0 },
     uTapeA: { value: Array.from({ length: MAX_TAPES }, () => new THREE.Vector4()) },
@@ -36,6 +58,8 @@ export class Tapes {
     uTapeG: { value: Array.from({ length: MAX_TAPES }, () => new THREE.Vector4()) },
     /** 撕到哪：l 座標大於這個值的部分已經撕開 */
     uTapeCut: { value: new Float32Array(MAX_TAPES) },
+    /** 膠帶貼到哪裡為止 */
+    uTapeTo: { value: new Float32Array(MAX_TAPES) },
     uUnder: { value: new THREE.Vector4(1, 1, 1, 0) },
   };
   private geo = new THREE.BufferGeometry();
@@ -43,7 +67,9 @@ export class Tapes {
   private outer = new THREE.MeshStandardMaterial({ roughness: 0.35, side: THREE.FrontSide });
   private fly: { v: THREE.Vector3; t: number } | null = null;
 
-  constructor(private solid: MeshBVH) {
+  /** 整台車的外形，換車時換掉 */
+  solid!: MeshBVH;
+  constructor() {
     const n = SEG + 1, idx: number[] = [];
     this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
     this.geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
@@ -54,21 +80,28 @@ export class Tapes {
     this.ribbon.visible = false;
   }
 
-  /** 換一組圖案，不跟上一台重複 */
-  shuffle() {
-    let k = Math.floor(Math.random() * PATTERNS.length);
-    if (k === this.last) k = (k + 1) % PATTERNS.length;
-    this.last = k; this.list = PATTERNS[k](); this.ribbon.visible = false; this.fly = null;
+  /** 開新的一台：從這台車的圖案裡抽一個，不跟剛剛的一樣 */
+  deal(id: string) {
+    const { deck } = cardOf(id), pool = deck.filter((k) => k !== this.key);
+    this.lay(pool[Math.floor(Math.random() * pool.length)]);
+  }
+  /** 首頁展示用：指定的配色，沒有就用原廠配色。膠帶已經撕掉的樣子 */
+  wear(id: string, look?: Look) {
+    const l = look && PATTERNS[look.tapes] && COLORS[look.paint] && COLORS[look.under] ? look : cardOf(id).art;
+    this.lay(l.tapes); this.show(l.under); return l;
+  }
+  private show(under: number) { const c = COLORS[(this.under = under)]; this.uniforms.uUnder.value.set(c.color.r, c.color.g, c.color.b, c.metal); }
+  private lay(key: string) {
+    this.key = key; this.list = PATTERNS[key]().sort((p, q) => q.g.z - p.g.z); /* 同一側的接著撕 */ this.ribbon.visible = false; this.fly = null;
     this.uniforms.uTapeN.value = this.list.length;
     this.list.forEach((t, i) => {
       this.uniforms.uTapeA.value[i].set(t.a.x, t.a.y, t.a.z, t.c); this.uniforms.uTapeL.value[i].set(t.l.x, t.l.y, t.l.z, t.from);
-      this.uniforms.uTapeG.value[i].set(t.g.x, t.g.y, t.g.z, t.w); this.uniforms.uTapeCut.value[i] = 9;
+      this.uniforms.uTapeG.value[i].set(t.g.x, t.g.y, t.g.z, t.w); this.uniforms.uTapeCut.value[i] = 9; this.uniforms.uTapeTo.value[i] = t.to;
     });
   }
   /** 依玩家噴的顏色決定底下藏什麼 */
   hide(paint: number) {
-    const pool = HIDDEN[paint], c = COLORS[pool[Math.floor(Math.random() * pool.length)]];
-    this.uniforms.uUnder.value.set(c.color.r, c.color.g, c.color.b, c.metal);
+    const pool = HIDDEN[paint]; this.show(pool[Math.floor(Math.random() * pool.length)]);
     this.outer.color.copy(COLORS[paint].color);
   }
 

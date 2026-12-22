@@ -3,67 +3,122 @@
 <head>
 <meta charset="utf-8">
 <title>1:64 噴漆工坊</title>
-<meta name="claude:search" content="1:64 噴漆工坊：3D 噴漆小遊戲原型。深色木桌上一台素色金屬模型跑車插在握把上，一塊一塊噴滿，最後撕掉膠帶露出隱藏配色。暖色檯燈、微距景深。又名模型車噴漆、小車塗裝、spray paint die-cast car game。">
+<meta name="claude:search" content="1:64 噴漆工坊：3D 噴漆小遊戲原型。五台虛構模型車任選，插在握把上一面一面噴滿，最後撕掉膠帶露出隱藏配色。暖色檯燈、微距景深。又名模型車噴漆、小車塗裝、spray paint die-cast car game。">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0b0908">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Ccircle cx='4' cy='4' r='4' fill='%23E5381B'/%3E%3C/svg%3E">
 <style>
   html, body { margin: 0; height: 100%; background: #0b0908; color: #fff; overflow: hidden; overscroll-behavior: none;
     font: 14px/1.5 -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
-  canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: 0;
+  canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: 0; opacity: 0; transition: opacity .5s;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-  #ui { position: fixed; inset: 0; pointer-events: none; transition: opacity .18s; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  #ui.dim > :not(.prog, .next, .runs) { opacity: .3; } #ui > * { transition: opacity .18s; }
-  #ui > * { pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
+  canvas#view.on { opacity: 1; }
+  [hidden] { display: none !important; }
+  button { font-family: inherit; font-size: 16px; font-weight: 600; line-height: 1; color: #fff; }
+  .text, .accent, .line { height: 48px; padding: 0 20px; border: 0; background: none; cursor: pointer; touch-action: manipulation; border-radius: 2px; }
+  .accent { background: #E5381B; }
+  .line { box-shadow: inset 0 0 0 1px #999; }
+  button:disabled { opacity: .35; cursor: default; }
+  :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+  /* 首頁：直式標題在上、車單在下；橫式兩樣都在左邊，右邊整片留給車 */
+  #home { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: space-between; box-sizing: border-box; pointer-events: none; transition: opacity .25s;
+    padding: calc(20px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left)); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #home.off { opacity: 0; } #home:not(.off) button { pointer-events: auto; }
+  #home h1 { margin: 0; font-size: 20px; line-height: 1; font-weight: 700; align-self: flex-start; } #home h1 svg { display: block; width: 168px; margin-bottom: 10px; } #home h1 span { letter-spacing: .36em; }
+  .deck { container-type: inline-size; }
+  .name { display: flex; align-items: baseline; gap: 10px; min-height: 34px; white-space: nowrap; } .name b { font-size: 22px; font-size: clamp(18px, (100cqw - 125px) / 8.4, 26px); line-height: 34px; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .name span { font-size: 15px; color: #b5afa8; } .name em { margin-left: auto; font-size: 34px; line-height: 1; font-weight: 800; font-style: normal; color: #E5381B; }
+  .cars { display: flex; margin: 10px 0 16px; min-height: 56px; }
+  .cars button { flex: 1; min-width: 0; height: 56px; padding: 0 5px 8px; border: 0; background: none; position: relative; cursor: pointer; display: flex; align-items: flex-end; justify-content: center; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .cars button::after { content: ""; position: absolute; left: 5px; right: 5px; bottom: 0; height: 3px; background: #5a5550; } .cars [aria-checked=true]::after { background: #E5381B; }
+  .cars svg { width: 100%; max-width: 76px; display: block; fill: #98928b; fill-rule: evenodd; } .cars [aria-checked=true] svg { fill: #fff; } .cars small { font-size: 12px; line-height: 1.2; overflow: hidden; }
+  .cars i { position: absolute; right: 5px; top: 0; font-size: 14px; line-height: 1; font-weight: 800; font-style: normal; color: #E5381B; }
+  .go { width: 100%; height: 56px; font-size: 18px; }
+  @media (min-aspect-ratio: 9/10) {
+    #home { padding-left: calc(28px + env(safe-area-inset-left)); } .deck { width: 320px; }
+  }
+  @media (min-aspect-ratio: 9/10) and (min-height: 600px) {
+    #home { padding: 56px 64px; } .deck { width: 420px; } #home h1 { font-size: 26px; } #home h1 svg { width: 236px; margin-bottom: 14px; } .name b { font-size: 32px; line-height: 44px; } .name span { font-size: 17px; } .name em { font-size: 44px; } .cars { margin: 16px 0 24px; } .cars button { height: 64px; }
+  }
+
+  /* 返回、靜音：任何時候都在最上面 */
+  #top { position: fixed; left: calc(8px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right)); top: calc(8px + env(safe-area-inset-top)); height: 48px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; transition: opacity .18s; z-index: 2; }
+  #top.dim { opacity: .3; } #top button { pointer-events: auto; }
+  .mute, .back { width: 48px; height: 48px; border: 0; padding: 0; background: none; display: grid; place-items: center; cursor: pointer; filter: drop-shadow(0 0 3px #000) drop-shadow(0 0 1px #000); touch-action: manipulation; } .mute { margin-left: auto; }
+  .mute[aria-pressed=true] .on, .mute[aria-pressed=false] .off { display: none; }
+  .sure { display: flex; align-items: center; gap: 8px; margin-left: 8px; } .sure span { font-size: 16px; font-weight: 600; margin-right: 4px; } .sure button { padding: 0 16px; } .sure .line { background: #0b0908; }
+
+  #ui { position: fixed; inset: 0; pointer-events: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #ui > * { transition: opacity .18s; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
+  #ui.dim > :not(.prog, .next, .runs) { opacity: .3; } #ui.asking .prog { visibility: hidden; } #ui.peeling > * { display: none; }
   .colors { position: absolute; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; }
   .colors button { width: 54px; height: 54px; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer; touch-action: manipulation; }
   .colors i { width: 32px; height: 32px; border-radius: 50%; box-shadow: 0 0 0 1px #777; }
   .colors [aria-checked=true] i { box-shadow: 0 0 0 3px #0b0908, 0 0 0 5px #fff; }
-  .prog { position: absolute; left: 50%; top: calc(16px + env(safe-area-inset-top)); transform: translateX(-50%); width: min(270px, 60vw); text-align: center; text-shadow: 0 1px 3px #000; pointer-events: none !important; }
+  .prog { position: absolute; left: 50%; top: calc(16px + env(safe-area-inset-top)); transform: translateX(-50%); width: min(270px, 58vw); text-align: center; text-shadow: 0 1px 3px #000; pointer-events: none !important; }
   .prog div { display: flex; gap: 5px; } .prog i { flex: 1; height: 8px; background: #6e6a65; position: relative; transition: flex-grow .3s; } .prog i.now { flex-grow: 3; } .prog i::after { content: ""; position: absolute; inset: 0; background: #E5381B; transform: scaleX(var(--v)); transform-origin: left; } .prog i.done::after { background: #fff; }
   .prog strong { display: inline-block; margin-top: 10px; font-size: 40px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; }
-    .prog span { display: block; margin-top: 4px; font-size: 14px; line-height: 1.3; }
+  .prog span { display: block; margin-top: 4px; font-size: 14px; line-height: 1.3; }
   .pop { animation: pop .5s cubic-bezier(.2, 1.6, .4, 1); } @keyframes pop { 0% { transform: scale(1); } 35% { transform: scale(1.6); } 100% { transform: scale(1); } }
-  #ui.peeling > :not(.mute) { display: none; }
-  .mute { position: absolute; left: calc(8px + env(safe-area-inset-left)); top: calc(8px + env(safe-area-inset-top)); width: 48px; height: 48px; border: 0; padding: 0; background: none; display: grid; place-items: center; cursor: pointer; filter: drop-shadow(0 0 3px #000) drop-shadow(0 0 1px #000); }
-  .mute[aria-pressed=true] .on, .mute[aria-pressed=false] .off { display: none; }
-  [hidden] { display: none !important; }
-  button { font-family: inherit; font-size: 16px; font-weight: 600; line-height: 1; color: #fff; }
-  .text, .solid, .accent, .line { height: 48px; padding: 0 20px; border: 0; background: none; cursor: pointer; touch-action: manipulation; border-radius: 2px; }
-  .solid { background: #fff; color: #0b0908; }
-  .accent { background: #E5381B; }
-  .line { box-shadow: inset 0 0 0 1px #999; }
-  button:disabled { opacity: .35; cursor: default; }
-  .undo { position: absolute; bottom: calc(88px + env(safe-area-inset-bottom)); }
-  .undo { left: calc(12px + env(safe-area-inset-left)); }
+  .undo { position: absolute; bottom: calc(88px + env(safe-area-inset-bottom)); left: calc(12px + env(safe-area-inset-left)); }
   .next { position: absolute; bottom: calc(88px + env(safe-area-inset-bottom)); right: calc(16px + env(safe-area-inset-right)); }
-  .runs { position: absolute; right: calc(16px + env(safe-area-inset-right)); top: calc(8px + env(safe-area-inset-top)); height: 48px; display: flex; align-items: center; gap: 8px; color: #E5381B; font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; pointer-events: none !important; }
+  .runs { position: absolute; right: calc(18px + env(safe-area-inset-right)); top: calc(60px + env(safe-area-inset-top)); height: 32px; display: flex; align-items: center; gap: 8px; color: #E5381B; font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; pointer-events: none !important; }
+
   #result { position: fixed; left: 0; right: 0; bottom: 0; box-sizing: border-box; background: #0b0908; border-top: 3px solid #E5381B; padding: 20px 20px calc(20px + env(safe-area-inset-bottom)); }
   .head { display: flex; align-items: center; gap: 20px; }
   .grade { font-size: 104px; line-height: .8; font-weight: 800; color: #E5381B; }
   .quip { margin: 0; font-size: 19px; line-height: 1.45; font-weight: 600; text-wrap: balance; } .sub { margin: 6px 0 0; color: #aaa; font-variant-numeric: tabular-nums; }
   #result dl { margin: 20px 0; } #result dl div { display: flex; justify-content: space-between; padding: 7px 0; border-top: 1px solid #333; }
   #result dt { color: #aaa; } #result dd { margin: 0; font-variant-numeric: tabular-nums; }
-  .acts { display: flex; gap: 12px; } .acts button { flex: 1; padding: 0 8px; }
-  @media (min-width: 900px) {
-    .undo { bottom: calc(23px + env(safe-area-inset-bottom)); } .undo { left: calc(50% - 262px); } .next { bottom: calc(23px + env(safe-area-inset-bottom)); right: calc(50% - 300px); }
-    #result { left: auto; top: 0; width: 380px; border-top: 0; border-left: 3px solid #E5381B; padding: 40px 32px; display: flex; flex-direction: column; justify-content: center; }
-    #result dl { margin: 32px 0; } .grade { font-size: 140px; } .head { flex-direction: column; align-items: flex-start; gap: 32px; }
+  .acts { display: flex; gap: 10px; } .acts button { flex: 1; padding: 0 6px; white-space: nowrap; }
+  /* 橫式：進度移到左上，成績放右邊，中間整片留給車 */
+  @media (min-aspect-ratio: 9/10) {
+    .prog { left: calc(68px + env(safe-area-inset-left)); transform: none; width: 200px; text-align: left; } .prog strong { font-size: 32px; margin-top: 9px; } .prog span { display: inline-block; margin: 0 0 0 10px; }
+    #result { left: auto; top: 0; width: calc(340px + env(safe-area-inset-right)); border-top: 0; border-left: 3px solid #E5381B; padding: 20px calc(20px + env(safe-area-inset-right)) 20px 20px; display: flex; flex-direction: column; overflow-y: auto; }
+    .head { margin-top: auto; } .grade { font-size: 84px; } .quip { font-size: 17px; } #result dl { margin: 14px 0; } #result dl div { padding: 5px 0; } .acts { margin-bottom: auto; }
   }
+  /* 手機橫放：顏色排左邊，按鈕排右邊 */
+  @media (min-aspect-ratio: 9/10) and (max-height: 599px) {
+    .colors { left: calc(8px + env(safe-area-inset-left)); top: calc(60px + env(safe-area-inset-top)); bottom: auto; transform: none; flex-direction: column; } .colors button { width: 48px; height: min(48px, calc((100vh - 68px) / 6)); } .colors i { width: 28px; height: 28px; }
+    .next { bottom: calc(16px + env(safe-area-inset-bottom)); } .undo { left: auto; right: calc(8px + env(safe-area-inset-right)); bottom: calc(72px + env(safe-area-inset-bottom)); }
+  }
+  @media (min-aspect-ratio: 9/10) and (min-height: 600px) {
+    .undo { bottom: calc(23px + env(safe-area-inset-bottom)); left: calc(50% - 262px); } .next { bottom: calc(23px + env(safe-area-inset-bottom)); right: calc(50% - 300px); }
+    #result { width: 380px; padding: 72px 32px 40px; } #result dl { margin: 32px 0; } #result dl div { padding: 7px 0; } .grade { font-size: 140px; } .quip { font-size: 19px; } .head { flex-direction: column; align-items: flex-start; gap: 32px; }
+  }
+
   #hint { position: fixed; left: 50%; top: 45%; width: 64px; pointer-events: none; animation: swipe 2.2s ease-in-out infinite; }
-  #hint.peel { animation-name: pull; } @keyframes pull { 0% { transform: translate(-32px, -190px); opacity: 0; } 18% { opacity: 1; } 78% { opacity: 1; } 100% { transform: translate(-32px, 130px); opacity: 0; } }
+  #hint.peel { animation-name: pull; } #hint.side { animation-name: pull-side; }
+  @keyframes pull { 0% { transform: translate(-32px, -190px); opacity: 0; } 18% { opacity: 1; } 78% { opacity: 1; } 100% { transform: translate(-32px, 130px); opacity: 0; } }
+  @keyframes pull-side { 0% { transform: translate(-170px, 0); opacity: 0; } 18% { opacity: 1; } 78% { opacity: 1; } 100% { transform: translate(100px, 0); opacity: 0; } }
   @keyframes swipe { 0% { transform: translate(-120px, 6px); opacity: 0; } 18% { opacity: 1; } 78% { opacity: 1; } 100% { transform: translate(60px, 34px); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { #hint { animation: none; } }
-  :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   #ring { position: fixed; left: 0; top: 0; width: 100px; height: 100px; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .15s; }
   #ring circle { fill: none; stroke: #fff; stroke-width: 1.25; opacity: .75; vector-effect: non-scaling-stroke; } #ring.hot circle { stroke: #E5381B; stroke-width: 3; opacity: 1; }
-  #fatal { position: fixed; inset: auto 16px 16px; }
+  #fatal { margin: 0; font-size: 16px; font-weight: 600; }
 </style>
+<script>
+  // 主程式沒載到（斷線、檔案更新到一半）時，標題底下要說清楚
+  addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') fatal('載入失敗，檢查網路後重新整理。'); }, true);
+  function fatal(text) { var p = document.createElement('p'); p.id = 'fatal'; p.setAttribute('role', 'alert'); p.textContent = text; document.querySelector('.deck').replaceChildren(p); }
+</script>
 </head>
 <body>
 <canvas id="view" aria-label="插在握把上的模型車，按住拖曳噴漆，噴滿一面就換下一面，五面噴完撕掉膠帶"></canvas>
 <svg id="ring" viewBox="0 0 100 100" overflow="visible" aria-hidden="true"><circle cx="50" cy="50" r="50"/></svg>
-<div id="ui"></div>
+<div id="ui" hidden></div>
+<main id="home">
+  <h1 aria-label="1:64 噴漆工坊">
+    <svg viewBox="0 0 168 66" fill="#fff" aria-hidden="true"><path d="M14 0H27V60H11V17L0 27V14zM73 0H82.500V37H79V47H82.500V60H73L63 50V10zM85.500 0H103V15H85.500zM85.500 24H95L105 34V50L95 60H85.500V47H91V37H85.500zM112 0H128V30H139.500V45H112zM142.500 0H158.500V60H142.500zM161.500 30H168V45H161.500z"/><path fill="#E5381B" d="M45 9a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM37 43a8 8 0 1 1 16 0c0 5-4.500 5.500-4.500 10V61.500a3.500 3.500 0 0 1-7 0V53c0-4.500-4.500-5-4.500-10z"/></svg>
+    <span aria-hidden="true">噴漆工坊</span>
+  </h1>
+  <section class="deck">
+    <div class="name" aria-live="polite"><b></b><span></span><em hidden></em></div>
+    <div class="cars" role="radiogroup" aria-label="選一台車"></div>
+    <button class="accent go" disabled>載入中</button>
+  </section>
+</main>
+<div id="top"></div>
 <svg id="hint" hidden viewBox="0 0 48 60" fill="#0b0908" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M16 34V8a5 5 0 0 1 10 0v18l13 3.5a6 6 0 0 1 4.4 7L41 49a10 10 0 0 1-10 8h-7a11 11 0 0 1-9-4.600L5.500 40a4.500 4.500 0 0 1 7-5.500L16 38z"/></svg>
 <section id="result" hidden aria-label="成績" aria-live="polite"></section>
 <script type="module" src="/src/main.ts"></script>

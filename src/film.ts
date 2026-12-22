@@ -44,7 +44,10 @@ export class Film {
   private wetFor = 0;
   private dryDebt = 0;
   /** 給材質用，永遠指向最新的貼圖 */
-  readonly uniforms = { tFilm: { value: this.rt[0].textures[0] }, tPaint: { value: this.rt[0].textures[1] }, tDrip: { value: null as THREE.Texture | null }, tPeel: { value: null as THREE.Texture | null }, tRegion: { value: null as THREE.Texture | null } };
+  /** 每個貼圖點的車身座標（w = 1 有車殼、0.5 島外補的邊）、法線、橘皮紋路。換車時重算 */
+  private pos = dataTexture(new Float32Array(FILM_SIZE ** 2 * 4), THREE.RGBAFormat, THREE.FloatType); private nrm = dataTexture(new Uint8Array(FILM_SIZE ** 2 * 4), THREE.RGBAFormat, THREE.UnsignedByteType);
+  private rough = dataTexture(new Uint8Array(FILM_SIZE ** 2), THREE.RedFormat, THREE.UnsignedByteType, THREE.LinearFilter);
+  readonly uniforms = { tFilm: { value: this.rt[0].textures[0] }, tPaint: { value: this.rt[0].textures[1] }, tDrip: { value: null as THREE.Texture | null }, tPeel: { value: this.rough }, tRegion: { value: null as THREE.Texture | null } };
 
   // 這一格的漆滴：R 痕跡高度 G 漆色編號 B 圓珠高度（只顯示、不留下） A 濕度
   private dripRt = new THREE.WebGLRenderTarget(FILM_SIZE, FILM_SIZE, { type: THREE.HalfFloatType, depthBuffer: false });
@@ -61,16 +64,15 @@ export class Film {
   });
 
   /** 每一格附近的幾個取樣點與權重（-1 = 這格沒有車殼，或整局都看不到），第一個是最近的 */
-  private near: { id: Int16Array; w: Float32Array };
+  private near = { id: new Int16Array(MAP * MAP * NEAR).fill(-1), w: new Float32Array(MAP * MAP * NEAR) };
   /** 這一面的範圍：R 補滿的權重 G 要玩家噴的地方；最後補滿時每一格該是哪個漆色 */
   private region = mapTexture(THREE.RGFormat, THREE.LinearFilter); private left = mapTexture(THREE.RedFormat, THREE.NearestFilter);
 
-  constructor(private renderer: THREE.WebGLRenderer, private body: THREE.Mesh, car: THREE.Object3D, private samples: Samples) {
-    const { pos, nrm, peel } = bake(body.geometry);
+  constructor(private renderer: THREE.WebGLRenderer, private samples: Samples) {
+    const { pos, nrm } = this;
     this.dripMesh = this.buildDripPass(pos);
-    this.near = nearestSample(pos.image.data as Float32Array, nrm.image.data as Uint8Array, samples);
     this.gatherMat = this.buildGather(pos);
-    this.uniforms.tDrip.value = this.dripRt.texture; this.uniforms.tPeel.value = peel; this.uniforms.tRegion.value = this.region;
+    this.uniforms.tDrip.value = this.dripRt.texture; this.uniforms.tRegion.value = this.region;
     const v3 = () => Array.from({ length: MAX_SPOTS }, () => new THREE.Vector3());
     this.sim = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
@@ -171,8 +173,19 @@ export class Film {
     });
     this.quad = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2), this.sim);
     this.quad.frustumCulled = false;
-    car.traverse((o) => o.layers.enable(1)); // 可見度圖只畫車
     this.clear();
+  }
+
+  private body!: THREE.Mesh;
+  /** 換一台車，取樣點要先備好（Drips.load）。一樣切成小段，全部跑完才能噴 */
+  *load(body: THREE.Mesh, car: THREE.Object3D) {
+    this.body = body;
+    car.traverse((o) => o.layers.enable(1)); // 可見度圖只畫車
+    const pos = this.pos.image.data as Float32Array, nrm = this.nrm.image.data as Uint8Array;
+    yield* bake(body.geometry, pos, nrm, this.rough.image.data as Uint8Array);
+    yield* nearestSample(pos, nrm, this.samples, this.near);
+    this.pos.needsUpdate = this.nrm.needsUpdate = this.rough.needsUpdate = true;
+    this.loadGather();
   }
 
   clear() {
@@ -258,15 +271,17 @@ export class Film {
   }
 
   // ---------- 讀回取樣點 ----------
-  private gatherRt!: THREE.WebGLRenderTarget; private gatherMat: THREE.ShaderMaterial;
-  private buildGather(pos: THREE.Texture) {
-    const { uv, n } = this.samples, h = Math.ceil(n / GATHER_W), at = new Float32Array(GATHER_W * h * 4);
+  private gatherRt = new THREE.WebGLRenderTarget(GATHER_W, 1, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); private gatherMat: THREE.ShaderMaterial;
+  private loadGather() {
+    const { uv, n } = this.samples, h = Math.ceil(n / GATHER_W), at = new Float32Array(GATHER_W * h * 4), t = this.gatherMat.uniforms.tUv;
     for (let i = 0; i < n; i++) { at[i * 4] = uv[i * 2]; at[i * 4 + 1] = uv[i * 2 + 1]; }
-    const tUv = new THREE.DataTexture(at, GATHER_W, h, THREE.RGBAFormat, THREE.FloatType); tUv.needsUpdate = true;
-    this.gatherRt = new THREE.WebGLRenderTarget(GATHER_W, h, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    t.value?.dispose(); t.value = new THREE.DataTexture(at, GATHER_W, h, THREE.RGBAFormat, THREE.FloatType); t.value.needsUpdate = true;
+    this.gatherRt.setSize(GATHER_W, h);
+  }
+  private buildGather(pos: THREE.Texture) {
     return new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
-      uniforms: { tState: { value: null }, tPos: { value: pos }, tUv: { value: tUv }, uMax: { value: 4 } },
+      uniforms: { tState: { value: null }, tPos: { value: pos }, tUv: { value: null as THREE.DataTexture | null }, uMax: { value: 4 } },
       vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }',
       // 一個取樣點代表約 11 個貼圖點寬，取一小圈平均，顆粒才不會讓數字亂跳
       fragmentShader: `precision highp float; precision highp sampler2D; uniform sampler2D tState, tPos, tUv; uniform float uMax; out vec4 o;
@@ -396,11 +411,12 @@ export class Film {
 }
 
 /** 把車身座標、法線畫到 UV 上，島邊往外補 4px，貼圖內插時不會在接縫露底 */
-function bake(geo: THREE.BufferGeometry) {
+function* bake(geo: THREE.BufferGeometry, pos: Float32Array, bytes: Uint8Array, grain: Uint8Array) {
   const S = FILM_SIZE, P = geo.attributes.position, N = geo.attributes.normal, U = geo.attributes.uv, idx = geo.index!;
-  const pos = new Float32Array(S * S * 4), nrm = new Float32Array(S * S * 3);
+  const nrm = new Float32Array(S * S * 3); pos.fill(0); grain.fill(0);
   const p: number[] = [0, 0, 0], n: number[] = [0, 0, 0];
   for (let t = 0; t < idx.count; t += 3) {
+    if (t % 6000 === 0) yield;
     const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2);
     const ax = U.getX(a) * S, ay = U.getY(a) * S, bx = U.getX(b) * S, by = U.getY(b) * S, cx = U.getX(c) * S, cy = U.getY(c) * S;
     const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
@@ -422,7 +438,7 @@ function bake(geo: THREE.BufferGeometry) {
   }
   for (let ring = 0; ring < 4; ring++) {
     const fresh: number[] = [];
-    for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
+    for (let y = 1; y < S - 1; y++) for (let x = (y % 128 ? 1 : (yield, 1)); x < S - 1; x++) {
       const o = y * S + x;
       if (pos[o * 4 + 3]) continue;
       let m = 0; p.fill(0); n.fill(0);
@@ -439,22 +455,18 @@ function bake(geo: THREE.BufferGeometry) {
       pos.set([fresh[i + 1], fresh[i + 2], fresh[i + 3], 0.5], o * 4); nrm.set([fresh[i + 4], fresh[i + 5], fresh[i + 6]], o * 3);
     }
   }
-  const bytes = new Uint8Array(S * S * 4);
   for (let o = 0; o < S * S; o++) {
+    if (o % 131072 === 0) yield;
     const l = Math.hypot(nrm[o * 3], nrm[o * 3 + 1], nrm[o * 3 + 2]) || 1;
     for (let k = 0; k < 3; k++) bytes[o * 4 + k] = Math.round((nrm[o * 3 + k] / l) * 127.5 + 127.5);
   }
-  const make = (d: Float32Array | Uint8Array, type: THREE.TextureDataType) => {
-    const t = new THREE.DataTexture(d as Float32Array<ArrayBuffer>, S, S, THREE.RGBAFormat, type);
-    t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true;
-    return t;
-  };
   // 橘皮的紋路：以車身座標算 3D 雜訊，跨接縫也連續
-  const grain = new Uint8Array(S * S);
-  for (let o = 0; o < S * S; o++) if (pos[o * 4 + 3]) grain[o] = 255 * (0.65 * noise(pos[o * 4] * 92, pos[o * 4 + 1] * 92, pos[o * 4 + 2] * 92) + 0.35 * noise(pos[o * 4] * 175 + 9, pos[o * 4 + 1] * 175, pos[o * 4 + 2] * 175));
-  const peel = new THREE.DataTexture(grain, S, S, THREE.RedFormat, THREE.UnsignedByteType);
-  peel.minFilter = peel.magFilter = THREE.LinearFilter; peel.needsUpdate = true;
-  return { pos: make(pos, THREE.FloatType), nrm: make(bytes, THREE.UnsignedByteType), peel };
+  for (let o = 0; o < S * S; o++) if (o % 16384 === 0) yield; else if (pos[o * 4 + 3]) grain[o] = 255 * (0.65 * noise(pos[o * 4] * 92, pos[o * 4 + 1] * 92, pos[o * 4 + 2] * 92) + 0.35 * noise(pos[o * 4] * 175 + 9, pos[o * 4 + 1] * 175, pos[o * 4 + 2] * 175));
+}
+function dataTexture(d: Float32Array | Uint8Array, format: THREE.PixelFormat, type: THREE.TextureDataType, filter: THREE.MagnificationTextureFilter = THREE.NearestFilter) {
+  const t = new THREE.DataTexture(d as Float32Array<ArrayBuffer>, FILM_SIZE, FILM_SIZE, format, type);
+  t.minFilter = t.magFilter = filter; t.needsUpdate = true;
+  return t;
 }
 
 /** 3D 值雜訊 0..1 */
@@ -476,12 +488,13 @@ function mapTexture(format: THREE.PixelFormat, filter: THREE.MagnificationTextur
 }
 
 /** 範圍圖的每一格對到附近的取樣點，距離加權讓數值平滑。尾翼上下兩面很近，法線方向不同的要罰分。 */
-function nearestSample(pos: Float32Array, nrm: Uint8Array, s: Samples) {
+function* nearestSample(pos: Float32Array, nrm: Uint8Array, s: Samples, { id, w }: { id: Int16Array; w: Float32Array }) {
   const S = FILM_SIZE, step = S / MAP, G = 0.07, grid = new Map<number, number[]>();
   const key = (x: number, y: number, z: number) => ((x + 64) << 14) | ((y + 64) << 7) | (z + 64), cell = (v: number) => Math.floor(v / G);
   for (let i = 0; i < s.n; i++) { const k = key(cell(s.pos[i * 3]), cell(s.pos[i * 3 + 1]), cell(s.pos[i * 3 + 2])), l = grid.get(k); if (l) l.push(i); else grid.set(k, [i]); }
-  const id = new Int16Array(MAP * MAP * NEAR).fill(-1), w = new Float32Array(MAP * MAP * NEAR), bestD = new Float64Array(NEAR + 1), bestI = new Int32Array(NEAR + 1);
-  for (let my = 0; my < MAP; my++) for (let mx = 0; mx < MAP; mx++) {
+  id.fill(-1); w.fill(0);
+  const bestD = new Float64Array(NEAR + 1), bestI = new Int32Array(NEAR + 1);
+  for (let my = 0; my < MAP; my++) for (let mx = (my % 4 ? 0 : (yield, 0)); mx < MAP; mx++) {
     let o = -1;
     for (let k = 0; k < step * step && o < 0; k++) { const j = (k + (step * step) / 2 + step / 2) % (step * step), q = (my * step + Math.floor(j / step)) * S + mx * step + (j % step); if (pos[q * 4 + 3]) o = q; }
     if (o < 0) continue;
@@ -500,5 +513,4 @@ function nearestSample(pos: Float32Array, nrm: Uint8Array, s: Samples) {
     const far = Math.min(bestD[NEAR], 0.12) + 1e-6, at = (my * MAP + mx) * NEAR;
     for (let k = 0; k < NEAR && bestI[k] >= 0; k++) { id[at + k] = bestI[k]; w[at + k] = Math.max(k ? 0 : 1e-4, 1 - bestD[k] / far) ** 2; }
   }
-  return { id, w };
 }

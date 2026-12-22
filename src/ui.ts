@@ -5,8 +5,8 @@ import type { Review } from './review';
 export const NEAR = 5, FAR = 25;
 
 /** 顏色列、進度、噴點圈 */
-export function buildUi(on: { color(i: number): void; distance(cm: number): void; mute(v: boolean): void; undo(): void; next(): void; save(): void; again(): void }, muted: boolean) {
-  const ui = document.getElementById('ui')!;
+export function buildUi(on: { color(i: number): void; distance(cm: number): void; mute(v: boolean): void; undo(): void; next(): void; save(): void; again(): void; home(): void; painted(): boolean }, muted: boolean) {
+  const ui = document.getElementById('ui')!, top = document.getElementById('top')!;
   const bar = document.createElement('div'); bar.className = 'colors'; bar.setAttribute('role', 'radiogroup'); bar.setAttribute('aria-label', '漆色');
   const buttons = COLORS.map((c, i) => {
     const b = document.createElement('button');
@@ -35,6 +35,14 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
   const button = (text: string, cls: string, fn: () => void) => {
     const b = document.createElement('button'); b.className = cls; b.textContent = text; b.onclick = fn; return b;
   };
+  // 回首頁：已經噴了漆就先問一聲
+  const back = button('', 'back', () => { if (on.painted()) ask(true); else on.home(); });
+  back.setAttribute('aria-label', '回首頁'); back.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"><path d="M14.500 4.500 7 12l7.500 7.500"/></svg>';
+  const sure = document.createElement('div'); sure.className = 'sure'; sure.setAttribute('role', 'group'); sure.setAttribute('aria-label', '放棄這台？'); sure.hidden = true;
+  const say = document.createElement('span'); say.textContent = '放棄這台？';
+  const drop = button('放棄', 'accent', () => { ask(false); on.home(); }), stay = button('繼續噴', 'line', () => ask(false)); sure.append(say, drop, stay);
+  function ask(v: boolean) { sure.hidden = !v; back.hidden = v; ui.classList.toggle('asking', v); if (v) stay.focus({ preventScroll: true }); }
+  top.append(back, sure, mute);
   const undo = button('復原', 'text undo', on.undo);
   undo.setAttribute('aria-label', '復原上一筆');
   const next = button('這面好了', 'accent next', on.next); next.hidden = true;
@@ -43,14 +51,16 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
   runs.innerHTML = '<svg viewBox="0 0 16 22" width="16" height="22" aria-hidden="true"><path d="M8 0c3 6 7 9 7 14a7 7 0 0 1-14 0C1 9 5 6 8 0z" fill="currentColor"/></svg><b></b>';
   const runCount = runs.lastElementChild as HTMLElement;
   const replay = (el: HTMLElement) => { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); };
-  ui.append(bar, prog, mute, undo, next, runs);
+  ui.append(bar, prog, undo, next, runs);
 
   const panel = document.getElementById('result')!;
-  const save = button('存成品圖', 'accent', on.save), again = button('再噴一台', 'line', on.again);
-  const acts = document.createElement('div'); acts.className = 'acts'; acts.append(save, again);
+  const save = button('存成品圖', 'accent', on.save), again = button('再噴一台', 'line', on.again), other = button('換車', 'line', on.home);
+  const acts = document.createElement('div'); acts.className = 'acts'; acts.append(save, again, other);
 
-  addEventListener('wheel', (e) => { if (!(e.target as Element).closest('#dbg')) setDistance(cm + Math.sign(e.deltaY) * 0.7); }, { passive: true });
+  addEventListener('wheel', (e) => { if (!ui.hidden && !(e.target as Element).closest('#dbg')) setDistance(cm + Math.sign(e.deltaY) * 0.7); }, { passive: true });
   addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !back.hidden) { back.click(); return; }
+    if (e.key === 'Escape' && !sure.hidden) { ask(false); return; }
     if (ui.hidden) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!undo.disabled) on.undo(); return; }
     if (e.key === 'Enter' && !next.hidden && !(e.target instanceof HTMLButtonElement)) { on.next(); return; }
@@ -71,7 +81,7 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
     },
     canUndo(v: boolean) { undo.disabled = !v; },
     /** 手勢提示，碰到就消失 */
-    hint(kind: 'spray' | 'peel') { hint.setAttribute('class', kind); hint.removeAttribute('hidden'); },
+    hint(kind: 'spray' | 'peel' | 'peel side') { hint.setAttribute('class', kind); hint.removeAttribute('hidden'); },
     progress(i: number, total: number, v: number) {
       while (cells.children.length < total) cells.append(document.createElement('i'));
       [...cells.children].forEach((c, k) => { (c as HTMLElement).style.setProperty('--v', String(k < i ? 1 : k === i ? v : 0)); c.className = k < i || v >= 1 && k === i ? 'done' : k === i ? 'now' : ''; });
@@ -91,7 +101,10 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
     },
     /** 撕膠帶時只留靜音 */
     peeling(v: boolean) { ui.classList.toggle('peeling', v); },
-    playing(v: boolean) { ui.hidden = !v; if (v) panel.hidden = true; },
+    playing(v: boolean) { ui.hidden = !v; ask(false); panel.hidden = true; if (v) setDistance(tuning.startDistance); },
+    /** 首頁沒有上一頁 */
+    canLeave(v: boolean) { ask(false); back.hidden = !v; },
+    panelSize() { return panel.getBoundingClientRect(); },
     /** 顯示成績，回傳面板尺寸讓鏡頭避開 */
     result(r: Review) {
       const el = (tag: string, cls: string, text: string) => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
@@ -108,6 +121,6 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
       return panel.getBoundingClientRect();
     },
     saveReady() { save.disabled = false; },
-    spraying(v: boolean) { ui.classList.toggle('dim', v); },
+    spraying(v: boolean) { if (v && !sure.hidden) ask(false); ui.classList.toggle('dim', v); top.classList.toggle('dim', v); }, // 問要不要放棄時直接繼續噴 = 不放棄
   };
 }

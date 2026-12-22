@@ -1,5 +1,5 @@
 // 一次跑一個案例：node tests/cases.cjs <案例> [尺寸] [種子]。用真的 GPU 漆膜，最後印一行 JSON。
-const { open } = require('./bot.cjs');
+const { open, CARS } = require('./bot.cjs');
 
 /** 不同技術的玩家，怎麼噴一面 */
 const PLAYERS = {
@@ -16,8 +16,8 @@ const PLAYERS = {
 };
 
 /** 整局：五面、撕膠帶、成績 */
-async function game(player, size, seed) {
-  const g = await open(size, { seed }), out = { start: [], seconds: [], points: [], drift: [], after: [] };
+async function game(player, size, seed, car) {
+  const g = await open(size, { seed, car }), out = { start: [], seconds: [], points: [], drift: [], after: [] };
   for (let sec = 0; sec < 5; sec++) {
     const r = await g.run(([sec, spray]) => {
       bot.arrive(sec);
@@ -49,7 +49,7 @@ async function peel(size, seed) {
     const roll = (dir, n) => { for (; n > 0; n--) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: dir * 100, bubbles: true })); };
     const wheel = (to) => { roll(-1, 60); roll(1, to === 25 ? 60 : 11); }; // 先滾到最近（5 公分）再往外
     const one = (during, atEnd) => {
-      __spray.again(); bot.arrive(0); wheel(during);
+      bot.again(); bot.arrive(0); wheel(during);
       bot.rows({ gap: 1.4, speed: 8 }); for (let n = 0; !bot.ready() && n < 60; n++) bot.touchUp(1, 0.9);
       wheel(atEnd); bot.f(2); bot.press(); const m = __spray.mine(); let p = 0, n = 0; for (let i = 0; i < m.length; i += 4) if (m[i] >= 0.1) { n++; p += m[i + 2]; }
       return +(p / n).toFixed(3);
@@ -75,6 +75,20 @@ async function quality(size, seed) {
   r.errors = [...new Set(g.errors)].slice(0, 5); await g.close(); return r;
 }
 
+/** 每台車：UV 不重疊、島距夠、只有車殼能上漆；連續換車後資料都換成新的那台 */
+async function cars(size) {
+  const g = await open(size, { home: true, fast: true }), r = { cars: {} };
+  for (const [i, id] of CARS.entries()) {
+    r.cars[id] = await g.run(async (i) => {
+      await bot.pick(i); let n = 0; while (bot.st().busy && n++ < 3000) bot.f();
+      const s = __spray, u = s.uvOf(), parts = new Set(), P = ['body', 'glass', 'lights', 'wheels', 'trim']; s.car().root.traverse((o) => { if (!o.isMesh) return; while (o && !P.includes(o.name)) o = o.parent; parts.add(o ? o.name : '沒有名字'); }); let far = 0; const b = s.car().body.geometry; b.computeBoundingBox();
+      for (let k = 0; k < s.drips.n * 3; k++) { const v = s.drips.pos[k], a = 'xyz'[k % 3]; if (v < b.boundingBox.min[a] - 1e-3 || v > b.boundingBox.max[a] + 1e-3) far++; }
+      return { car: bot.st().car, name: document.querySelector('.name b').textContent, overlap: u.overlapPx, gap: u.minGapPx, outside: u.outside, points: s.drips.n, far, parts: [...parts].sort().join() };
+    }, i);
+  }
+  r.errors = [...new Set(g.errors)].slice(0, 5); await g.close(); return r;
+}
+
 /** 直接餵假的漆膜給評分：四個等級都要給得出來 */
 async function marks(size) {
   const g = await open(size, { fast: true });
@@ -89,5 +103,5 @@ async function marks(size) {
   r.errors = [...new Set(g.errors)].slice(0, 5); await g.close(); return r;
 }
 
-const [, , name, size = 'phone', seed = '1'] = process.argv;
-({ peel, quality, marks }[name]?.(size, +seed) ?? game(name, size, +seed)).then((r) => console.log(JSON.stringify({ name, size, seed: +seed, ...r })), (e) => { console.log(JSON.stringify({ name, size, seed: +seed, crash: e.message.slice(0, 400) })); process.exit(1); });
+const [, , name, size = 'phone', seed = '1', car = 'r9'] = process.argv;
+({ peel, quality, marks, cars }[name]?.(size, +seed) ?? game(name, size, +seed, car)).then((r) => console.log(JSON.stringify({ name, size, seed: +seed, car, ...r })), (e) => { console.log(JSON.stringify({ name, size, seed: +seed, crash: e.message.slice(0, 400) })); process.exit(1); });

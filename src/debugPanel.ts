@@ -4,7 +4,7 @@ import { ranges, tuning, type TuningKey } from './tuning';
 export function openDebugPanel(changed: () => void, info: () => string) {
   const css = document.createElement('style');
   css.textContent = `
-    #dbg{position:fixed;top:8px;right:8px;width:236px;max-height:46vh;overflow:auto;background:#111;border:1px solid #444;padding:8px 10px;font-size:12px;box-sizing:border-box}
+    #dbg{position:fixed;top:60px;right:8px;width:236px;max-height:46vh;overflow:auto;background:#111;border:1px solid #444;padding:8px 10px;font-size:12px;box-sizing:border-box}
     #dbg.shut{width:auto}#dbg.shut>:not(header){display:none}
     #dbg header,#dbg label span{display:flex;justify-content:space-between;align-items:center;gap:8px}
     #dbg button{min-height:44px;background:#222;color:#fff;border:1px solid #555;padding:0 12px;font:inherit}

@@ -52,12 +52,17 @@ export class Sound {
   }
 
   /** 噴槍按鈕：按下比放開清楚一點 */
-  click(down: boolean) {
+  click(down: boolean) { this.knock(0, down ? 1900 : 1250, 3, down ? 0.32 : 0.2, 0.028); }
+  /** 轉盤的棘輪，v 是轉多快（0..1） */
+  tick(v: number) { this.knock(0, 1500 + 1300 * v, 6, 0.1 + 0.12 * v, 0.02); }
+  /** 搖漆罐：鋼珠在罐子裡來回敲 */
+  shake() { for (let i = 0; i < 8; i++) this.knock(0.02 + (i >> 1) * 0.15 + (i & 1) * 0.055 + Math.random() * 0.012, (i & 1 ? 3300 : 2700) + Math.random() * 300, 9, i & 1 ? 0.5 : 0.8, 0.05); }
+  private knock(delay: number, freq: number, q: number, vol: number, len: number) {
     if (!this.ctx) return;
-    const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = this.noise; f.type = 'bandpass'; f.frequency.value = down ? 1900 : 1250; f.Q.value = 3;
-    g.gain.setValueAtTime(down ? 0.32 : 0.2, t); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.028);
-    s.connect(f).connect(g).connect(this.out); s.start(t, Math.random()); s.stop(t + 0.04);
+    const c = this.ctx, t = c.currentTime + delay, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noise; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + len);
+    s.connect(f).connect(g).connect(this.out); s.start(t, Math.random()); s.stop(t + len + 0.01);
   }
 
   /** 一塊完成：一次比一次高的清脆鈴聲。steps 給多個音就是和弦琶音 */

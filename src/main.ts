@@ -1,84 +1,114 @@
 import * as THREE from 'three';
 import { Post } from './post'; // 先載入：會改寫 three 的著色器片段
-import { loadCar } from './carModel';
+import { loadCar, type CarModel } from './carModel';
 import { CarControl } from './carControl';
 import { bindInput } from './input';
-import { buildStage, PIVOT_Y } from './stage';
+import { buildStage } from './stage';
 import { Film, CM, type Spot } from './film';
-import { Tapes } from './tape';
+import { Tapes, type Look } from './tape';
 import { glow, paintMaterial, syncPaintTuning } from './paintMaterial';
 import { Mist } from './mist';
 import { Drips } from './drips';
 import { Sound } from './sound';
 import { buildUi } from './ui';
+import { buildHome } from './home';
 import { COLORS } from './colors';
 import { judge, type Review } from './review';
 import { CARD, drawCard, saveCard } from './card';
-import { TILT as TILT_DEG, viewBox, views } from './views';
+import { TILT as TILT_DEG, frameOf, viewBox, views } from './views';
+import { fitCar, measure, type Shape } from './framing';
+import { best, keepBest, lastCar, setLastCar } from './records';
+import { CARS } from './names';
 import { tuning } from './tuning';
 
 const debug = new URLSearchParams(location.search).get('debug') === '1' || location.hash === '#debug';
 const D = Math.PI / 180;
 
 async function boot() {
+  let pick = (_: number) => {}, start = () => {}; // 3D 還沒好之前，先讓車單出來
+  const home = buildHome({ pick: (i) => pick(i), start: () => start() });
   const canvas = document.getElementById('view') as HTMLCanvasElement;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  const gl = canvas.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' });
+  if (!gl) return fatal('這個瀏覽器不支援 WebGL2，換一個瀏覽器或更新系統試試。');
+  const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: false, powerPreference: 'high-performance' });
   const stage = buildStage(renderer);
   const post = new Post(renderer);
   const camera = new THREE.PerspectiveCamera(26, 1, 0.5, 40);
   const control = new CarControl();
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const car = await loadCar();
-  car.root.position.y = -PIVOT_Y;
-  stage.mount.add(car.root);
-  car.root.updateWorldMatrix(true, true); // 下面要用各零件的實際位置合併外形
   const sound = new Sound();
-  const drips = new Drips(car.body, car.root, () => sound.drip());
-  const film = new Film(renderer, car.body, car.root, drips);
-  const tapes = new Tapes(drips.solid);
+  const drips = new Drips(() => sound.drip());
+  const film = new Film(renderer, drips);
+  const tapes = new Tapes();
   stage.scene.add(tapes.ribbon);
-  car.body.material = paintMaterial(film, tapes, car.grooves ? grooveMaps(car.grooves, renderer) : {});
+  const grooves = grooveMaps(renderer), coat = paintMaterial(film, tapes, grooves.maps);
   const mist = new Mist();
   stage.scene.add(mist.points);
 
-  // ---------- 鏡頭：車寬固定佔畫面比例 ----------
-  const hull = sampleHull(car.root);
-  const v = new THREE.Vector3(), rot = new THREE.Matrix4(), eul = new THREE.Euler();
-  const TILT = TILT_DEG * D, camDir = new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT)), camUp = new THREE.Vector3(0, Math.cos(TILT), -Math.sin(TILT));
-  /** 某個姿態要多遠才剛好佔滿設定的寬度 */
-  function fitDistance(yaw: number, pitch: number) {
-    rot.makeRotationFromEuler(eul.set(pitch * D, yaw * D, 0, 'XYZ'));
-    const th = Math.tan((camera.fov * D) / 2), tw = th * camera.aspect;
-    const at = (d: number) => {
-      let l = 0, r = 0, b = 0, t = 0;
-      for (const p of hull) {
-        v.copy(p).applyMatrix4(rot); v.y += PIVOT_Y;
-        const z = d - v.dot(camDir), x = v.x / z / tw, y = v.dot(camUp) / z / th;
-        l = Math.min(l, x); r = Math.max(r, x); b = Math.min(b, y); t = Math.max(t, y);
-      }
-      return Math.max((r - l) / 2 / tuning.carWidth, (t - b) / 2 / 0.74);
-    };
-    let d = 8;
-    for (let i = 0; i < 4; i++) d *= at(d);
-    return d;
+  // ---------- 車 ----------
+  let phase: 'home' | 'play' | 'peel' | 'spin' | 'result' = 'home';
+  let car!: CarModel, info = CARS[0], shape!: Shape, frameSet = frameOf('', 0);
+  const shapes = new Map<string, Shape>();
+  /** 換車後噴漆資料要算一陣子，拆到每一格做一點；算完才能噴 */
+  let job: Iterator<unknown> | null = null;
+  function* prepare() { yield* drips.load(car.body, car.root); tapes.solid = drips.solid; yield* film.load(car.body, car.root); }
+  function workFrame() {
+    if (!job || (phase === 'home' && move)) return; // 轉盤在轉就先不算，免得卡
+    warm = 0;
+    for (const t = performance.now(), budget = phase === 'home' ? 5 : 14; job && performance.now() - t < budget; ) if (job.next().done) { job = null; visStale = true; }
   }
-  let dist = 0, refDist = 8, visStale = true;
+  async function bring(i: number) {
+    const c = CARS[i], model = await loadCar(c);
+    if (!shapes.has(c.id)) shapes.set(c.id, measure(model.root, model.body));
+    return model;
+  }
+  /** 把握把上的車換成這台，換上展示用的配色 */
+  function mountCar(i: number, model: CarModel) {
+    if (car) stage.mount.remove(car.root);
+    car = model; info = CARS[i]; shape = shapes.get(info.id)!; frameSet = frameOf(info.id, shape.roof);
+    stage.mount.add(car.root); car.root.updateWorldMatrix(true, true);
+    car.body.material = coat; grooves.draw(car);
+    job = prepare(); dress(); setLastCar(info.id); reframe();
+  }
+  /** 首頁展示：玩家在這台車上最好的配色，還沒玩過就用原廠配色 */
+  function dress() {
+    const c = COLORS[tapes.wear(info.id, best(info.id)?.look).paint];
+    glow.uCoat.value.set(c.color.r, c.color.g, c.color.b, c.metal); glow.uShow.value = true;
+  }
+
+  // ---------- 鏡頭：車寬固定佔畫面比例 ----------
+  const TILT = TILT_DEG * D, camDir = new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT)), camUp = new THREE.Vector3(0, Math.cos(TILT), -Math.sin(TILT));
+  const fit = (yaw: number, pitch: number, w = 1, h = 1) => fitCar(shape, camera, camDir, camUp, yaw, pitch, w, h).d;
+  let dist = 0, refDist = 8, homeDist = 8, visStale = true;
+  /** 首頁留給車的空位（px） */
+  let room = { x: 0, y: 0, w: innerWidth, h: innerHeight };
   const tall = () => innerWidth / innerHeight < 0.9;
-  const sections = () => views(tall());
+  const sections = () => views(tall(), frameSet);
   let sec = 0;
+  /** 撕這條膠帶時從哪裡看：貼在側面的轉到側面，其餘從正上方 */
+  function peelView() {
+    const t = tapes.list[Math.min(strip, tapes.list.length - 1)];
+    return Math.abs(t.g.z) < 0.5 ? sections()[0] : { yaw: t.g.z > 0 ? 0 : 180, pitch: 10, at: [0, shape.mid, 0], w: 2.15, h: 1.3 };
+  }
   /** 鏡頭：對準點（車座標）、距離、車在畫面上的位移比例 */
   const lens = { x: 0, y: 0, z: 0, d: 0, raise: 0, shift: 0 };
+  /** 整台車放進畫面上的這一塊 */
+  const inside = (r: typeof room, d: number) => ({ x: 0, y: shape.mid, z: 0, d, raise: 0.5 - (r.y + r.h / 2) / innerHeight, shift: 0.5 - (r.x + r.w / 2) / innerWidth });
   function lensTo() {
+    if (phase === 'home') return inside(room, homeDist);
     if (phase === 'play' || phase === 'peel') {
-      const s = phase === 'play' ? sections()[sec] : sections()[0], // 膠帶都從正上方撕
-         th = Math.tan((camera.fov * D) / 2), k = tuning.closeUp;
-      return { x: s.at[0], y: s.at[1], z: s.at[2], d: Math.max(s.w / th / camera.aspect, s.h / th) / 2 / k, raise: tall() ? tuning.carRaise : 0.03, shift: 0 };
+      const s = phase === 'play' ? sections()[sec] : peelView(), th = Math.tan((camera.fov * D) / 2), k = tuning.closeUp;
+      const lensAt = { x: s.at[0], y: s.at[1], z: s.at[2], d: Math.max(s.w / th / camera.aspect, s.h / th) / 2 / k, raise: tuning.carRaise, shift: 0 };
+      // 車再高也不能頂到進度的字、碰到顏色列；橫式的進度在左邊，上面可以用滿
+      const H = innerHeight, r = tall() ? { y: 104, h: H - 190 } : H < 600 ? { y: 6, h: H - 12 } : { y: 14, h: H - 100 }, f = fitCar(shape, camera, camDir, camUp, s.yaw, s.pitch, 9, r.h / H / 0.74, s.at as number[]), q = Math.min(1, f.d / lensAt.d);
+      if (tall()) return sec || phase === 'peel' ? { ...lensAt, d: Math.max(lensAt.d, f.d), raise: Math.min(tuning.carRaise, 0.5 - r.y / H - (f.y + r.h / H / 2) * q) } : lensAt;
+      return { ...lensAt, d: Math.max(lensAt.d, f.d), raise: 0.5 - (r.y + r.h / 2) / H - f.y * q, shift: f.x * q - (H < 600 ? 84 : 30) / innerWidth };
     }
-    const { yaw, pitch } = control.angles, fit = Math.max(3, fitDistance(yaw, pitch) ** tuning.zoomFollow * refDist ** (1 - tuning.zoomFollow));
-    const base = { x: 0, y: PIVOT_Y, z: 0, shift: 0 }; // 看整台車時以握把為中心
-    if (phase === 'spin') return { ...base, d: fit / 1.22, raise: 0.02 };
-    // 成績面板：手機在下方，電腦在右側
-    return innerWidth >= 900 ? { ...base, d: (fit * innerWidth) / (innerWidth - panel.width), raise: 0, shift: panel.width / 2 / innerWidth } : { ...base, d: fit / 1.1, raise: panel.height / 2 / innerHeight };
+    // 成績面板：直式在下方，橫式在右側
+    const r = phase === 'spin' ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : !tall() ? { x: 0, y: 0, w: innerWidth - panel.width, h: innerHeight } : { x: 0, y: 0, w: innerWidth, h: innerHeight - panel.height };
+    const { yaw, pitch } = control.angles, k = r.w / innerWidth;
+    return inside(r, Math.max(3, fit(yaw, pitch, 1.18 * k, r.h / innerHeight) ** tuning.zoomFollow * (refDist / 1.18 / k) ** (1 - tuning.zoomFollow)));
   }
   const focus = new THREE.Vector3();
   function placeCamera(dt: number) {
@@ -98,7 +128,6 @@ async function boot() {
   // ---------- 尺寸與自動降級 ----------
   const LEVELS = [{ dpr: 2, shadow: 1024 }, { dpr: 1.6, shadow: 1024 }, { dpr: 1.3, shadow: 512 }, { dpr: 1, shadow: 512 }];
   let level = 0;
-  let phase: 'play' | 'peel' | 'spin' | 'result' = 'play';
   let panel = { width: 0, height: 0 };
   /** 只換解析度和陰影，不碰鏡頭與流程：自動降畫質走這裡，噴到一半也不會跳 */
   function applyQuality() {
@@ -108,53 +137,106 @@ async function boot() {
     stage.setShadowSize(LEVELS[level].shadow);
     glow.uView.value.set(renderer.domElement.width, renderer.domElement.height);
   }
+  /** 依視窗和這台車的大小重算各種距離 */
+  function reframe() {
+    camera.aspect = innerWidth / innerHeight;
+    refDist = fit(tuning.startYaw, tuning.startPitch);
+    room = home.room(); homeDist = 0;
+    for (let y = 0; y < 360; y += 30) homeDist = Math.max(homeDist, fit(y, tuning.startPitch, (1.2 * room.w) / innerWidth, (1.2 * room.h) / innerHeight)); // 自己轉圈時距離不變，才不會忽大忽小
+  }
   /** 視窗大小變了：重新構圖，這一面的範圍也要重算 */
   function resize() {
-    applyQuality();
-    camera.aspect = innerWidth / innerHeight;
-    refDist = fitDistance(tuning.startYaw, tuning.startPitch);
-    lens.d = 0; visStale = true;
-    if (phase === 'play') { move = null; arrived = false; }
+    applyQuality(); reframe();
+    lens.d = 0; visStale = true; stage.lamp.visible = !tall(); // 直式的燈罩剛好在標題後面，只藏起來，光照不變
+    if (phase === 'result') panel = ui.panelSize();
+    if (phase === 'play') { const m = move; move = null; m?.mid?.(); arrived = false; }
   }
   /** 玩家自己噴的結果，一點四個數字，給 judge 用 */
   let mine: number[] = [];
   /** 這一面要噴的取樣點、進度、按下「這面好了」之後的補漆動畫（1..2） */
   let ids: number[] = [], share = 0, arrived = false, sealing = 0, idle = 0, check = 0;
-  let move: { t: number; yaw: number; pitch: number; toYaw: number; toPitch: number } | null = null;
-  addEventListener('resize', resize);
-  stage.applyTuning();
-  resize();
+  let move: { t: number; secs: number; yaw: number; pitch: number; toYaw: number; toPitch: number; mid?: () => void } | null = null;
 
   // ---------- 操作 ----------
   const ray = new THREE.Raycaster();
-  ray.firstHitOnly = true;
   let paint = COLORS[0], cm = tuning.startDistance;
   /** 噴漆中的螢幕座標；prev 是上一格的位置，兩點之間會補噴 */
   let gun: { x: number; y: number; px: number; py: number; lift: number; depth: number; speed: number; t: number; v: number } | null = null;
   let showRingUntil = 0, hoverAt: { x: number; y: number } | null = null;
+  /** 這一局噴過漆了嗎：離開前要不要先問 */
+  let touched = false, hinted = false;
   const ui = buildUi({
     color(i) { paint = COLORS[i]; },
-    distance(v) { cm = v; showRingUntil = performance.now() + 700; },
+    distance(v) { cm = v; if (arrived) showRingUntil = performance.now() + 700; },
     mute(v) { sound.setMuted(v); },
     undo() { if (gun || sealing || !drips.undoable) return; film.undo(); drips.undo(); check = 0; refreshButtons(); },
     next: sectionDone,
-    save() { if (card && review) void saveCard(card, review.grade); },
-    again,
+    save() { if (card && review) void saveCard(card, review.grade, info.name); },
+    again: begin,
+    home: goHome,
+    painted: () => touched && (phase === 'play' || phase === 'peel'),
   }, sound.muted);
   function refreshButtons() { ui.canUndo(drips.undoable > 0); }
 
-  // ---------- 一塊一塊噴 ----------
-  /** 車轉到指定角度，走最短的方向 */
-  function turnTo(yaw: number, pitch: number) {
-    const a = control.angles; control.halt();
-    move = { t: 0, yaw: a.yaw, pitch: a.pitch, toYaw: a.yaw + ((((yaw - a.yaw) % 360) + 540) % 360) - 180, toPitch: pitch };
+  /** 車轉到指定角度，走最短的方向。turns：多轉幾圈；mid：轉到最快的那一刻做的事，換車、換漆都藏在這裡 */
+  function turnTo(yaw: number, pitch: number, turns = 0, secs = tuning.moveSeconds, mid?: () => void) {
+    const a = control.angles; control.halt(); move?.mid?.();
+    move = { t: 0, secs, yaw: a.yaw, pitch: a.pitch, toYaw: a.yaw + ((((yaw - a.yaw) % 360) + 540) % 360) - 180 + (calm ? 0 : turns * 360), toPitch: pitch, mid };
   }
   function moveFrame(dt: number) {
     if (!move) return;
-    const t = Math.min(1, (move.t += dt / tuning.moveSeconds)), e = t * t * (3 - 2 * t);
-    control.pose(move.yaw + (move.toYaw - move.yaw) * e, move.pitch + (move.toPitch - move.pitch) * e);
-    if (t >= 1) move = null;
+    const m = move, was = control.angles.yaw, t = Math.min(1, (m.t += dt / m.secs)), e = t * t * (3 - 2 * t), yaw = m.yaw + (m.toYaw - m.yaw) * e;
+    if (m.mid && t >= 0.5) { const f = m.mid; m.mid = undefined; f(); }
+    control.pose(yaw, m.pitch + (m.toPitch - m.pitch) * e);
+    if (Math.abs(m.toYaw - m.yaw) > 300 && Math.floor(yaw / 24) !== Math.floor(was / 24)) sound.tick(4 * t * (1 - t)); // 轉盤的棘輪聲
+    if (t >= 1 && move === m) move = null;
   }
+
+  // ---------- 首頁 ----------
+  let want = 0, rest = 9, eager = false;
+  const paintSoon = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
+  pick = async (i) => {
+    if (phase !== 'home' || i === want) return;
+    want = i; eager = false; home.select(i); if (move) move.mid = undefined; // 連點好幾台時，中間的直接跳過
+    await paintSoon(); // 先讓車單亮起來，再去生成車
+    if (want !== i || phase !== 'home') return;
+    try {
+      const model = await bring(i);
+      if (want !== i || phase !== 'home') return;
+      home.ready();
+      turnTo(tuning.startYaw, tuning.startPitch, 1, tuning.whirlSeconds, () => { if (car !== model) mountCar(i, model); else dress(); shine = 0; });
+      if (eager) begin();
+    } catch (e) { console.error(e); if (want === i) home.broken(); }
+  };
+  /** 沒人碰的時候慢慢轉 */
+  function homeFrame(dt: number) {
+    if (move || control.held) { rest = 0; return; }
+    const k = calm ? 0 : THREE.MathUtils.smoothstep((rest += dt), 1.2, 2.6);
+    control.drift(tuning.homeSpin * k * dt, tuning.startPitch, 1 - Math.exp(-dt * 2 * k));
+  }
+  function goHome() {
+    if (phase === 'home') return;
+    const done = phase === 'spin' || phase === 'result'; // 剛完成的車直接擺著看；中途放棄的換回展示配色
+    phase = 'home'; gun = null; hold = false; hoverAt = null; sealing = 0; touched = false; review = null; card = null; glow.uMiss.value = 0; shine = glow.uShine.value = -1; rest = 0; want = CARS.indexOf(info);
+    sound.spray(false, cm, 0); ui.spraying(false); ui.playing(false); ui.peeling(false); ui.canLeave(false);
+    home.select(want); home.show(true); reframe();
+    if (done) turnTo(tuning.startYaw, tuning.startPitch);
+    else turnTo(tuning.startYaw, tuning.startPitch, 1, tuning.whirlSeconds, () => { dress(); shine = 0; });
+  }
+  /** 開始噴：車轉一圈，漆在最快的那一刻換成素車加膠帶，鏡頭同時靠近 */
+  function begin() {
+    if (phase === 'play' || phase === 'peel') return;
+    const m = move; move = null; m?.mid?.();
+    if (want !== CARS.indexOf(info)) { eager = true; return; } // 這台還在生成，好了就開始
+    eager = false;
+    phase = 'play'; review = null; card = null; mine = []; sealing = 0; idle = 0; closing = 1; touched = false; glow.uMiss.value = 0; shine = glow.uShine.value = -1;
+    home.show(false); ui.peeling(false); ui.playing(true); ui.canLeave(true); ui.runs(0); openSection(0); refreshButtons(); sound.shake();
+    const s = sections()[0];
+    turnTo(s.yaw, s.pitch, 1, tuning.whirlSeconds * 1.5, () => { film.clear(); if (!job) drips.clear(); tapes.deal(info.id); glow.uShow.value = false; refreshButtons(); });
+  }
+  start = begin;
+
+  // ---------- 一塊一塊噴 ----------
   /** 從現在的漆開始算下一面，進度一定從 0 開始 */
   function openSection(i: number) { sec = i; share = 0; arrived = false; drips.mark(); ui.next(false); ui.progress(sec, sections().length, 0); }
   function sectionFrame(dt: number) {
@@ -171,14 +253,15 @@ async function boot() {
       else startPeel();
       return;
     }
-    if (move) return;
+    if (move || job) return;
     if (!arrived) {
       // 鏡頭到位才決定這一面的範圍
       const s = all[sec], off = Math.abs(control.angles.yaw - s.yaw) % 360;
       if (off > 0.5 && 360 - off > 0.5) { control.pose(s.yaw, s.pitch); return; }
       if (Math.abs(lensTo().d - lens.d) > 0.02 * lens.d) return;
-      drips.viewChanged(camera.position); ids = drips.region(camera, s, viewBox(tall())); film.setRegion(ids, drips.feather(ids));
+      drips.viewChanged(camera.position); ids = drips.region(camera, s, viewBox(tall(), innerHeight)); film.setRegion(ids, drips.feather(ids));
       arrived = true; check = 0;
+      if (!hinted) { hinted = true; if (!gun) ui.hint('spray'); }
     }
     idle = gun ? 0 : idle + dt;
     const blink = share > 0.3 && idle > tuning.missAfter ? 0.5 - 0.5 * Math.cos((idle - tuning.missAfter) * 5) : 0;
@@ -197,15 +280,18 @@ async function boot() {
   }
 
   // ---------- 撕膠帶 ----------
-  let strip = 0, peeled = 0, hold = false, ripAt = 0, tease = 0;
+  let strip = 0, peeled = 0, hold = false, ripAt = 0, tease = 0, pointed = false;
   /** 最後把死角悄悄補完：0 開始，1 完成 */
   let closing = 1;
+  /** 這台車噴得最多的顏色 */
+  let look: Look;
   const hand = new THREE.Vector3(), screenDir = new THREE.Vector2();
   function startPeel() {
-    phase = 'peel'; strip = 0; peeled = 0; gun = null; hoverAt = null; ui.runs(0);
+    phase = 'peel'; strip = 0; peeled = 0; pointed = false; gun = null; hoverAt = null; ui.runs(0);
     closing = 0; film.setLeft(drips.settle());
-    ui.spraying(false); ui.peeling(true); sound.spray(false, cm, 0); tapes.hide(COLORS.indexOf(paint));
-    turnTo(sections()[0].yaw, sections()[0].pitch); ui.hint('peel');
+    const main = drips.mainPaint(); tapes.hide(main); look = { paint: main, tapes: tapes.key, under: tapes.under };
+    ui.spraying(false); ui.peeling(true); sound.spray(false, cm, 0);
+    const v = peelView(); turnTo(v.yaw, v.pitch);
   }
   /** 膠帶兩端在螢幕上的位置 */
   function tapeOnScreen(along: number) {
@@ -234,7 +320,10 @@ async function boot() {
       return;
     }
     if (tapes.flying) return;
+    const v = peelView(), off = Math.abs(control.angles.yaw - v.yaw) % 360;
+    if (off > 1 && 360 - off > 1) { turnTo(v.yaw, v.pitch); return; } // 下一條貼在另一面
     const t = tapes.list[strip];
+    if (!pointed) { pointed = true; const a = tapeOnScreen(t.to * 0.7), b = tapeOnScreen(t.from * 0.7); if (!hold) ui.hint(Math.abs(b.x - a.x) > Math.abs(b.y - a.y) ? 'peel side' : 'peel'); }
     if (peeled > 0.72) { peeled = Math.min(1, peeled + dt * 2.6); if ((ripAt += dt) > 0.03) { ripAt = 0; sound.rip(0.9); } } // 過了大半就一口氣扯開
     tease += dt;
     const foot = (tapes.at(t, t.to + (t.from - t.to) * Math.max(0.06, peeled)) ?? new THREE.Vector3(0, 0.2, 0)).applyMatrix4(car.body.matrixWorld);
@@ -248,46 +337,42 @@ async function boot() {
 
   // ---------- 結算 ----------
   let review: Review | null = null, card: Blob | null = null, spin = 0, turn = 360, from = { yaw: 0, pitch: 0 };
+  /** 掃過車身的亮光（秒），負的 = 沒有 */
+  let shine = -1;
   function finish() {
-    phase = 'spin'; spin = 0; hold = false;
+    phase = 'spin'; spin = 0; hold = false; shine = 0;
     from = { ...control.angles };
     turn = 360 + ((((tuning.startYaw - from.yaw) % 360) + 540) % 360) - 180; // 轉一圈後停在最好看的角度
-    ui.playing(false); sound.ding([0, 2, 3, 5]); glow.uShine.value = 0;
-  }
-  function spinFrame(dt: number) {
-    glow.uShine.value = spin < 1 ? spin : -1;
-    const t = Math.min(1, (spin += dt) / tuning.spinSeconds), e = t * t * (3 - 2 * t);
-    control.pose(from.yaw + turn * e, from.pitch + (tuning.startPitch - from.pitch) * Math.min(1, e * 3));
-    if (t < 1) return;
+    ui.playing(false); sound.ding([0, 2, 3, 5]);
     // 只看玩家自己噴的，自動補滿的不算
     review = judge(Float32Array.from(mine), mine.filter((_, i) => i % 4 === 0).map((_, i) => i * 4), drips.count);
+    keepBest(info.id, { grade: review.grade, score: review.score, look });
+  }
+  function spinFrame(dt: number) {
+    const t = Math.min(1, (spin += dt) / tuning.spinSeconds), e = t * t * (3 - 2 * t);
+    control.pose(from.yaw + turn * e, from.pitch + (tuning.startPitch - from.pitch) * Math.min(1, e * 3));
+    if (t < 1 || !review) return;
     phase = 'result'; panel = ui.result(review);
     const made = review;
-    drawCard(photograph(), made).then((b) => { if (review === made) { card = b; ui.saveReady(); } }).catch((err) => console.error(err));
+    drawCard(photograph(), made, info.name).then((b) => { if (review === made) { card = b; ui.saveReady(); } }).catch((err) => console.error(err));
   }
   /** 用固定構圖另外拍一張特寫，跟螢幕大小無關 */
   function photograph() {
-    const pose = { ...control.angles }, { w, photo: h } = CARD;
+    const pose = { ...control.angles }, { w, photo: h } = CARD, lamp = stage.lamp.visible; stage.lamp.visible = false; // 燈罩只會拍到一半
     control.pose(tuning.startYaw, 26); control.update(0, stage.mount); stage.scene.updateMatrixWorld(); stage.refreshShadow();
-    camera.aspect = w / h; camera.setViewOffset(w, h, 0, h * 0.01, w, h);
-    const d = fitDistance(tuning.startYaw, 26) * (tuning.carWidth / 0.86);
-    camera.position.copy(camDir).multiplyScalar(d); camera.lookAt(0, 0, 0); camera.updateMatrixWorld();
+    camera.aspect = w / h; camera.setViewOffset(w, h, 0, 0, w, h);
+    const d = fit(tuning.startYaw, 26, 0.86 / tuning.carWidth);
+    focus.set(0, shape.mid, 0).applyMatrix4(car.body.matrixWorld);
+    camera.position.copy(focus).addScaledVector(camDir, d); camera.lookAt(focus); camera.updateMatrixWorld();
     const out = document.createElement('canvas'); out.width = w; out.height = h;
     renderer.setPixelRatio(1); renderer.setSize(w, h, false); post.setSize(w, h);
     post.render(stage.scene, camera, d);
     out.getContext('2d')!.drawImage(renderer.domElement, 0, 0); // 同一格內取走，畫面不會閃
-    control.pose(pose.yaw, pose.pitch); control.update(0, stage.mount); stage.refreshShadow();
-    const keep = { ...lens }; resize(); Object.assign(lens, keep); placeCamera(0); camera.updateMatrixWorld();
+    stage.lamp.visible = lamp; control.pose(pose.yaw, pose.pitch); control.update(0, stage.mount); stage.refreshShadow();
+    camera.aspect = innerWidth / innerHeight; applyQuality(); placeCamera(0); camera.updateMatrixWorld();
     post.render(stage.scene, camera, dist);
     return out;
   }
-  function again() {
-    phase = 'play'; review = null; card = null; mine = []; sealing = 0; idle = 0; closing = 1; move = null; glow.uShine.value = -1; glow.uMiss.value = 0;
-    film.clear(); drips.clear(); tapes.shuffle();
-    const s = sections()[0]; control.pose(s.yaw, s.pitch); lens.d = 0;
-    ui.peeling(false); ui.playing(true); ui.runs(0); openSection(0); refreshButtons();
-  }
-  showRingUntil = 0;
   const p2 = new THREE.Vector2(), toBody = new THREE.Matrix4();
   const aim = (x: number, y: number) => ray.setFromCamera(p2.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera);
   /** 噴幅：13 公分時的大小（車頂那面大一號）、目前距離下的大小 */
@@ -310,8 +395,8 @@ async function boot() {
     for (let i = 1; i <= n; i++) {
       const t = (i - 0.5) / n;
       aim(gun.px + (gun.x - gun.px) * t, gun.py + (gun.y - gun.py) * t - gun.lift);
-      const h = ray.intersectObject(car.root, true)[0];
-      if (h) gun.depth = h.distance; // 滑出車身時沿用最後的深度，車緣照樣噴得到
+      const h = drips.hit(ray.ray);
+      if (h !== null) { gun.depth = h; touched = true; } // 滑出車身時沿用最後的深度，車緣照樣噴得到
       ray.ray.at(gun.depth, hit);
       const dir = ray.ray.direction.clone();
       const nozzle = hit.clone().addScaledVector(dir, -cm * CM).applyMatrix4(toBody);
@@ -329,13 +414,13 @@ async function boot() {
 
   bindInput(canvas, {
     hover(at) { hoverAt = at?.onCar ? at : null; },
-    /** 噴漆時按哪裡都是噴；撕膠帶與看成績時都是拖 */
+    /** 噴漆時按哪裡都是噴；首頁、撕膠帶、看成績時都是拖 */
     hitsCar() { return phase === 'play'; },
     start(mode, x, y, touch) {
       hoverAt = null;
       if (phase === 'peel') { hold = true; follow(x, y); return; }
       if (phase === 'spin') return;
-      if (mode === 'turn') { control.grab(); return; }
+      if (mode === 'turn') { if (phase === 'home' && move) { if (move.mid) return; move = null; } control.grab(); return; }
       film.save(); drips.save();
       control.halt(); ui.spraying(true); visStale = true;
       gun = { x, y, px: x, py: y, lift: touch ? tuning.touchLift : 0, depth: dist, speed: 0, t: 0, v: 0 };
@@ -344,40 +429,44 @@ async function boot() {
     move(mode, dx, dy, dt, x, y) {
       if (mode === 'spray') { if (gun) { gun.x = x; gun.y = y; } return; }
       if (phase === 'peel') { follow(x, y); peelDrag(dx, dy); return; }
-      if (phase !== 'result') return;
+      if ((phase !== 'result' && phase !== 'home') || !control.held) return;
       const ref = Math.min(innerWidth, 560); // 電腦螢幕寬，用固定參考寬度手感才一致
       control.drag(dx / ref, dy / ref, dt);
     },
     end(mode, idle) {
-      if (mode === 'turn') { hold = false; if (phase === 'result') control.release(idle); }
+      if (mode === 'turn') { hold = false; if (control.held) control.release(idle); }
       else if (gun) { refreshButtons(); gun = null; ui.spraying(false); sound.spray(false, cm, 0); sound.click(false); }
     },
   });
 
   // ---------- 主迴圈 ----------
-  let last = 0, fps = 60, slow = 0, warm = 0;
+  let last = 0, fps = 60, slow = 0, warm = 0, odd = false;
   function frame(now: number) {
     const raw = (now - last) / 1000; last = now;
     const dt = Math.min(raw, 0.05);
+    workFrame();
+    if (phase === 'home') homeFrame(dt);
     if (phase === 'spin') spinFrame(dt);
     moveFrame(dt);
     if (phase === 'peel') peelFrame(dt);
-    if (control.update(dt, stage.mount)) { stage.refreshShadow(); visStale = true; }
+    if (shine >= 0 && phase !== 'play') { glow.uShine.value = shine; if ((shine += dt) > 1) { shine = -1; glow.uShine.value = -1; } }
+    if (control.update(dt, stage.mount)) { odd = !odd; if (odd || phase !== 'home' || move || control.held) stage.refreshShadow(); visStale = true; } // 首頁慢慢轉時，影子隔一格更新就夠
     placeCamera(dt);
     stage.scene.updateMatrixWorld(); camera.updateMatrixWorld();
 
     // 漆量用真實經過的時間，掉格也不會少噴；切回分頁那一大格不算
     const real = raw > 0 && raw < 0.4 ? raw : dt;
     if (phase === 'play') sectionFrame(dt);
-    film.drawDrips(drips.update(real));
-    const at = sprayFrame(real);
+    const wet = phase !== 'home' && !job;
+    if (wet) film.drawDrips(drips.update(real));
+    const at = wet ? sprayFrame(real) : null;
     if (!at) film.dry(real);
     const unitPx = 1 / 2 / Math.tan((camera.fov * D) / 2);
     mist.update(dt, unitPx * renderer.domElement.height, at, camDir, sigma(), paint.color);
     const r = (sigma() * 1.7 * unitPx * innerHeight) / dist;
     if (gun) ui.ring(gun.x, gun.y - gun.lift, r, !!at && drips.under > tuning.tooThick);
-    else if (hoverAt) ui.ring(hoverAt.x, hoverAt.y, r);
-    else ui.ring(innerWidth / 2, innerHeight * (0.5 - tuning.carRaise), now < showRingUntil ? r : 0);
+    else if (hoverAt && phase === 'play') ui.ring(hoverAt.x, hoverAt.y, r);
+    else ui.ring(innerWidth / 2, innerHeight * (0.5 - tuning.carRaise), phase === 'play' && now < showRingUntil ? r : 0);
 
     post.render(stage.scene, camera, dist);
 
@@ -387,8 +476,16 @@ async function boot() {
       if (slow > 1) { level++; slow = 0; warm = 0; fps = 60; applyQuality(); }
     }
   }
-  again(); ui.hint('spray');
-  stage.refreshShadow();
+
+  // ---------- 開場 ----------
+  stage.applyTuning();
+  ui.playing(false); ui.canLeave(false);
+  want = Math.max(0, CARS.findIndex((c) => c.id === lastCar())); home.select(want);
+  let first = await bring(want).catch((e) => { console.error(e); return null; });
+  if (!first) { want = CARS.findIndex((c) => !c.file); home.select(want); first = await bring(want); } // 自己加的模型壞了，換一台能開的
+  mountCar(want, first); resize(); addEventListener('resize', resize);
+  control.pose(tuning.startYaw, tuning.startPitch); stage.refreshShadow();
+  frame(performance.now()); canvas.classList.add('on'); home.ready();
   renderer.setAnimationLoop(frame);
   // 切到背景時完全停下，回來不會跳一大格
   document.addEventListener('visibilitychange', () => {
@@ -397,46 +494,32 @@ async function boot() {
   });
 
   if (debug) {
-    const [{ openDebugPanel }, { checkUv }] = await Promise.all([import('./debugPanel'), import('./uvCheck')]);
-    const uv = checkUv(car.body.geometry);
+    const [{ openDebugPanel }, { checkUv }] = await Promise.all([import('./debugPanel'), import('./uvCheck')]), checked = new Map<CarModel, ReturnType<typeof checkUv>>();
+    const uvOf = () => { let u = checked.get(car); if (!u) checked.set(car, (u = checkUv(car.body.geometry))); return u; };
     openDebugPanel(() => { stage.applyTuning(); syncPaintTuning(); resize(); stage.refreshShadow(); }, () => {
-      const a = control.angles;
+      const a = control.angles, uv = uvOf();
       return `${fps.toFixed(0)} fps  畫質 ${level}\nyaw ${a.yaw.toFixed(0)}  pitch ${a.pitch.toFixed(0)}\nUV 島 ${uv.islands} 重疊 ${uv.overlapPx}px 島距 ${uv.minGapPx}px`;
     });
-    Object.assign(window, { __spray: { stage, post, frame, ray, drips, sound, tuning, judge, ids: () => ids, mine: () => mine, state: () => ({ phase, level, review, card, sec, share, arrived, strip, peeled, closing, ids: ids.length, mine: mine.length / 4, moving: !!move, sealing, blink: glow.uMiss.value }), tapes, again, film, control, uv, car, camera, renderer, fitDistance } });
+    Object.assign(window, { __spray: {
+      stage, post, frame, drips, sound, tuning, judge, tapes, begin, goHome, film, control, camera, renderer, uvOf,
+      ids: () => ids, mine: () => mine, car: () => car, brush: () => sections()[sec].brush, frameSet: () => frameSet, pick: (i: number) => pick(i),
+      state: () => ({ phase, level, review, card, sec, share, arrived, strip, peeled, closing, ids: ids.length, mine: mine.length / 4, moving: !!move, sealing, blink: glow.uMiss.value, car: info.id, busy: !!job, show: glow.uShow.value, touched }),
+    } });
   }
 }
 
-/** 門縫線同時當凹凸與變暗 */
-function grooveMaps(cv: HTMLCanvasElement, renderer: THREE.WebGLRenderer) {
-  const bump = new THREE.CanvasTexture(cv);
-  bump.flipY = false; bump.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-  const map = bump.clone(); map.colorSpace = THREE.SRGBColorSpace;
-  return { map, bumpMap: bump, bumpScale: 1.5 };
+/** 門縫線：同時當凹凸與變暗。畫布和貼圖只有一份，換車時重畫 */
+function grooveMaps(renderer: THREE.WebGLRenderer) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 1024;
+  const ctx = cv.getContext('2d')!, make = () => { const t = new THREE.CanvasTexture(cv); t.flipY = false; t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy()); return t; };
+  const bumpMap = make(), map = make(); map.colorSpace = THREE.SRGBColorSpace;
+  return {
+    maps: { map, bumpMap, bumpScale: 1.5 },
+    draw(car: CarModel) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 1024, 1024); car.grooves?.(ctx); map.needsUpdate = bumpMap.needsUpdate = true; },
+  };
 }
 
-/** 取車子外形的代表點，用來算畫面占比 */
-function sampleHull(root: THREE.Object3D) {
-  const dirs = new THREE.IcosahedronGeometry(1, 2).attributes.position;
-  const best: { d: number; p: THREE.Vector3 }[] = Array.from({ length: dirs.count }, () => ({ d: -1e9, p: new THREE.Vector3() }));
-  const p = new THREE.Vector3(), n = new THREE.Vector3(), rel = new THREE.Matrix4();
-  root.parent!.updateMatrixWorld(true);
-  const inv = root.parent!.matrixWorld.clone().invert();
-  root.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
-    const a = m.geometry.attributes.position; rel.multiplyMatrices(inv, m.matrixWorld);
-    for (let i = 0; i < a.count; i += 3) {
-      p.fromBufferAttribute(a, i).applyMatrix4(rel);
-      best.forEach((b, k) => { const d = p.dot(n.fromBufferAttribute(dirs, k)); if (d > b.d) { b.d = d; b.p.copy(p); } });
-    }
-  });
-  return best.map((b) => b.p);
-}
+/** 跟 index.html 裡的同一個：把話寫在標題底下 */
+declare function fatal(text: string): void;
 
-boot().catch((e) => {
-  console.error(e);
-  const p = document.createElement('p'); p.id = 'fatal';
-  p.textContent = '這個瀏覽器開不了 3D 畫面，換一個瀏覽器或更新系統試試。';
-  document.body.append(p);
-});
+boot().catch((e) => { console.error(e); fatal('載入失敗，重新整理試試。'); });

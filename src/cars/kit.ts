@@ -1,0 +1,453 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import type { CarModel, PartName } from '../carModel';
+
+/**
+ * 造車工具。車殼 = 幾個倒角方盒各自變形，再加上任意曲面片；每一片是一個 UV 島，
+ * 最後自動排版、焊接法線。設計時以地面為 y = 0、車長 2、車頭朝 +X，完成時整台下移 0.3。
+ */
+export type V3 = [number, number, number];
+export type Face = 'top' | 'left' | 'right' | 'front' | 'rear';
+type At = (a: number, b: number) => V3;
+interface Chart { verts: V3[]; uv: [number, number][]; idx: number[]; w: number; h: number; key: string; A: number[]; B: number[] }
+interface Rect { x: number; y: number; w: number; h: number }
+
+export const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+export const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+export const bell = (x: number, s: number) => Math.exp(-(x * x) / (2 * s * s));
+const D2R = Math.PI / 180, LIFT = 0.004;
+
+/** 平滑曲線通過控制點（Catmull-Rom，非均勻點用 Hermite） */
+export function curve(pts: [number, number][]) {
+  return (x: number) => {
+    if (x <= pts[0][0]) return pts[0][1];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+      if (x > x1) continue;
+      const m = (a: number, b: number) => (pts[b][1] - pts[a][1]) / (pts[b][0] - pts[a][0]);
+      const h = x1 - x0, t = (x - x0) / h;
+      const m0 = i ? m(i - 1, i + 1) : m(i, i + 1), m1 = i < pts.length - 2 ? m(i, i + 2) : m(i, i + 1);
+      const t2 = t * t, t3 = t2 * t;
+      return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h * m0 + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * h * m1;
+    }
+    return pts[pts.length - 1][1];
+  };
+}
+
+// ---------- 車殼 ----------
+/** 前後輪的 x、輪心高度、輪胎半徑、輪拱半徑、輪子離中線多遠 */
+export interface Wheels { xf: number; xr: number; y: number; r: number; arch: number; z: number }
+
+export interface Shell {
+  /** 方盒半長、半高、半寬、倒角半徑；ry：高度方向的倒角（預設同 r） */
+  lx: number; hy: number; lz: number; r: number; ry?: number;
+  /** 三個方向切幾段；xs、zs：另外一定要切到的位置，折線才會利落 */
+  nx: number; ny?: number; nz: number; xs?: number[]; zs?: number[];
+  /** 側面貼圖用平面投影，輪拱才不會扭曲 */
+  flat?: boolean;
+  /** 方盒表面點 (x, 高度 0..1, z) → 車殼表面 */
+  map(x: number, h: number, z: number): V3;
+  /** 實際高度 y → 高度 0..1（hull 會給） */
+  h?(x: number, zn: number, y: number): number;
+}
+
+export interface Hull {
+  wheels: Wheels; lz: number;
+  /** 側裙高度；low 讓局部高低不同 */
+  sill: number; low?(x: number): number;
+  /** 高於這條線的車身不受輪拱開口影響 */
+  archLine: number;
+  /** 上緣高度、車側半寬、車頭車尾前後推多少。zn = -1..1 */
+  top(x: number, zn: number): number; side(x: number, y: number): number; bend(x: number, y: number, zn: number): number;
+}
+/** 下車身的通用變形：底邊讓出輪拱，其餘照輪廓線走 */
+export function hull(o: Hull) {
+  const { wheels: w, sill, archLine } = o;
+  /** 下緣高度。輪拱只開在兩側，中段維持側裙高度 */
+  const low = (x: number, zn = 1) => {
+    const flat = o.low?.(x) ?? sill; let b = flat;
+    for (const cx of [w.xf, w.xr]) { const d = Math.abs(x - cx); if (d < w.arch) b = Math.max(b, w.y + Math.sqrt(w.arch ** 2 - d * d)); }
+    return lerp(flat, b, smooth(0.62, 0.7, Math.abs(zn)));
+  };
+  return {
+    low,
+    map(x: number, h: number, z: number): V3 {
+      const zn = z / o.lz;
+      let y = lerp(sill, o.top(x, zn), h);
+      // 輪拱只擠壓腰線以下的格線，上半部曲面不受影響
+      if (y < archLine) y = lerp(low(x, zn), archLine, (y - sill) / (archLine - sill));
+      return [x + o.bend(x, y, zn), y, zn * o.side(x, y)];
+    },
+    h(x: number, zn: number, y: number) {
+      const b = low(x, zn), y0 = y < archLine ? lerp(sill, archLine, (y - b) / (archLine - b)) : y;
+      return (y0 - sill) / (o.top(x, zn) - sill);
+    },
+  };
+}
+/** 輪拱邊緣要切細一點才圓 */
+export function archCuts(w: Wheels, n = 20) {
+  const out: number[] = [];
+  for (const cx of [w.xf, w.xr]) {
+    for (let i = 0; i <= n; i++) out.push(cx + w.arch * 0.9999 * Math.cos((i / n) * Math.PI));
+    out.push(cx - w.arch - 0.001, cx + w.arch + 0.001);
+  }
+  return out;
+}
+
+/** 倒角方盒：把方盒表面點推成圓角 */
+function roundBox(p: V3, half: V3, r: number): V3 {
+  const q = p.map((c, i) => clamp(c, -(half[i] - r), half[i] - r)) as V3;
+  const d = [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+  const l = Math.hypot(d[0], d[1], d[2]) || 1;
+  return [q[0] + (d[0] / l) * r, q[1] + (d[1] / l) * r, q[2] + (d[2] / l) * r];
+}
+
+function stations(half: number, r: number, n: number, extra: number[] = []) {
+  const s = new Set<number>();
+  for (let i = 0; i <= 5; i++) { s.add(-half + (r * i) / 5); s.add(half - (r * i) / 5); }
+  for (let i = 1; i < n; i++) s.add(lerp(-(half - r), half - r, i / n));
+  extra.forEach((e) => s.add(e));
+  const out = [...s].sort((a, b) => a - b);
+  return out.filter((v, i) => i === 0 || v - out[i - 1] > 1e-4);
+}
+
+function buildCharts(key: string, half: V3, r: number, sx: number[], sy: number[], sz: number[], map: (p: V3) => V3, flat: boolean): Chart[] {
+  const faces: Record<Face, [number[], number[], At]> = {
+    top: [sx, sz, (a, b) => [a, half[1], b]],
+    left: [sx, sy, (a, b) => [a, b, half[2]]],
+    right: [sx, sy, (a, b) => [a, b, -half[2]]],
+    front: [sz, sy, (a, b) => [half[0], b, a]],
+    rear: [sz, sy, (a, b) => [-half[0], b, a]],
+  };
+  // 三角形朝外：top/left/front/rear 的 (a,b) 手性不同
+  const flip: Record<Face, boolean> = { top: true, left: false, right: true, front: true, rear: false };
+  return (Object.keys(faces) as Face[]).map((f) => {
+    const [A, B, at] = faces[f];
+    const na = A.length, nb = B.length;
+    const verts: V3[] = [];
+    for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) verts.push(map(roundBox(at(A[i], B[j]), half, r)));
+    // 依實際弧長的平均值攤平，格線單調遞增 → 圖塊內不可能重疊
+    const arc = (n: number, m: number, idx: (i: number, j: number) => number) => {
+      const acc = [0];
+      for (let i = 1; i < n; i++) {
+        let sum = 0;
+        for (let j = 0; j < m; j++) {
+          const p = verts[idx(i, j)], q = verts[idx(i - 1, j)];
+          sum += Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+        }
+        acc.push(acc[i - 1] + Math.max(sum / m, 1e-3));
+      }
+      return acc;
+    };
+    const U = flat && (f === 'left' || f === 'right') ? A.map((x) => x - A[0]) : arc(na, nb, (i, j) => j * na + i);
+    const V = arc(nb, na, (i, j) => i * na + j);
+    const uv: [number, number][] = [];
+    for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) uv.push([U[i], V[j]]);
+    const idx: number[] = [];
+    for (let j = 0; j < nb - 1; j++) for (let i = 0; i < na - 1; i++) {
+      const a = j * na + i, b = a + 1, c = a + na, d = c + 1;
+      if (flip[f]) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c);
+    }
+    return { verts, uv, idx, w: U[na - 1], h: V[nb - 1], key: `${key}-${f}`, A, B };
+  });
+}
+
+/** 層架式排版，二分搜出最大縮放 */
+function pack(charts: Chart[], pad: number) {
+  const order = [...charts].sort((a, b) => b.h - a.h);
+  const attempt = (s: number) => {
+    const rects = new Map<string, Rect>();
+    let x = pad, y = pad, row = 0;
+    for (const c of order) {
+      const w = c.w * s, h = c.h * s;
+      if (x + w + pad > 1) { x = pad; y += row + pad; row = 0; }
+      if (x + w + pad > 1 || y + h + pad > 1) return null;
+      rects.set(c.key, { x, y, w, h });
+      x += w + pad; row = Math.max(row, h);
+    }
+    return rects;
+  };
+  let lo = 0.05, hi = 1;
+  for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (attempt(m)) lo = m; else hi = m; }
+  return { rects: attempt(lo)!, scale: lo };
+}
+
+/** 貼在表面上的薄片（車窗、車燈），外框是圓角矩形；n 越大越方 */
+function patchGeo(at: At, a0: number, a1: number, b0: number, b1: number, lift: number, out: V3, n: number, N: number): THREE.BufferGeometry {
+  const pos: number[] = [], idx: number[] = [], O = new THREE.Vector3(...out), e = 1e-3;
+  const n3 = new THREE.Vector3(), nb = new THREE.Vector3();
+  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+    let a = (i / N) * 2 - 1, b = (j / N) * 2 - 1;
+    const k = Math.max(Math.abs(a), Math.abs(b));
+    if (k > 0) { const s = 1 / Math.pow(Math.abs(a / k) ** n + Math.abs(b / k) ** n, 1 / n); a *= s; b *= s; }
+    const A = lerp(a0, a1, (a + 1) / 2), B = lerp(b0, b1, (b + 1) / 2);
+    const p = at(A, B), pa = at(A + e, B), pb = at(A, B + e);
+    n3.set(pa[0] - p[0], pa[1] - p[1], pa[2] - p[2]).cross(nb.set(pb[0] - p[0], pb[1] - p[1], pb[2] - p[2])).normalize();
+    if (n3.dot(O) < 0) n3.negate();
+    pos.push(p[0] + n3.x * lift, p[1] + n3.y * lift, p[2] + n3.z * lift);
+  }
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const a = j * (N + 1) + i, c = a + N + 1;
+    idx.push(a, a + 1, c, a + 1, c + 1, c);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // 統一朝外
+  const nrm = g.attributes.normal as THREE.BufferAttribute, mid = (N / 2) * (N + 1) + N / 2;
+  if (new THREE.Vector3().fromBufferAttribute(nrm, mid).dot(O) < 0) {
+    for (let i = 0; i < idx.length; i += 3) [idx[i], idx[i + 1]] = [idx[i + 1], idx[i]];
+    g.setIndex(idx);
+    g.computeVertexNormals();
+  }
+  return g;
+}
+
+// ---------- 不上漆的零件共用材質 ----------
+const std = (color: number, roughness: number, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
+const lit = (color: number, roughness: number, more: THREE.MeshPhysicalMaterialParameters = {}) => new THREE.MeshPhysicalMaterial({ color, roughness, clearcoat: 1, clearcoatRoughness: 0.04, ...more });
+export const MAT = {
+  glass: lit(0x06080a, 0.08), black: std(0x0d0d0e, 0.62), steel: std(0x9a9894, 0.3, 1),
+  lens: lit(0xcfd0cd, 0.16, { metalness: 0.55 }), red: lit(0x7a0507, 0.2, { emissive: 0x2a0000 }), amber: lit(0xb85a08, 0.22, { emissive: 0x2a0e00 }),
+  rubber: std(0x111111, 0.82), metal: std(0xb9b7b2, 0.28, 1), dark: std(0x0a0a0a, 0.7), gun: std(0x3c3d40, 0.36, 1), cream: std(0xcfc8b6, 0.42),
+};
+const DOUBLE = std(0x0d0d0e, 0.62); DOUBLE.side = THREE.DoubleSide;
+const PIPE = MAT.steel.clone(); PIPE.side = THREE.DoubleSide;
+type Mat = THREE.Material;
+type Trim = Exclude<PartName, 'body'>;
+
+/** 輪框款式：七輻、八輻短胖、鐵圈加圓蓋、越野深盤、耐力賽中鎖 */
+export type Rim = 'seven' | 'eight' | 'steel' | 'dish' | 'lock';
+
+export class Kit {
+  private charts: Chart[] = [];
+  private shells = new Map<string, { o: Shell; half: V3; ext: number; sx: number[] }>();
+  private lines: { key: string; pts: [number, number][]; w: number; close: boolean }[] = [];
+  private bits: Record<Trim, Map<Mat, THREE.BufferGeometry[]>> = { glass: new Map(), lights: new Map(), wheels: new Map(), trim: new Map() };
+
+  /** 一個變形方盒，底面留空 */
+  shell(key: string, o: Shell) {
+    const ry = o.ry ?? o.r, ny = o.ny ?? 26, ys: number[] = [], ext = 0.5; // 底邊不倒角：把方盒往下延伸後裁掉
+    for (let i = 0; i <= ny; i++) ys.push(lerp(-o.hy, o.hy - ry, i / ny) + ext);
+    for (let i = 1; i <= 5; i++) ys.push(o.hy - ry + (ry * i) / 5 + ext);
+    const half: V3 = [o.lx, o.hy + ext, o.lz], sx = stations(o.lx, o.r, o.nx, o.xs), sz = stations(o.lz, o.r, o.nz, o.zs);
+    this.shells.set(key, { o, half, ext, sx });
+    this.charts.push(...buildCharts(key, half, o.r, sx, ys, sz, (p) => o.map(p[0], (p[1] - ext + o.hy) / (2 * o.hy), p[2]), !!o.flat));
+  }
+  /** 殼上某一面的點：top 給 (x, z)，左右給 (x, 高度 0..1)，前後給 (z, 高度 0..1) */
+  at(key: string, f: Face): At {
+    const { o, half, ext } = this.shells.get(key)!, y = (h: number) => (h * 2 - 1) * o.hy + ext;
+    const p = (a: number, b: number): V3 => f === 'top' ? [a, half[1], b] : f === 'front' ? [half[0], y(b), a] : f === 'rear' ? [-half[0], y(b), a] : [a, y(b), f === 'left' ? half[2] : -half[2]];
+    return (a, b) => { const q = roundBox(p(a, b), half, o.r); return o.map(q[0], (q[1] - ext + o.hy) / (2 * o.hy), q[2]); };
+  }
+  /** 同上，但高度給實際的 y */
+  atY(key: string, f: Face): At {
+    const { o } = this.shells.get(key)!, at = this.at(key, f), side = f === 'left' || f === 'right';
+    return (a, y) => at(a, side ? o.h!(a, 1, y) : o.h!(f === 'front' ? o.lx : -o.lx, a / o.lz, y));
+  }
+
+  /** 任意參數曲面 → 單一圖塊，跟車殼一起上漆。out：中央點應該朝外的方向 */
+  sheet(key: string, na: number, nb: number, at: (i: number, j: number) => V3, out: V3) {
+    const verts: V3[] = [];
+    for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) verts.push(at(i / (na - 1), j / (nb - 1)));
+    const len = (p: V3, q: V3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    const U = [0], V = [0];
+    for (let i = 1; i < na; i++) { let m = 0; for (let j = 0; j < nb; j++) m += len(verts[j * na + i], verts[j * na + i - 1]); U.push(U[i - 1] + m / nb); }
+    for (let j = 1; j < nb; j++) { let m = 0; for (let i = 0; i < na; i++) m += len(verts[j * na + i], verts[(j - 1) * na + i]); V.push(V[j - 1] + m / na); }
+    const uv: [number, number][] = [];
+    for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) uv.push([U[i], V[j]]);
+    const v = (i: number, j: number) => new THREE.Vector3(...verts[j * na + i]);
+    const ci = na >> 1, cj = nb >> 1, o = v(ci, cj);
+    const flip = v(ci + 1, cj).sub(o).cross(v(ci, cj + 1).sub(o)).dot(new THREE.Vector3(...out)) < 0;
+    const idx: number[] = [];
+    for (let j = 0; j < nb - 1; j++) for (let i = 0; i < na - 1; i++) {
+      const a = j * na + i, b = a + 1, c = a + na, d = c + 1;
+      if (flip) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c);
+    }
+    this.charts.push({ verts, uv, idx, w: U[na - 1], h: V[nb - 1], key, A: [], B: [] });
+  }
+  /** 尾翼／鴨尾：一片跟車殼一起上漆的翼剖面。tilt：後緣翹起幾弧度；sweep、droop：兩端往後、往下彎多少 */
+  wing(key: string, w: { x: number; y: number; span: number; chord: number; thick: number; tilt: number; sweep?: number; droop?: number }) {
+    this.sheet(key, 33, 24, (s, t) => {
+      const a = -s * Math.PI * 2, c = Math.cos(a), z = lerp(-w.span, w.span, t);
+      const y = Math.sin(a) * w.thick * (0.55 + 0.45 * c) - w.thick * 0.923 * (1 - c * c), x = (c * w.chord) / 2;
+      return [w.x + x * Math.cos(w.tilt) + y * Math.sin(w.tilt) - (w.sweep ?? 0) * (z / w.span) ** 2, w.y - x * Math.sin(w.tilt) + y * Math.cos(w.tilt) - (w.droop ?? 0) * Math.abs(z / w.span) ** 3, z];
+    }, [0, -1, 0]);
+  }
+
+  /** 板件縫線，用殼的參數座標。左右面 (x, 高度 0..1)、上面 (x, z)、前後面 (z, 高度 0..1)；w = 線寬（場景單位） */
+  line(key: string, pts: [number, number][], w = 0.0053, close = false) { this.lines.push({ key, pts, w, close }); }
+
+  // ---------- 不上漆的零件 ----------
+  add(part: Trim, m: Mat, ...geos: THREE.BufferGeometry[]) { const l = this.bits[part].get(m); if (l) l.push(...geos); else this.bits[part].set(m, geos); }
+  /** 貼在殼上的薄片。a、b 的意義由 at 決定 */
+  patch(part: Trim, m: Mat, at: At, a: [number, number], b: [number, number], out: V3, n = 9, lift = 1, cuts = 24) { this.add(part, m, patchGeo(at, a[0], a[1], b[0], b[1], LIFT * lift, out, n, cuts)); }
+  box(m: Mat, [w, h, d]: V3, [x, y, z]: V3, r = 0.008, turn: V3 = [0, 0, 0]) {
+    const g = new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2.01, h / 2.01, d / 2.01)).rotateX(turn[0]).rotateY(turn[1]).rotateZ(turn[2]); this.add('trim', m, g.translate(x, y, z));
+  }
+  /** 沿著一串點的圓管 */
+  tube(m: Mat, pts: V3[], r: number, bend = 0.5) {
+    const c = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'catmullrom', bend); this.add('trim', m, new THREE.TubeGeometry(c, pts.length * 8, r, 10));
+  }
+  /** 朝前（dir = 1）或朝後（-1）的圓燈，附外圈 */
+  lamp(m: Mat, [x, y, z]: V3, r: number, dir: 1 | -1, ring: Mat = MAT.steel, deep = 0.02) {
+    const c = new THREE.SphereGeometry(r, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.32, 1).rotateZ((-dir * Math.PI) / 2).translate(x + dir * deep * 0.5, y, z);
+    this.add('lights', m, c, new THREE.CylinderGeometry(r, r, deep, 28).rotateZ(Math.PI / 2).translate(x, y, z));
+    this.add('trim', ring, new THREE.TorusGeometry(r * 1.03, r * 0.1, 8, 32).rotateY(Math.PI / 2).translate(x + dir * deep * 0.5, y, z));
+  }
+  pipe([x, y, z]: V3, r: number, len = 0.09, turn = 0) { this.add('trim', PIPE, new THREE.CylinderGeometry(r, r, len, 28, 1, true).rotateZ(Math.PI / 2).rotateY(turn).translate(x, y, z)); }
+  /** 平面剖面往 z 或 y 拉出厚度。plane：'side' 剖面是 (x, y)；'plan' 剖面是 (x, z) */
+  plate(m: Mat, plane: 'side' | 'plan', pts: [number, number][], thick: number, [x, y, z]: V3, bevel = 0.002) {
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([a, b]) => new THREE.Vector2(a, b))), { depth: thick, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2 });
+    if (plane === 'plan') g.rotateX(Math.PI / 2);
+    this.add('trim', m, g.translate(x, y, z));
+  }
+  mirror(x: number, y: number, z: number, size: V3 = [0.034, 0.025, 0.04]) {
+    for (const s of [-1, 1]) {
+      this.add('trim', MAT.black, new THREE.SphereGeometry(1, 24, 16).scale(...size).translate(x, y, s * z));
+      this.add('trim', MAT.black, new THREE.BoxGeometry(0.022, 0.04, 0.05).translate(x - 0.005, y - 0.028, s * (z - 0.035)));
+    }
+  }
+  /** 底盤：沿下緣輪廓的一片，兩側拱起來的地方就是輪艙內壁 */
+  floor(key: string, low: (x: number, zn: number) => number) {
+    const { o, sx } = this.shells.get(key)!, pos: number[] = [], idx: number[] = [], Z = [-1, -0.7, -0.62, 0, 0.62, 0.7, 1], n = Z.length;
+    sx.forEach((x, i) => {
+      for (const z of Z) { const p = o.map(x, 0, o.lz * z); pos.push(p[0] * 0.995, low(x, z) + 0.006, p[2] * 0.985); }
+      if (i) for (let k = 0; k < n - 1; k++) { const a = (i - 1) * n + k; idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1); }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    this.add('trim', DOUBLE, g);
+  }
+
+  /** 一顆輪子的零件，軸向 +Y 朝外 */
+  tyre(R: number, W: number, rim: Rim, knobs = false): [Mat, THREE.BufferGeometry][] {
+    const k = { seven: 0.68, eight: 0.62, steel: 0.6, dish: 0.55, lock: 0.72 }[rim], out: [Mat, THREE.BufferGeometry][] = [], put = (m: Mat, g: THREE.BufferGeometry) => out.push([m, g]);
+    const ring = (r: number, t: number, y: number, m: Mat) => put(m, new THREE.TorusGeometry(r, t, 10, 48).rotateX(Math.PI / 2).translate(0, y, 0));
+    const cyl = (r1: number, r2: number, h: number, y: number, m: Mat, n = 40) => put(m, new THREE.CylinderGeometry(r1, r2, h, n).translate(0, y, 0));
+    put(MAT.rubber, new THREE.LatheGeometry(([[R * k, -W], [R * 0.93, -W], [R * 0.99, -W * 0.78], [R, -W * 0.5], [R, W * 0.5], [R * 0.99, W * 0.78], [R * 0.93, W], [R * (k + 0.04), W], [R * k, W * 0.8]] as [number, number][]).map(([x, y]) => new THREE.Vector2(x, y)), 48));
+    if (knobs) for (let i = 0; i < 26; i++) for (const s of [-1, 1]) put(MAT.rubber, new THREE.BoxGeometry(R * 0.09, W * 0.62, R * 0.13).translate(R * 0.995, s * W * 0.56, 0).rotateY(((i + (s > 0 ? 0 : 0.5)) / 26) * Math.PI * 2));
+    const spokes = (n: number, a: number, b: number, len: number, y: number, m: Mat, deep = 0.014) => {
+      const s = new THREE.Shape(); s.moveTo(-a, 0.012); s.lineTo(-b, R * len); s.lineTo(b, R * len); s.lineTo(a, 0.012);
+      const g = new THREE.ExtrudeGeometry(s, { depth: deep, bevelEnabled: true, bevelSize: 0.002, bevelThickness: 0.003, bevelSegments: 2 }).rotateX(Math.PI / 2);
+      for (let i = 0; i < n; i++) put(m, g.clone().rotateY((i / n) * Math.PI * 2).translate(0, y, 0));
+    };
+    if (rim === 'seven') { ring(R * k, 0.007, W * 0.8, MAT.metal); cyl(R * k, R * k, 0.01, W * 0.15, MAT.dark); spokes(7, 0.017, 0.009, 0.67, W * 0.62, MAT.metal); cyl(0.024, 0.03, 0.022, W * 0.6, MAT.metal, 24); }
+    if (rim === 'eight') { ring(R * k, 0.009, W * 0.82, MAT.gun); cyl(R * k, R * k, 0.01, W * 0.1, MAT.dark); spokes(8, 0.013, 0.0125, k - 0.01, W * 0.56, MAT.gun, 0.02); cyl(R * 0.2, R * 0.27, 0.026, W * 0.52, MAT.gun, 24); cyl(0.013, 0.013, 0.01, W * 0.78, MAT.steel, 16); }
+    if (rim === 'steel') {
+      ring(R * k, 0.008, W * 0.82, MAT.cream); cyl(R * k, R * k * 0.72, 0.03, W * 0.32, MAT.cream); cyl(R * 0.44, R * 0.46, 0.014, W * 0.6, MAT.cream);
+      for (let i = 0; i < 10; i++) put(MAT.dark, new THREE.CylinderGeometry(R * 0.052, R * 0.052, 0.004, 14).translate(R * 0.53, W * 0.32 + 0.0155, 0).rotateY((i / 10) * Math.PI * 2));
+      put(MAT.metal, new THREE.SphereGeometry(R * 0.36, 32, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.42, 1).translate(0, W * 0.6 + 0.006, 0)); ring(R * 0.37, 0.004, W * 0.6 + 0.008, MAT.metal);
+    }
+    if (rim === 'dish') {
+      ring(R * k, 0.011, W * 0.86, MAT.gun); cyl(R * k, R * k * 0.8, 0.02, W * 0.2, MAT.gun); cyl(R * 0.22, R * 0.26, 0.05, W * 0.36, MAT.gun, 24); cyl(R * 0.1, R * 0.12, 0.03, W * 0.62, MAT.steel, 16);
+      for (let i = 0; i < 6; i++) put(MAT.dark, new THREE.CylinderGeometry(R * 0.085, R * 0.085, 0.004, 16).translate(R * 0.37, W * 0.2 + 0.0105, 0).rotateY((i / 6) * Math.PI * 2));
+      for (let i = 0; i < 6; i++) put(MAT.steel, new THREE.CylinderGeometry(0.0055, 0.0055, 0.012, 6).translate(R * 0.17, W * 0.36 + 0.028, 0).rotateY(((i + 0.5) / 6) * Math.PI * 2));
+    }
+    if (rim === 'lock') { ring(R * k, 0.006, W * 0.84, MAT.metal); cyl(R * k, R * k, 0.01, W * 0.12, MAT.dark); for (const t of [-1, 1]) { const s = out.length; spokes(5, 0.008, 0.006, k - 0.01, W * 0.62, MAT.gun, 0.012); for (let i = s; i < out.length; i++) out[i][1].rotateY(t * 0.13); } cyl(0.02, 0.024, 0.026, W * 0.6, MAT.gun, 24); cyl(0.013, 0.013, 0.02, W * 0.9, MAT.red, 6); }
+    return out;
+  }
+  wheels(w: Wheels, rim: Rim, width = 0.06, knobs = false) {
+    const parts = this.tyre(w.r, width, rim, knobs);
+    for (const s of [-1, 1]) for (const x of [w.xf, w.xr]) for (const [m, g] of parts) this.add('wheels', m, g.clone().rotateX((s * Math.PI) / 2).translate(x, w.y, s * w.z));
+  }
+
+  // ---------- 完成 ----------
+  finish(more: Partial<CarModel> = {}): CarModel {
+    const { charts } = this, { rects, scale } = pack(charts, 12 / 1024); // 島距 12px（規格至少 8px）
+    // 合併，接縫處法線焊接
+    const pos: number[] = [], uv: number[] = [], index: number[] = [];
+    for (const c of charts) {
+      const base = pos.length / 3, r = rects.get(c.key)!;
+      for (const v of c.verts) pos.push(...v);
+      for (const [u, v] of c.uv) uv.push(r.x + u * scale, r.y + v * scale);
+      for (const i of c.idx) index.push(base + i);
+    }
+    const shell = new THREE.BufferGeometry();
+    shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    shell.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    shell.setIndex(index);
+    weldNormals(shell);
+    // 地面 y = 0 → 車身置中
+    shell.translate(0, -0.3, 0);
+    const root = new THREE.Group(), body = new THREE.Mesh(shell, new THREE.MeshStandardMaterial() as THREE.Material);
+    body.name = 'body'; root.add(body);
+    // 同材質的零件合成一塊，畫起來才快
+    for (const part of Object.keys(this.bits) as Trim[]) {
+      const g = new THREE.Group(); g.name = part; root.add(g);
+      for (const [m, geos] of this.bits[part]) {
+        for (const o of geos) { for (const k of Object.keys(o.attributes)) if (k !== 'position' && k !== 'normal') o.deleteAttribute(k); if (!o.index) o.setIndex([...Array(o.attributes.position.count).keys()]); }
+        g.add(new THREE.Mesh(mergeGeometries(geos)!.translate(0, -0.3, 0), m));
+      }
+    }
+    return { root, body, grooves: (c2) => this.draw(c2, rects, scale), ...more };
+  }
+
+  /** 縫線直接畫在 UV 上 */
+  private draw(c2: CanvasRenderingContext2D, rects: Map<string, Rect>, scale: number) {
+    const S = 1024;
+    c2.strokeStyle = '#000'; c2.lineJoin = 'round';
+    for (const { key, pts, w, close } of this.lines) {
+      const ch = this.charts.find((c) => c.key === key)!, r = rects.get(key)!, sh = this.shells.get(key.split('-')[0])!, { A, B } = ch;
+      // 參數座標 → 圖塊 uv（格點內插）
+      const f = (arr: number[], v: number) => { let i = 0; while (i < arr.length - 2 && arr[i + 1] < v) i++; return [i, clamp((v - arr[i]) / (arr[i + 1] - arr[i]), 0, 1)]; };
+      c2.lineWidth = w * scale * S; c2.beginPath();
+      pts.forEach(([a, b], k) => {
+        if (!key.endsWith('top')) b = (b * 2 - 1) * sh.o.hy + sh.ext;
+        const [i, s] = f(A, a), [j, t] = f(B, b);
+        const u = lerp(ch.uv[i][0], ch.uv[i + 1][0], s), v = lerp(ch.uv[j * A.length][1], ch.uv[(j + 1) * A.length][1], t);
+        const X = (r.x + u * scale) * S, Y = (r.y + v * scale) * S; // flipY=false
+        if (k) c2.lineTo(X, Y); else c2.moveTo(X, Y);
+      });
+      if (close) c2.closePath();
+      c2.stroke();
+    }
+  }
+}
+
+/** 圓角矩形的縫線 */
+export function roundRect(a0: number, a1: number, b0: number, b1: number, ra: number, rb: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (const [cx, cy, t] of [[a1 - ra, b1 - rb, 0], [a0 + ra, b1 - rb, 1], [a0 + ra, b0 + rb, 2], [a1 - ra, b0 + rb, 3]]) for (let i = 0; i <= 5; i++) { const a = ((t + i / 5) * Math.PI) / 2; out.push([cx + Math.cos(a) * ra, cy + Math.sin(a) * rb]); }
+  return out;
+}
+
+/** 位置相同的頂點共用法線（面積加權），接縫看不出來 */
+function weldNormals(g: THREE.BufferGeometry) {
+  const p = g.attributes.position as THREE.BufferAttribute, idx = g.index!;
+  const map = new Map<string, number>(), id = new Int32Array(p.count), acc: THREE.Vector3[] = [];
+  for (let i = 0; i < p.count; i++) {
+    const k = `${Math.round(p.getX(i) * 2e4)},${Math.round(p.getY(i) * 2e4)},${Math.round(p.getZ(i) * 2e4)}`;
+    let n = map.get(k);
+    if (n === undefined) { n = acc.length; map.set(k, n); acc.push(new THREE.Vector3()); }
+    id[i] = n;
+  }
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < idx.count; i += 3) {
+    const [i0, i1, i2] = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)];
+    a.fromBufferAttribute(p, i0); b.fromBufferAttribute(p, i1).sub(a); c.fromBufferAttribute(p, i2).sub(a);
+    b.cross(c);
+    acc[id[i0]].add(b); acc[id[i1]].add(b); acc[id[i2]].add(b);
+  }
+  const n = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) { const v = a.copy(acc[id[i]]).normalize(); n.set([v.x, v.y, v.z], i * 3); }
+  g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
+}
+
+/** 鎖上去的寬體輪拱（跟車殼一起上漆）：剖面 [半徑, 外凸量]，從鎖點法蘭到輪拱內緣 */
+export function flares(k: Kit, w: Wheels, side: (x: number, y: number) => number) {
+  const FLARE: [number, number][] = [[0.219, -0.05], [0.219, 0.006], [0.217, 0.009], [0.2, 0.011], [0.197, 0.014], [0.192, 0.028], [0.186, 0.037], [0.179, 0.041], [0.173, 0.039], [0.17, 0.033], [0.169, -0.03]], A0 = -20;
+  const point = (cx: number, s: number, deg: number, rho: number, off: number): V3 => {
+    const x = cx + rho * Math.cos(deg * D2R), y = w.y + rho * Math.sin(deg * D2R);
+    const end = Math.min(smooth(A0, A0 + 9, deg), smooth(180 - A0, 171 - A0, deg));
+    return [x, y, s * (side(clamp(x, -0.8, 0.8), Math.min(y, 0.3)) + lerp(-0.03, off, end))];
+  };
+  const rivet = new THREE.SphereGeometry(0.0052, 10, 6);
+  for (const [n, x] of [['f', w.xf], ['r', w.xr]] as [string, number][]) for (const s of [-1, 1]) {
+    k.sheet(`flare-${n}${s}`, 73, FLARE.length, (i, j) => { const [rho, off] = FLARE[Math.round(j * (FLARE.length - 1))]; return point(x, s, lerp(A0, 180 - A0, i), rho, off); }, [0, 0, s]);
+    for (let d = 0; d <= 180; d += 18) k.add('trim', MAT.steel, rivet.clone().translate(...point(x, s, d, 0.2085, 0.0105)));
+  }
+}

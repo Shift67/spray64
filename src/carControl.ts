@@ -8,7 +8,7 @@ export class CarControl {
   private yaw = tuning.startYaw; private pitch = tuning.startPitch;
   private toYaw = this.yaw; private toPitch = this.pitch;
   private vYaw = 0; private vPitch = 0;
-  private held = false;
+  held = false;
 
   get angles() { return { yaw: this.yaw, pitch: this.pitch }; }
 
@@ -17,6 +17,9 @@ export class CarControl {
   /** 結算轉圈與重來：直接擺到指定角度 */
   pose(yaw: number, pitch: number) { this.held = false; this.yaw = this.toYaw = yaw; this.pitch = this.toPitch = pitch; this.vYaw = this.vPitch = 0; this.moved = true; }
   private moved = false;
+
+  /** 首頁沒人碰時自己慢慢轉，俯仰慢慢回到 pitch */
+  drift(yaw: number, pitch: number, k: number) { this.toYaw += yaw; this.toPitch += (pitch - this.toPitch) * k; }
 
   /** 開始噴漆時立刻定住，不然慣性會讓線條歪掉 */
   halt() { this.vYaw = this.vPitch = 0; this.toYaw = this.yaw; this.toPitch = this.pitch; }

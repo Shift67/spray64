@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { CM, UNDO_STEPS, peelAt, type Spot } from './film';
 import { opacity } from './coat';
@@ -24,36 +23,41 @@ export interface DripQuad { uv: THREE.Vector2; half: number; a: THREE.Vector3; b
 
 export class Drips {
   /** 取樣點：依面積均勻撒在車殼上，只留成績畫面轉得到的。車窗底下、車內、車底玩家看不到，不算 */
-  readonly pos: Float32Array; readonly nrm: Float32Array; readonly uv: Float32Array; readonly n: number;
-  private film: Float32Array; private wet: Float32Array; private peel: Float32Array;
+  pos = new Float32Array(0); nrm = new Float32Array(0); uv = new Float32Array(0); n = 0;
+  private film = new Float32Array(0); private wet = new Float32Array(0); private peel = new Float32Array(0);
   /** 這點要厚過多少才會（再）流一滴 */
-  private limit: Float32Array;
-  private paint: Uint8Array;
-  private seen: Int32Array; private seenOk: Uint8Array;
+  private limit = new Float32Array(0);
+  private paint = new Uint8Array(0);
+  private seen = new Int32Array(0); private seenOk = new Uint8Array(0);
   /** 這一面開始時的漆膜；已經評過分的點 */
-  private base: Float32Array; private scored: Uint8Array;
+  private base = new Float32Array(0); private scored = new Uint8Array(0);
   private epoch = 0; private eye = new THREE.Vector3(); private sight = new THREE.Ray();
   private list: Drip[] = [];
   private anyWet = 0;
-  private ray = new THREE.Raycaster();
-  private probe: THREE.Mesh;
+  private body!: THREE.Mesh;
+  /** 整台車合成一份外形，射線只打一次（車身座標）。車殼的頂點排在最前面 */
+  solid!: MeshBVH;
   /** 流過的滴數，結算用 */
   count = 0;
   /** 噴槍正下方的漆膜有多厚 */
   under = 0;
 
-  constructor(private body: THREE.Mesh, private car: THREE.Object3D, private born: () => void) {
-    this.ray.firstHitOnly = true;
-    // 同一份幾何、沒有變換 → 直接在車身座標打射線
-    this.probe = new THREE.Mesh(body.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-    this.probe.raycast = body.raycast;
-    this.solid = this.mergeCar();
-    ({ pos: this.pos, nrm: this.nrm, uv: this.uv } = this.scatter());
+  constructor(private born: () => void) {}
+
+  /** 換一台車。要算一陣子，所以切成小段：每次 yield 都可以先去畫一格。全部跑完才能噴 */
+  *load(body: THREE.Mesh, car: THREE.Object3D) {
+    this.body = body; this.n = 0;
+    this.solid = mergeCar(body, car); yield;
+    yield* this.scatter();
     const n = (this.n = this.uv.length / 2);
     this.film = new Float32Array(n); this.wet = new Float32Array(n); this.peel = new Float32Array(n); this.base = new Float32Array(n);
     this.limit = new Float32Array(n).fill(tuning.sagAt); this.paint = new Uint8Array(n); this.scored = new Uint8Array(n);
     this.seen = new Int32Array(n).fill(-1); this.seenOk = new Uint8Array(n);
+    this.clear();
   }
+  /** 世界座標的射線打到車的距離；沒打到是 null */
+  private probe = new THREE.Ray(); private toBody = new THREE.Matrix4();
+  hit(ray: THREE.Ray) { return this.solid.raycastFirst(this.probe.copy(ray).applyMatrix4(this.toBody.copy(this.body.matrixWorld).invert()), THREE.DoubleSide)?.distance ?? null; }
 
   get active() { return this.list.length; }
 
@@ -76,20 +80,6 @@ export class Drips {
   forget() { this.saves = []; }
   get undoable() { return this.saves.length; }
 
-  // ---------- 整台車的外形 ----------
-  /** 整台車合成一份幾何，射線只打一次 */
-  readonly solid: MeshBVH;
-  private mergeCar() {
-    const inv = this.body.matrixWorld.clone().invert(), geos: THREE.BufferGeometry[] = [];
-    this.car.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (!m.isMesh) return;
-      const src = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, g = new THREE.BufferGeometry();
-      g.setAttribute('position', (src.attributes.position as THREE.BufferAttribute).clone());
-      geos.push(g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)));
-    });
-    return new MeshBVH(mergeGeometries(geos)!);
-  }
   // ---------- 一面一面噴 ----------
   /** 這一面要噴的點：鏡頭裡正對著、沒被擋住、前面還沒評過分的。需先呼叫 viewChanged */
   region(camera: THREE.PerspectiveCamera, v: View, box: { x: number; top: number; bottom: number }) {
@@ -144,6 +134,12 @@ export class Drips {
       this.film[i] = d[i * 4]; this.wet[i] = d[i * 4 + 1]; this.peel[i] = d[i * 4 + 2];
     }
   }
+  /** 噴得最多的是哪個顏色 */
+  mainPaint() {
+    const sum = [0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < this.n; i++) if (this.film[i] > 0.1) sum[this.paint[i]]++;
+    return sum.indexOf(Math.max(...sum));
+  }
   /** 每個點最後該是什麼漆色：還露底的，用離它最近、噴過的那一點 */
   settle() {
     const done: number[] = [];
@@ -161,7 +157,7 @@ export class Drips {
   }
 
   /** 依面積均勻撒點（固定種子，每次一樣），再剔除怎麼轉都看不到的 */
-  private scatter() {
+  private *scatter() {
     const g = this.body.geometry, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, idx = g.index!;
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), tris = idx.count / 3, acc = new Float64Array(tris);
     let total = 0;
@@ -183,8 +179,9 @@ export class Drips {
       }
       n.normalize();
       if (this.exposed(p, n, looks)) { pos.push(p.x, p.y, p.z); nrm.push(n.x, n.y, n.z); uv.push(u, v); }
+      if (i % 24 === 23) yield;
     }
-    return { pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), uv: Float32Array.from(uv) };
+    this.pos = Float32Array.from(pos); this.nrm = Float32Array.from(nrm); this.uv = Float32Array.from(uv);
   }
   /** 成績畫面轉得到的視線方向 */
   private looks() {
@@ -287,7 +284,7 @@ export class Drips {
     // 越接近乾，越黏
     const runny = Math.max(0, 1 - d.age / tuning.dryTime);
     let stop = runny <= 0, last: DripQuad | null = null;
-    const dir = new THREE.Vector3(), next = new THREE.Vector3(), from = new THREE.Vector3();
+    const dir = new THREE.Vector3(), next = new THREE.Vector3(), from = new THREE.Vector3(), ray = new THREE.Ray();
     const slope = dir.copy(down).addScaledVector(d.n, -down.dot(d.n)).length();
     // 先慢後快
     d.speed += (tuning.dripSpeed * slope * (0.35 + d.vol) * runny - d.speed) * (1 - Math.exp(-dt * tuning.dripAccel));
@@ -303,10 +300,9 @@ export class Drips {
       dir.copy(down).addScaledVector(d.n, -down.dot(d.n));
       if (dir.lengthSq() < 0.03) break; // 平放：停在原地等下一次轉車
       next.copy(d.p).addScaledVector(dir.normalize(), step);
-      this.ray.set(next.addScaledVector(d.n, 0.04), from.copy(d.n).negate()); this.ray.far = 0.1;
-      const h = this.ray.intersectObject(this.probe)[0];
-      if (!h || !h.uv || !h.normal || h.normal.dot(d.n) < 0.2) { stop = true; break; } // 流到邊緣，掛在那裡
-      from.copy(d.p); d.p.copy(h.point); d.n.lerp(h.normal, 0.22).normalize(); d.uv.copy(h.uv); d.density = this.texelsPerUnit(h.face!);
+      const h = this.onBody(ray.set(next.addScaledVector(d.n, 0.04), from.copy(d.n).negate()));
+      if (!h || h.normal.dot(d.n) < 0.2) { stop = true; break; } // 流到邊緣，掛在那裡
+      from.copy(d.p); d.p.copy(h.point); d.n.lerp(h.normal, 0.22).normalize(); d.uv.copy(h.uv); d.density = this.texelsPerUnit(h.face);
       d.vol -= step / tuning.dripLength; d.travelled += step;
       emit(from);
       if (d.vol <= 0) { stop = true; break; }
@@ -319,6 +315,19 @@ export class Drips {
     return !stop;
   }
 
+  /** 射線打到車殼的哪裡；車窗、飾條這些貼在上面的不算 */
+  private onBody(ray: THREE.Ray) {
+    const { position: P, normal: N, uv: U } = this.body.geometry.attributes;
+    let best: THREE.Intersection | null = null;
+    for (const h of this.solid.raycast(ray, THREE.DoubleSide, 0, 0.1)) if (h.face!.a < P.count && (!best || h.distance < best.distance)) best = h as THREE.Intersection;
+    if (!best) return null;
+    const { a, b, c } = best.face!, v = [a, b, c].map((i) => new THREE.Vector3().fromBufferAttribute(P, i)), w = new THREE.Vector3();
+    THREE.Triangle.getBarycoord(best.point, v[0], v[1], v[2], w);
+    const normal = THREE.Triangle.getInterpolatedAttribute(N as THREE.BufferAttribute, a, b, c, w, new THREE.Vector3()), uv = THREE.Triangle.getInterpolatedAttribute(U as THREE.BufferAttribute, a, b, c, w, new THREE.Vector2());
+    if (normal.dot(ray.direction) > 0) normal.negate();
+    return { point: best.point, normal, uv, face: best.face! };
+  }
+
   private texelsPerUnit(f: THREE.Face) {
     const g = this.body.geometry, P = g.attributes.position, U = g.attributes.uv;
     const A = new THREE.Vector3().fromBufferAttribute(P, f.a), b = new THREE.Vector3().fromBufferAttribute(P, f.b).sub(A), c = new THREE.Vector3().fromBufferAttribute(P, f.c).sub(A);
@@ -326,4 +335,21 @@ export class Drips {
     // 貼圖比例會隨方向伸縮，抓寬一點；多蓋到的像素會被 3D 距離濾掉
     return Math.min(2, 1.8 * Math.sqrt(Math.abs(ux * vy - uy * vx) / Math.max(1e-9, b.cross(c).length())));
   }
+}
+
+/** 車身座標的整車外形，車殼排第一個，頂點編號就跟車殼的幾何一樣 */
+function mergeCar(body: THREE.Mesh, car: THREE.Object3D) {
+  const inv = body.matrixWorld.clone().invert(), list: THREE.Mesh[] = [body], m = new THREE.Matrix4(), v = new THREE.Vector3();
+  car.traverse((o) => { if ((o as THREE.Mesh).isMesh && o !== body) list.push(o as THREE.Mesh); });
+  const size = (g: THREE.BufferGeometry) => [g.attributes.position.count, g.index ? g.index.count : g.attributes.position.count];
+  const [verts, corners] = list.map((o) => size(o.geometry)).reduce((a, b) => [a[0] + b[0], a[1] + b[1]]), pos = new Float32Array(verts * 3), idx = new Uint32Array(corners);
+  let at = 0, k = 0;
+  for (const o of list) {
+    const P = o.geometry.attributes.position, I = o.geometry.index; m.multiplyMatrices(inv, o.matrixWorld);
+    for (let i = 0; i < P.count; i++) v.fromBufferAttribute(P, i).applyMatrix4(m).toArray(pos, (at + i) * 3);
+    if (I) for (let i = 0; i < I.count; i++) idx[k++] = at + I.getX(i); else for (let i = 0; i < P.count; i++) idx[k++] = at + i;
+    at += P.count;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return new MeshBVH(g);
 }

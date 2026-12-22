@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PIVOT_Y } from './carModel';
 import { tuning } from './tuning';
 
 /** 工作桌、握把、檯燈、環境反射。車子以外的一切。 */
@@ -10,6 +11,8 @@ export interface Stage {
   scene: THREE.Scene;
   /** 車子掛在這裡；轉車就是轉這個（重力永遠是世界的 -Y）。 */
   mount: THREE.Group;
+  /** 背景裡看得到的燈罩和燈架（只是擺設，不影響光照） */
+  lamp: THREE.Group;
   applyTuning(): void;
   setShadowSize(px: number): void;
   refreshShadow(): void;
@@ -51,7 +54,7 @@ export function buildStage(renderer: THREE.WebGLRenderer): Stage {
   put(cyl(0.085, 0.085, 0.44, 48), new THREE.MeshStandardMaterial({ color: 0x1a1a1a, metalness: 0.7, roughness: 0.42, bumpMap: knurl, bumpScale: 2 }), 0, TABLE_Y + 0.13, 0);
   put(cyl(0.092, 0.092, 0.025, 48), steel, 0, TABLE_Y + 0.13, 0);
   put(cyl(0.092, 0.092, 0.025, 48), steel, 0, TABLE_Y + 0.56, 0);
-  put(cyl(0.026, 0.036, 0.4, 24), steel, 0, TABLE_Y + 0.58, 0);
+  put(cyl(0.026, 0.036, 0.43, 24), steel, 0, TABLE_Y + 0.58, 0);
   put(new THREE.SphereGeometry(0.05, 32, 20), steel, 0, PIVOT_Y, 0);
 
   // 背景雜物：只負責變成模糊的色塊
@@ -77,13 +80,13 @@ export function buildStage(renderer: THREE.WebGLRenderer): Stage {
   head.add(shade, bulb);
   head.position.set(-0.95, 1.55, -1.9);
   head.rotation.set(-0.42, 0, 0.3);
-  scene.add(head);
+  const prop = new THREE.Group(); prop.add(head); scene.add(prop);
   const spill = new THREE.PointLight(0xffb46e, 2, 9, 1.6); // 燈罩在牆上的餘光
   spill.position.set(-0.8, 1.15, -2.6);
   scene.add(spill);
   const rod = (a: THREE.Vector3, b: THREE.Vector3) => {
     const o = put(new THREE.CylinderGeometry(0.03, 0.03, a.distanceTo(b), 12), shadeMat);
-    o.position.copy(a).lerp(b, 0.5); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); o.castShadow = false;
+    o.position.copy(a).lerp(b, 0.5); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); o.castShadow = false; prop.add(o);
   };
   const elbow = new THREE.Vector3(-2.3, 1.2, -2.6);
   rod(new THREE.Vector3(-2.0, TABLE_Y, -2.7), elbow); rod(elbow, new THREE.Vector3(-1.05, 1.76, -1.95));
@@ -97,7 +100,7 @@ export function buildStage(renderer: THREE.WebGLRenderer): Stage {
   renderer.shadowMap.autoUpdate = false;
 
   return {
-    scene, mount,
+    scene, mount, lamp: prop,
     applyTuning() {
       lamp.intensity = tuning.lamp; fill.intensity = tuning.fill;
       scene.environmentIntensity = tuning.reflection;
@@ -109,9 +112,6 @@ export function buildStage(renderer: THREE.WebGLRenderer): Stage {
     refreshShadow() { renderer.shadowMap.needsUpdate = true; },
   };
 }
-
-/** 球接頭高度：車底中央 */
-export const PIVOT_Y = -0.27;
 
 /** 反射用的小房間：一盞暖色長燈（位置對應畫面裡的檯燈）、一片很弱的冷光，其餘是暗的 */
 function makeEnvironment(renderer: THREE.WebGLRenderer) {

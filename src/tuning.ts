@@ -90,6 +90,10 @@ export const tuning = {
   closeUp: 1,
   /** 鏡頭移到下一塊的秒數。調高：慢慢滑過去；調低：節奏更快。 */
   moveSeconds: 0.85,
+  /** 換車、開始噴時轉盤轉一圈的秒數。調高：轉得優雅但要等；調低：咻一下就換好，太低會看到車突然變掉。 */
+  whirlSeconds: 0.75,
+  /** 首頁的車自己轉多快（每秒幾度）。調高：轉得快、比較吵；調低：慢慢展示；0：不轉。 */
+  homeSpin: 13,
   /** 停手幾秒後，太薄的地方開始閃。調高：比較不提醒；調低：一停就提醒。 */
   missAfter: 0.8,
   /** 撕一條膠帶手指要滑多遠（螢幕寬的倍數）。調高：撕比較久；調低：一扯就開。 */
@@ -149,7 +153,7 @@ export const ranges: Record<TuningKey, [number, number, number]> = {
   flow: [0.3, 8, 0.1], thickTake: [0.02, 1, 0.01], pressRamp: [0, 1, 0.02], dragBoost: [0, 1, 0.05], coneSize: [0.04, 0.3, 0.005], nearDense: [0, 2.5, 0.05], grain: [0, 1.5, 0.05], startDistance: [5, 25, 1], touchLift: [0, 90, 1],
   maxFilm: [1.5, 6, 0.1], seeThrough: [0.2, 1.2, 0.05], fullGloss: [0.3, 1.5, 0.05], dryTime: [1, 20, 0.5], wetGloss: [0.02, 0.3, 0.01], dryGloss: [0.02, 0.5, 0.01], wetDeepen: [0, 0.6, 0.02], leveling: [0, 40, 1], peelStart: [10, 25, 1], peelBump: [0, 5, 0.1],
   sagAt: [1, 4, 0.1], dripChance: [0, 5, 0.05], dripGap: [0.02, 0.4, 0.01], dripSpeed: [0.02, 1.5, 0.02], dripAccel: [0.1, 6, 0.1], dripLength: [0.03, 1, 0.01], dripSize: [0.008, 0.05, 0.001], dripBump: [0, 8, 0.1],
-  sectionDone: [0.5, 1, 0.01], closeUp: [0.6, 1.5, 0.05], moveSeconds: [0.2, 2, 0.05], missAfter: [0.2, 5, 0.1], peelDrag: [0.3, 3, 0.1],
+  sectionDone: [0.5, 1, 0.01], closeUp: [0.6, 1.5, 0.05], moveSeconds: [0.2, 2, 0.05], whirlSeconds: [0.3, 2, 0.05], homeSpin: [0, 60, 1], missAfter: [0.2, 5, 0.1], peelDrag: [0.3, 3, 0.1],
   coverFrom: [0, 0.9, 0.01], coverFull: [0.5, 1, 0.01], tooThin: [0.2, 1, 0.05], tooThick: [1, 3, 0.05], evenFrom: [0, 0.8, 0.01], evenFull: [0.3, 1, 0.01], evenCurve: [0.5, 4, 0.1], dripPenalty: [0, 10, 0.5], peelPenalty: [0, 40, 1], spinSeconds: [1, 10, 0.5],
   carWidth: [0.4, 1, 0.01], zoomFollow: [0, 1, 0.05], carRaise: [-0.2, 0.25, 0.01], blur: [0, 2, 0.05], focusRange: [0.2, 3, 0.05],
   lamp: [0, 250, 1], fill: [0, 3, 0.05], reflection: [0, 2, 0.05], exposure: [0.3, 2, 0.05],

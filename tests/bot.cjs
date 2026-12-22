@@ -1,18 +1,19 @@
-// 自動玩家：用假時鐘把遊戲一格一格往前推，模擬不同技術的人。遊戲要用 ?debug=1 開（會掛上 __spray）。
+// 自動玩家：從首頁選車開始，用假時鐘把遊戲一格一格往前推，模擬不同技術的人。遊戲要用 ?debug=1 開（會掛上 __spray）。
 const { chromium } = require('playwright');
 
-const SIZES = { phone: [390, 844, true], wide: [844, 390, true], desktop: [1366, 768, false] };
+const SIZES = { phone: [390, 844, true], safari: [393, 660, true], wide: [844, 390, true], desktop: [1366, 768, false] };
+const CARS = ['r9', 'mochi', 'tofu', 'kuma', 'sanma'];
 const URL = process.env.URL || 'http://localhost:4180/';
 
-/** fast：不跑 GPU 漆膜，只用 CPU 取樣點，給調數值用；正式測試一律跑真的 */
-async function open(size = 'phone', { seed = 1, fast = false, dpr = 1 } = {}) {
+/** car：開哪台；home：停在首頁不要開始。fast：不跑 GPU 漆膜，只用 CPU 取樣點，給調數值用；正式測試一律跑真的 */
+async function open(size = 'phone', { seed = 1, fast = false, dpr = 1, car = 'r9', home = false } = {}) {
   const [width, height, touch] = SIZES[size], errors = [];
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr, hasTouch: touch, isMobile: touch });
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (e) => e.type() === 'error' && errors.push(e.text()));
   await page.goto(URL + '?debug=1'); await page.waitForFunction('window.__spray');
-  await page.evaluate(inPage, [touch, seed, fast]);
+  await page.evaluate(inPage, [touch, seed, fast]); await page.evaluate((i) => bot.pick(i), CARS.indexOf(car)); if (!home) await page.evaluate(() => bot.begin());
   return { page, errors, close: () => browser.close(), run: (fn, arg) => page.evaluate(fn, arg), shot: async (path) => { await page.evaluate(() => bot.show()); await page.screenshot({ path }); } };
 }
 
@@ -29,13 +30,21 @@ function inPage([touch, seed, fast]) {
     /** 一格 = 1/20 秒 */
     f(n = 1) { for (; n > 0; n--) { bot.t += 0.05; s.frame((now += 50)); } },
     show() { s.post.render = draw; s.stage.refreshShadow(); bot.f(); s.post.render = () => {}; },
+    /** 真的畫出來（慢）。成品圖是在成績出現的那一格拍的 */
+    real(on) { s.post.render = on ? draw : () => {}; },
     ev(k, x, y) { cv.dispatchEvent(new PointerEvent(k, { pointerId: 5, pointerType: touch ? 'touch' : 'mouse', button: 0, clientX: x, clientY: y + lift, bubbles: true })); },
     /** 車身某點在螢幕上的位置 */
-    at(i) { const v = s.camera.position.clone().fromArray(d.pos, i * 3).applyMatrix4(s.car.body.matrixWorld).project(s.camera); return [((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H]; },
+    at(i) { const v = s.camera.position.clone().fromArray(d.pos, i * 3).applyMatrix4(s.car().body.matrixWorld).project(s.camera); return [((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H]; },
     /** 這一面在螢幕上的範圍 */
     box() { let a = 1e9, b = -1e9, c = 1e9, e = -1e9; for (const i of s.ids()) { const [x, y] = bot.at(i); a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); e = Math.max(e, y); } return { x0: a, x1: b, y0: c, y1: e }; },
     /** 噴幅半徑（1 sigma）幾 px */
-    sigma() { const c = s.camera, k = H / 2 / Math.tan((c.fov * Math.PI) / 360) / c.position.distanceTo(s.car.body.position.clone().setY(0)); return k * s.tuning.coneSize * (st().sec ? 1 : 1.6); },
+    sigma() { const c = s.camera, k = H / 2 / Math.tan((c.fov * Math.PI) / 360) / c.position.distanceTo(s.car().body.position.clone().setY(0)); return k * s.tuning.coneSize * s.brush(); },
+    /** 首頁換一台，等它轉完 */
+    async pick(i) { await s.pick(i); let n = 0; do bot.f(); while (st().moving && n++ < 100); },
+    /** 按開始，等到可以噴（準備資料看的是真的時間，不是假時鐘） */
+    begin() { s.begin(); let n = 0; do bot.f(); while ((st().busy || st().moving) && n++ < 2000); },
+    /** 不管現在在哪，重新噴一台 */
+    again() { if (st().phase === 'play' || st().phase === 'peel') s.goHome(); bot.begin(); },
     arrive(sec) { let n = 0; while ((!st().arrived || st().sec !== sec) && n++ < 200) bot.f(); bot.f(3); },
     /** 沿著一串點等速移動，speed 是 px/秒；until 回傳 true 就提早停 */
     drag(path, speed, until = () => false) {
@@ -79,7 +88,7 @@ function inPage([touch, seed, fast]) {
     /** 撕膠帶到成績出來 */
     peel() { let n = 0; while (st().phase === 'play' && n++ < 100) bot.f(); bot.f(30);
       for (let r = 0; r < 14 && st().phase === 'peel'; r++) { bot.ev('pointerdown', W * 0.4, H * 0.2); for (let i = 0; i < 14; i++) { bot.ev('pointermove', W * (0.4 + i * 0.01), H * (0.2 + i * 0.045)); bot.f(); } bot.ev('pointerup', 50, 300); bot.f(26); }
-      n = 0; while (st().phase !== 'result' && n++ < 160) bot.f(); const r = st().review; return r && { grade: r.grade, score: r.score, cover: r.cover, even: r.even, clean: r.clean, drips: r.drips, quip: r.quip }; },
+      n = 0; while (st().phase !== 'result' && n++ < 160) { bot.real(bot.photo && n > 60); bot.f(); } bot.real(false); const r = st().review; return r && { grade: r.grade, score: r.score, cover: r.cover, even: r.even, clean: r.clean, drips: r.drips, quip: r.quip }; },
     /** 取樣點上，畫面（GPU）跟計分（CPU）對「有沒有漆」看法不同的有幾個 */
     mismatch() { const g = s.film.gather(); let a = 0, b = 0; for (let i = 0; i < d.n; i++) { const x = g[i * 4] >= 0.55, y = d.film[i] >= 0.55; if (x && !y) a++; if (y && !x) b++; } return { screenOnly: a, scoreOnly: b }; },
   });
@@ -89,7 +98,7 @@ function inPage([touch, seed, fast]) {
     film.setRegion = () => (region = s.ids()); film.fill = (level, paint) => { if (paint) for (const i of region) d.film[i] = Math.max(d.film[i], level); else for (let i = 0; i < d.n; i++) d.film[i] = Math.max(d.film[i], level); };
     film.gather = () => { const o = new Float32Array(d.n * 4); for (let i = 0; i < d.n; i++) { o[i * 4] = d.film[i]; o[i * 4 + 1] = d.wet[i]; o[i * 4 + 2] = d.peel[i]; } return o; };
   }
-  s.again(); bot.f();
+  bot.f();
 }
 
-module.exports = { open, SIZES };
+module.exports = { open, SIZES, CARS };
