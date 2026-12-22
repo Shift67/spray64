@@ -20,6 +20,16 @@ export const CM = 2 / 7;
 
 export interface Spot { nozzle: THREE.Vector3; dir: THREE.Vector3; seconds: number }
 export interface Paint { color: THREE.Color; metal: number }
+/** 車殼上的取樣點（見 drips.ts）：計分、進度跟畫面靠它對齊 */
+export interface Samples { pos: Float32Array; nrm: Float32Array; uv: Float32Array; n: number }
+/** 這個距離噴出來的漆有多粗（0..1）。GPU 與 CPU 都用這一條 */
+export const peelAt = (cm: number) => THREE.MathUtils.smoothstep(cm, tuning.peelStart - 1, 25);
+/** 範圍圖的邊長：一格 = 4x4 個漆膜貼圖點 */
+const MAP = 256;
+/** 每一格參考幾個取樣點 */
+const NEAR = 6;
+/** 讀回取樣點用的小貼圖寬度 */
+const GATHER_W = 80;
 const PALETTE = COLORS.map((c) => new THREE.Vector4(c.color.r, c.color.g, c.color.b, c.metal));
 
 export class Film {
@@ -34,7 +44,7 @@ export class Film {
   private wetFor = 0;
   private dryDebt = 0;
   /** 給材質用，永遠指向最新的貼圖 */
-  readonly uniforms = { tFilm: { value: this.rt[0].textures[0] }, tPaint: { value: this.rt[0].textures[1] }, tDrip: { value: null as THREE.Texture | null }, tPeel: { value: null as THREE.Texture | null } };
+  readonly uniforms = { tFilm: { value: this.rt[0].textures[0] }, tPaint: { value: this.rt[0].textures[1] }, tDrip: { value: null as THREE.Texture | null }, tPeel: { value: null as THREE.Texture | null }, tRegion: { value: null as THREE.Texture | null } };
 
   // 這一格的漆滴：R 痕跡高度 G 漆色編號 B 圓珠高度（只顯示、不留下） A 濕度
   private dripRt = new THREE.WebGLRenderTarget(FILM_SIZE, FILM_SIZE, { type: THREE.HalfFloatType, depthBuffer: false });
@@ -50,10 +60,17 @@ export class Film {
     fragmentShader: 'void main(){ gl_FragColor = vec4(1. / gl_FragCoord.w, 0., 0., 1.); }',
   });
 
-  constructor(private renderer: THREE.WebGLRenderer, private body: THREE.Mesh, car: THREE.Object3D) {
+  /** 每一格附近的幾個取樣點與權重（-1 = 這格沒有車殼，或整局都看不到），第一個是最近的 */
+  private near: { id: Int16Array; w: Float32Array };
+  /** 這一面的範圍：R 補滿的權重 G 要玩家噴的地方；最後補滿時每一格該是哪個漆色 */
+  private region = mapTexture(THREE.RGFormat, THREE.LinearFilter); private left = mapTexture(THREE.RedFormat, THREE.NearestFilter);
+
+  constructor(private renderer: THREE.WebGLRenderer, private body: THREE.Mesh, car: THREE.Object3D, private samples: Samples) {
     const { pos, nrm, peel } = bake(body.geometry);
     this.dripMesh = this.buildDripPass(pos);
-    this.uniforms.tDrip.value = this.dripRt.texture; this.uniforms.tPeel.value = peel;
+    this.near = nearestSample(pos.image.data as Float32Array, nrm.image.data as Uint8Array, samples);
+    this.gatherMat = this.buildGather(pos);
+    this.uniforms.tDrip.value = this.dripRt.texture; this.uniforms.tPeel.value = peel; this.uniforms.tRegion.value = this.region;
     const v3 = () => Array.from({ length: MAX_SPOTS }, () => new THREE.Vector3());
     this.sim = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
@@ -62,7 +79,7 @@ export class Film {
         uVisView: { value: new THREE.Matrix4() }, uVisProj: { value: new THREE.Matrix4() },
         uCount: { value: 0 }, uNozzle: { value: v3() }, uDir: { value: v3() }, uAmount: { value: new Float32Array(MAX_SPOTS) },
         uCone: { value: 0 }, uReach: { value: 1 }, uGrain: { value: 0 }, uSeed: { value: 0 }, uDry: { value: 0 }, uLevel: { value: 0 }, uTake: { value: 1 }, uMax: { value: 4 },
-        uPaint: { value: new THREE.Vector4() }, uFill: { value: 0 }, uEye: { value: new THREE.Vector3() },
+        uPaint: { value: new THREE.Vector4() }, uFill: { value: 0 }, uFillAll: { value: false }, tRegion: { value: this.region }, tLeft: { value: this.left },
       },
       vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }',
       fragmentShader: /* glsl */ `
@@ -71,7 +88,7 @@ export class Film {
         uniform sampler2D tState, tColor, tPos, tNrm, tVis, tDrip; uniform bool uDrip; uniform vec4 uPalette[6]; uniform float uPeel;
         uniform mat4 uVisView, uVisProj;
         uniform int uCount; uniform vec3 uNozzle[${MAX_SPOTS}], uDir[${MAX_SPOTS}]; uniform float uAmount[${MAX_SPOTS}];
-        uniform float uCone, uReach, uGrain, uSeed, uDry, uMax, uLevel, uTake, uFill; uniform vec4 uPaint; uniform vec3 uEye;
+        uniform float uCone, uReach, uGrain, uSeed, uDry, uMax, uLevel, uTake, uFill; uniform vec4 uPaint; uniform bool uFillAll; uniform sampler2D tRegion, tLeft;
 
         float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 
@@ -131,13 +148,14 @@ export class Film {
             st.r = min(uMax, st.r + add);
             st.g = min(1., st.g + add * 5.);
           }
-          // 一塊完成：鏡頭裡看得到、還不夠厚的地方一起補到剛好
-          if (uFill > 0. && st.r < uFill) {
-            vec3 e = normalize(uEye - P.xyz); vec4 c = uVisProj * uVisView * vec4(P.xyz, 1.);
-            float f = dot(N, e);
-            if (f > .42 && all(lessThan(abs(c.xy), vec2(c.w))) && visible(P.xyz, 1. - f) > .3) {
-              float more = uFill - st.r;
-              col = mix(col, uPaint, more / (st.r + more)); st.r = uFill; st.g = 1.;
+          // 一面完成：範圍內還不夠厚的地方補到剛好。最後一次（uFillAll）連看不清的死角一起補，用旁邊的漆色
+          if (uFill > 0.) {
+            vec2 uv = (vec2(at) + .5) / 1024.;
+            float goal = uFillAll ? uFill : uFill * texture(tRegion, uv).r;
+            if (goal > st.r) {
+              vec4 paint = uFillAll ? uPalette[int(texture(tLeft, uv).r * 255. + .5)] : uPaint;
+              float more = goal - st.r;
+              col = mix(col, paint, more / (st.r + more)); st.r = goal; st.g = 1.;
             }
           }
           if (uDrip) {
@@ -181,14 +199,14 @@ export class Film {
     this.sim.uniforms.uVisProj.value.copy(camera.projectionMatrix);
   }
 
-  /** 噴（spots 為車身座標）。漆量只跟秒數有關，跟格數無關。 */
-  spray(spots: Spot[], paint: Paint, cm: number, dt: number) {
+  /** 噴（spots 為車身座標，size 是 13 公分時的噴幅）。漆量只跟秒數有關，跟格數無關。 */
+  spray(spots: Spot[], paint: Paint, cm: number, size: number, dt: number) {
     const u = this.sim.uniforms;
     // 錐角固定 → 距離遠自然變大變薄；density 讓近距離濃度可調
-    u.uCone.value = tuning.coneSize / (13 * CM);
+    u.uCone.value = size / (13 * CM);
     u.uReach.value = cm * CM; u.uGrain.value = tuning.grain; u.uMax.value = tuning.maxFilm; u.uTake.value = tuning.thickTake;
     u.uPaint.value.set(paint.color.r, paint.color.g, paint.color.b, paint.metal);
-    u.uPeel.value = THREE.MathUtils.smoothstep(cm, tuning.peelStart - 1, 25);
+    u.uPeel.value = peelAt(cm);
     const rate = tuning.flow * (13 / cm) ** tuning.nearDense;
     for (let i = 0; i < spots.length; i += MAX_SPOTS) {
       const part = spots.slice(i, i + MAX_SPOTS);
@@ -200,12 +218,76 @@ export class Film {
     this.wetFor = tuning.dryTime + 0.2;
   }
 
-  /** 把目前畫面裡沒噴到的地方補到 level 厚；eye 是車身座標 */
-  fill(level: number, paint: Paint, eye: THREE.Vector3, dt: number) {
+  // ---------- 範圍與補滿 ----------
+  /**
+   * 這一面的取樣點 → 畫成一張範圍圖，自動補滿和閃爍提示都只認這張圖，跟計分是同一份名單。
+   * ids：要玩家噴的點；fill：每個點補滿的權重（0..1，邊緣漸淡）
+   */
+  setRegion(ids: number[], fill: Float32Array) {
+    const { id, w } = this.near, out = this.region.image.data as Uint8Array, mine = new Uint8Array(fill.length);
+    for (const i of ids) mine[i] = 1;
+    for (let c = 0; c < MAP * MAP; c++) {
+      let a = 0, b = 0, n = 0;
+      for (let k = c * NEAR; k < c * NEAR + NEAR && id[k] >= 0; k++) { a += fill[id[k]] * w[k]; b += mine[id[k]] * w[k]; n += w[k]; }
+      out[c * 2] = n ? (255 * a) / n : 0; out[c * 2 + 1] = n ? (255 * b) / n : 0;
+    }
+    // 往島外補一圈，內插時不會漏邊
+    for (let y = 1; y < MAP - 1; y++) for (let x = 1; x < MAP - 1; x++) {
+      const c = y * MAP + x;
+      if (id[c * NEAR] >= 0) continue;
+      let a = 0, b = 0, n = 0;
+      for (const o of [-1, 1, -MAP, MAP, -MAP - 1, -MAP + 1, MAP - 1, MAP + 1]) if (id[(c + o) * NEAR] >= 0) { a += out[(c + o) * 2]; b += out[(c + o) * 2 + 1]; n++; }
+      if (n) { out[c * 2] = a / n; out[c * 2 + 1] = b / n; }
+    }
+    this.region.needsUpdate = true;
+  }
+  /** 每個取樣點最後該是哪個漆色，給 fill(level, null) 用 */
+  setLeft(paint: Uint8Array) {
+    const out = this.left.image.data as Uint8Array, votes = COLORS.map(() => 0);
+    for (const c of paint) votes[c]++;
+    const main = votes.indexOf(Math.max(...votes));
+    for (let i = 0; i < out.length; i++) out[i] = this.near.id[i * NEAR] >= 0 ? paint[this.near.id[i * NEAR]] : main;
+    this.left.needsUpdate = true;
+  }
+  /** 補到 level 厚。有給漆色：只補這一面的範圍；null：整台補完，顏色照 setLeft */
+  fill(level: number, paint: Paint | null, dt: number) {
     const u = this.sim.uniforms;
-    u.uPaint.value.set(paint.color.r, paint.color.g, paint.color.b, paint.metal); u.uEye.value.copy(eye);
-    u.uCount.value = 0; u.uFill.value = level; this.step(dt + this.dryDebt); u.uFill.value = 0; this.dryDebt = 0;
+    if (paint) u.uPaint.value.set(paint.color.r, paint.color.g, paint.color.b, paint.metal);
+    u.uCount.value = 0; u.uFill.value = level; u.uFillAll.value = !paint; this.step(dt + this.dryDebt); u.uFill.value = 0; this.dryDebt = 0;
     this.wetFor = tuning.dryTime + 0.2;
+  }
+
+  // ---------- 讀回取樣點 ----------
+  private gatherRt!: THREE.WebGLRenderTarget; private gatherMat: THREE.ShaderMaterial;
+  private buildGather(pos: THREE.Texture) {
+    const { uv, n } = this.samples, h = Math.ceil(n / GATHER_W), at = new Float32Array(GATHER_W * h * 4);
+    for (let i = 0; i < n; i++) { at[i * 4] = uv[i * 2]; at[i * 4 + 1] = uv[i * 2 + 1]; }
+    const tUv = new THREE.DataTexture(at, GATHER_W, h, THREE.RGBAFormat, THREE.FloatType); tUv.needsUpdate = true;
+    this.gatherRt = new THREE.WebGLRenderTarget(GATHER_W, h, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    return new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
+      uniforms: { tState: { value: null }, tPos: { value: pos }, tUv: { value: tUv }, uMax: { value: 4 } },
+      vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }',
+      // 一個取樣點代表約 11 個貼圖點寬，取一小圈平均，顆粒才不會讓數字亂跳
+      fragmentShader: `precision highp float; precision highp sampler2D; uniform sampler2D tState, tPos, tUv; uniform float uMax; out vec4 o;
+        void main(){
+          ivec2 at = ivec2(texelFetch(tUv, ivec2(gl_FragCoord.xy), 0).xy * ${FILM_SIZE}.); vec4 s = texelFetch(tState, at, 0); float n = 1.;
+          for (int i = 0; i < 8; i++) { float a = float(i) * .7854; ivec2 q = at + ivec2(round(vec2(cos(a), sin(a)) * 3.)); if (texelFetch(tPos, q, 0).w > .75) { s += texelFetch(tState, q, 0); n += 1.; } }
+          s /= n; o = vec4(s.r / uMax, s.gba); }`,
+    });
+  }
+  /**
+   * 讀回每個取樣點上真正的漆膜（厚度、濕度、橘皮、垂流）。只有幾千個像素。
+   * 只在「這面好了」與結算時呼叫，噴漆途中不讀。
+   */
+  gather() {
+    const r = this.renderer, w = this.gatherRt.width, h = this.gatherRt.height, bytes = new Uint8Array(w * h * 4), out = new Float32Array(w * h * 4);
+    this.gatherMat.uniforms.tState.value = this.rt[this.cur].textures[0]; this.gatherMat.uniforms.uMax.value = tuning.maxFilm;
+    this.quad.material = this.gatherMat; r.setRenderTarget(this.gatherRt); r.render(this.quad as unknown as THREE.Scene, this.cam);
+    this.quad.material = this.sim; r.setRenderTarget(null);
+    r.readRenderTargetPixels(this.gatherRt, 0, 0, w, h, bytes);
+    for (let i = 0; i < bytes.length; i++) out[i] = (bytes[i] / 255) * (i % 4 ? 1 : tuning.maxFilm);
+    return out;
   }
 
   // ---------- 復原 ----------
@@ -304,7 +386,7 @@ export class Film {
     this.uniforms.tFilm.value = to.textures[0]; this.uniforms.tPaint.value = to.textures[1];
   }
 
-  /** 只給結算與測試用，會卡住 GPU */
+  /** 整張讀回，只給測試用，會卡住 GPU */
   read() {
     const half = new Uint16Array(FILM_SIZE * FILM_SIZE * 4), out = new Float32Array(half.length);
     this.renderer.readRenderTargetPixels(this.rt[this.cur], 0, 0, FILM_SIZE, FILM_SIZE, half);
@@ -385,4 +467,38 @@ function noise(x: number, y: number, z: number) {
   };
   const l = (a: number, b: number, t: number) => a + (b - a) * t;
   return l(l(l(h(0, 0, 0), h(1, 0, 0), u), l(h(0, 1, 0), h(1, 1, 0), u), v), l(l(h(0, 0, 1), h(1, 0, 1), u), l(h(0, 1, 1), h(1, 1, 1), u), v), w);
+}
+
+function mapTexture(format: THREE.PixelFormat, filter: THREE.MagnificationTextureFilter) {
+  const t = new THREE.DataTexture(new Uint8Array(MAP * MAP * (format === THREE.RGFormat ? 2 : 1)), MAP, MAP, format, THREE.UnsignedByteType);
+  t.minFilter = t.magFilter = filter; t.needsUpdate = true;
+  return t;
+}
+
+/** 範圍圖的每一格對到附近的取樣點，距離加權讓數值平滑。尾翼上下兩面很近，法線方向不同的要罰分。 */
+function nearestSample(pos: Float32Array, nrm: Uint8Array, s: Samples) {
+  const S = FILM_SIZE, step = S / MAP, G = 0.07, grid = new Map<number, number[]>();
+  const key = (x: number, y: number, z: number) => ((x + 64) << 14) | ((y + 64) << 7) | (z + 64), cell = (v: number) => Math.floor(v / G);
+  for (let i = 0; i < s.n; i++) { const k = key(cell(s.pos[i * 3]), cell(s.pos[i * 3 + 1]), cell(s.pos[i * 3 + 2])), l = grid.get(k); if (l) l.push(i); else grid.set(k, [i]); }
+  const id = new Int16Array(MAP * MAP * NEAR).fill(-1), w = new Float32Array(MAP * MAP * NEAR), bestD = new Float64Array(NEAR + 1), bestI = new Int32Array(NEAR + 1);
+  for (let my = 0; my < MAP; my++) for (let mx = 0; mx < MAP; mx++) {
+    let o = -1;
+    for (let k = 0; k < step * step && o < 0; k++) { const j = (k + (step * step) / 2 + step / 2) % (step * step), q = (my * step + Math.floor(j / step)) * S + mx * step + (j % step); if (pos[q * 4 + 3]) o = q; }
+    if (o < 0) continue;
+    const x = pos[o * 4], y = pos[o * 4 + 1], z = pos[o * 4 + 2], nx = nrm[o * 4] / 127.5 - 1, ny = nrm[o * 4 + 1] / 127.5 - 1, nz = nrm[o * 4 + 2] / 127.5 - 1;
+    bestD.fill(1e9); bestI.fill(-1);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+      for (const i of grid.get(key(cell(x) + a, cell(y) + b, cell(z) + c)) ?? []) {
+        const same = nx * s.nrm[i * 3] + ny * s.nrm[i * 3 + 1] + nz * s.nrm[i * 3 + 2];
+        const d = Math.sqrt((x - s.pos[i * 3]) ** 2 + (y - s.pos[i * 3 + 1]) ** 2 + (z - s.pos[i * 3 + 2]) ** 2) + (same > 0.3 ? 0 : 0.2);
+        if (d >= bestD[NEAR]) continue;
+        let k = NEAR; for (; k > 0 && bestD[k - 1] > d; k--) { bestD[k] = bestD[k - 1]; bestI[k] = bestI[k - 1]; }
+        bestD[k] = d; bestI[k] = i;
+      }
+    }
+    // 第 NEAR + 1 近的權重剛好是 0，換人時數值不會跳
+    const far = Math.min(bestD[NEAR], 0.12) + 1e-6, at = (my * MAP + mx) * NEAR;
+    for (let k = 0; k < NEAR && bestI[k] >= 0; k++) { id[at + k] = bestI[k]; w[at + k] = Math.max(k ? 0 : 1e-4, 1 - bestD[k] / far) ** 2; }
+  }
+  return { id, w };
 }

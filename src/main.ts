@@ -14,6 +14,7 @@ import { buildUi } from './ui';
 import { COLORS } from './colors';
 import { judge, type Review } from './review';
 import { CARD, drawCard, saveCard } from './card';
+import { TILT as TILT_DEG, viewBox, views } from './views';
 import { tuning } from './tuning';
 
 const debug = new URLSearchParams(location.search).get('debug') === '1' || location.hash === '#debug';
@@ -30,9 +31,10 @@ async function boot() {
   const car = await loadCar();
   car.root.position.y = -PIVOT_Y;
   stage.mount.add(car.root);
-  const film = new Film(renderer, car.body, car.root);
+  car.root.updateWorldMatrix(true, true); // 下面要用各零件的實際位置合併外形
   const sound = new Sound();
   const drips = new Drips(car.body, car.root, () => sound.drip());
+  const film = new Film(renderer, car.body, car.root, drips);
   const tapes = new Tapes(drips.solid);
   stage.scene.add(tapes.ribbon);
   car.body.material = paintMaterial(film, tapes, car.grooves ? grooveMaps(car.grooves, renderer) : {});
@@ -42,7 +44,7 @@ async function boot() {
   // ---------- 鏡頭：車寬固定佔畫面比例 ----------
   const hull = sampleHull(car.root);
   const v = new THREE.Vector3(), rot = new THREE.Matrix4(), eul = new THREE.Euler();
-  const TILT = 9 * D, camDir = new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT)), camUp = new THREE.Vector3(0, Math.cos(TILT), -Math.sin(TILT));
+  const TILT = TILT_DEG * D, camDir = new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT)), camUp = new THREE.Vector3(0, Math.cos(TILT), -Math.sin(TILT));
   /** 某個姿態要多遠才剛好佔滿設定的寬度 */
   function fitDistance(yaw: number, pitch: number) {
     rot.makeRotationFromEuler(eul.set(pitch * D, yaw * D, 0, 'XYZ'));
@@ -61,17 +63,8 @@ async function boot() {
     return d;
   }
   let dist = 0, refDist = 8, visStale = true;
-  /** 噴漆的每一塊：車轉到哪、鏡頭對準車上哪一點、畫面要裝下多寬多高（車長 = 2） */
-  interface Section { yaw: number; pitch: number; at: [number, number, number]; w: number; h: number }
   const tall = () => innerWidth / innerHeight < 0.9;
-  const sections = (): Section[] => [
-    // 車頂先噴：直式螢幕把車擺直，才填得滿
-    tall() ? { yaw: 270, pitch: 60, at: [0, 0.05, 0], w: 1.05, h: 2.85 } : { yaw: 322, pitch: 58, at: [0, 0.05, 0], w: 2.3, h: 1.9 },
-    { yaw: 322, pitch: 9, at: [0.42, -0.05, 0.2], w: 1.12, h: 1.05 },
-    { yaw: 406, pitch: 9, at: [-0.45, -0.03, 0.2], w: 1.15, h: 1.05 },
-    { yaw: 494, pitch: 9, at: [-0.45, -0.03, -0.2], w: 1.15, h: 1.05 },
-    { yaw: 578, pitch: 9, at: [0.42, -0.05, -0.2], w: 1.12, h: 1.05 },
-  ];
+  const sections = () => views(tall());
   let sec = 0;
   /** 鏡頭：對準點（車座標）、距離、車在畫面上的位移比例 */
   const lens = { x: 0, y: 0, z: 0, d: 0, raise: 0, shift: 0 };
@@ -107,20 +100,25 @@ async function boot() {
   let level = 0;
   let phase: 'play' | 'peel' | 'spin' | 'result' = 'play';
   let panel = { width: 0, height: 0 };
-  function resize() {
-    const w = innerWidth, h = innerHeight;
+  /** 只換解析度和陰影，不碰鏡頭與流程：自動降畫質走這裡，噴到一半也不會跳 */
+  function applyQuality() {
     renderer.setPixelRatio(Math.min(devicePixelRatio, LEVELS[level].dpr));
-    renderer.setSize(w, h, false);
+    renderer.setSize(innerWidth, innerHeight, false);
     post.setSize(renderer.domElement.width, renderer.domElement.height);
     stage.setShadowSize(LEVELS[level].shadow);
-    camera.aspect = w / h;
+    glow.uView.value.set(renderer.domElement.width, renderer.domElement.height);
+  }
+  /** 視窗大小變了：重新構圖，這一面的範圍也要重算 */
+  function resize() {
+    applyQuality();
+    camera.aspect = innerWidth / innerHeight;
     refDist = fitDistance(tuning.startYaw, tuning.startPitch);
     lens.d = 0; visStale = true;
-    glow.uView.value.set(renderer.domElement.width, renderer.domElement.height);
     if (phase === 'play') { move = null; arrived = false; }
   }
-  /** 這一塊要噴的取樣點、進度、完成後的補漆動畫 */
+  /** 玩家自己噴的結果，一點四個數字，給 judge 用 */
   let mine: number[] = [];
+  /** 這一面要噴的取樣點、進度、按下「這面好了」之後的補漆動畫（1..2） */
   let ids: number[] = [], share = 0, arrived = false, sealing = 0, idle = 0, check = 0;
   let move: { t: number; yaw: number; pitch: number; toYaw: number; toPitch: number } | null = null;
   addEventListener('resize', resize);
@@ -132,13 +130,14 @@ async function boot() {
   ray.firstHitOnly = true;
   let paint = COLORS[0], cm = tuning.startDistance;
   /** 噴漆中的螢幕座標；prev 是上一格的位置，兩點之間會補噴 */
-  let gun: { x: number; y: number; px: number; py: number; lift: number; depth: number; speed: number } | null = null;
+  let gun: { x: number; y: number; px: number; py: number; lift: number; depth: number; speed: number; t: number; v: number } | null = null;
   let showRingUntil = 0, hoverAt: { x: number; y: number } | null = null;
   const ui = buildUi({
     color(i) { paint = COLORS[i]; },
     distance(v) { cm = v; showRingUntil = performance.now() + 700; },
     mute(v) { sound.setMuted(v); },
     undo() { if (gun || sealing || !drips.undoable) return; film.undo(); drips.undo(); check = 0; refreshButtons(); },
+    next: sectionDone,
     save() { if (card && review) void saveCard(card, review.grade); },
     again,
   }, sound.muted);
@@ -156,46 +155,55 @@ async function boot() {
     control.pose(move.yaw + (move.toYaw - move.yaw) * e, move.pitch + (move.toPitch - move.pitch) * e);
     if (t >= 1) move = null;
   }
+  /** 從現在的漆開始算下一面，進度一定從 0 開始 */
+  function openSection(i: number) { sec = i; share = 0; arrived = false; drips.mark(); ui.next(false); ui.progress(sec, sections().length, 0); }
   function sectionFrame(dt: number) {
-    const total = sections().length;
+    const all = sections(), total = all.length;
     if (sealing) {
-      // 完成：剩下的補滿 + 一道亮光掃過
-      const before = sealing; sealing += dt / 0.75; glow.uShine.value = Math.min(1, sealing - 1);
-      if (visStale) return void (sealing = before);
-      if (before < 1.6) film.fill(Math.min(1.05, (sealing - 1) * 1.9), paint, car.body.worldToLocal(camera.position.clone()), dt);
+      // 獎勵：剩下的補滿 + 一道亮光掃過。分數在按下的那一刻就記好了，跟這裡無關
+      sealing += dt / 0.75; glow.uShine.value = Math.min(1, sealing - 1);
+      film.fill(Math.min(1.05, (sealing - 1) * 1.9), paint, dt);
+      ui.progress(sec, total, share + (1 - share) * Math.min(1, sealing - 1));
       if (sealing < 2) return;
-      drips.fill(ids, 1.05, COLORS.indexOf(paint));
+      drips.sync(film.gather(), COLORS.indexOf(paint));
       sealing = 0; glow.uShine.value = -1; film.forget(); drips.forget(); refreshButtons();
-      if (sec + 1 < total) { sec++; share = 0; arrived = false; const s = sections()[sec]; turnTo(s.yaw, s.pitch); ui.progress(sec, total, 0); }
+      if (sec + 1 < total) { openSection(sec + 1); turnTo(all[sec].yaw, all[sec].pitch); }
       else startPeel();
       return;
     }
     if (move) return;
     if (!arrived) {
-      // 鏡頭到位才決定這一塊的範圍；前面順手噴到的直接算進度
-      const s = sections()[sec], a = control.angles;
-      if (Math.abs(a.yaw - s.yaw) % 360 > 0.5 && 360 - (Math.abs(a.yaw - s.yaw) % 360) > 0.5) { control.pose(s.yaw, s.pitch); return; }
+      // 鏡頭到位才決定這一面的範圍
+      const s = all[sec], off = Math.abs(control.angles.yaw - s.yaw) % 360;
+      if (off > 0.5 && 360 - off > 0.5) { control.pose(s.yaw, s.pitch); return; }
       if (Math.abs(lensTo().d - lens.d) > 0.02 * lens.d) return;
-      drips.viewChanged(camera.position); ids = drips.inView(camera, tall() ? { x: 0.94, top: 0.72, bottom: -0.62 } : { x: 0.94, top: 0.8, bottom: -0.74 });
+      drips.viewChanged(camera.position); ids = drips.region(camera, s, viewBox(tall())); film.setRegion(ids, drips.feather(ids));
       arrived = true; check = 0;
     }
     idle = gun ? 0 : idle + dt;
-    const blink = share > 0.55 && idle > tuning.missAfter ? 0.5 - 0.5 * Math.cos((idle - tuning.missAfter) * 5) : 0;
+    const blink = share > 0.3 && idle > tuning.missAfter ? 0.5 - 0.5 * Math.cos((idle - tuning.missAfter) * 5) : 0;
     glow.uMiss.value += (blink - glow.uMiss.value) * (1 - Math.exp(-dt * 14));
+    ui.runs(drips.count);
     if ((check -= dt) > 0) return;
     check = 0.1;
-    share = Math.min(1, drips.covered(ids) / tuning.sectionDone);
-    ui.progress(sec, total, share);
-    if (share >= 1) {
-      for (const t of drips.thickness(ids)) mine.push(t, 0, cm > tuning.peelStart ? 0.8 : 0, 0); // 補滿之前先記下玩家自己噴的
-      sealing = 1; glow.uMiss.value = 0; ui.pop(); sound.ding([sec]); visStale = true; }
+    share = drips.progress(ids);
+    ui.progress(sec, total, share); ui.next(share >= tuning.sectionDone);
+  }
+  /** 玩家按下「這面好了」：先照畫面上真正的漆膜記分，再補滿 */
+  function sectionDone() {
+    if (phase !== 'play' || !arrived || move || sealing || share < tuning.sectionDone) return;
+    drips.sync(film.gather()); drips.score(ids, mine);
+    sealing = 1; glow.uMiss.value = 0; ui.next(false); ui.pop(); sound.ding([sec]);
   }
 
   // ---------- 撕膠帶 ----------
   let strip = 0, peeled = 0, hold = false, ripAt = 0, tease = 0;
+  /** 最後把死角悄悄補完：0 開始，1 完成 */
+  let closing = 1;
   const hand = new THREE.Vector3(), screenDir = new THREE.Vector2();
   function startPeel() {
-    phase = 'peel'; strip = 0; peeled = 0; gun = null; hoverAt = null;
+    phase = 'peel'; strip = 0; peeled = 0; gun = null; hoverAt = null; ui.runs(0);
+    closing = 0; film.setLeft(drips.settle());
     ui.spraying(false); ui.peeling(true); sound.spray(false, cm, 0); tapes.hide(COLORS.indexOf(paint));
     turnTo(sections()[0].yaw, sections()[0].pitch); ui.hint('peel');
   }
@@ -216,6 +224,10 @@ async function boot() {
   }
   function peelFrame(dt: number) {
     tapes.update(dt);
+    if (closing < 1) {
+      film.fill((closing = Math.min(1, closing + dt / 0.8)) * 1.05, null, dt);
+      if (closing >= 1) drips.sync(film.gather());
+    }
     if (move) return;
     if (strip >= tapes.list.length) {
       if (!tapes.flying) finish();
@@ -270,25 +282,30 @@ async function boot() {
     return out;
   }
   function again() {
-    phase = 'play'; review = null; card = null; sec = 0; share = 0; mine = []; sealing = 0; idle = 0; arrived = false; move = null; glow.uShine.value = -1;
+    phase = 'play'; review = null; card = null; mine = []; sealing = 0; idle = 0; closing = 1; move = null; glow.uShine.value = -1; glow.uMiss.value = 0;
     film.clear(); drips.clear(); tapes.shuffle();
     const s = sections()[0]; control.pose(s.yaw, s.pitch); lens.d = 0;
-    ui.peeling(false); ui.playing(true); ui.progress(0, sections().length, 0); refreshButtons();
+    ui.peeling(false); ui.playing(true); ui.runs(0); openSection(0); refreshButtons();
   }
   showRingUntil = 0;
   const p2 = new THREE.Vector2(), toBody = new THREE.Matrix4();
   const aim = (x: number, y: number) => ray.setFromCamera(p2.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera);
-  const sigma = () => (tuning.coneSize * cm) / 13;
+  /** 噴幅：13 公分時的大小（車頂那面大一號）、目前距離下的大小 */
+  const cone = () => tuning.coneSize * (phase === 'play' ? sections()[sec].brush : 1), sigma = () => (cone() * cm) / 13;
 
   function refreshVisibility() { film.updateVisibility(stage.scene, camera); drips.viewChanged(camera.position); visStale = false; }
-  function sprayFrame(dt: number) {
-    if (!gun || move || sealing || !arrived) { if (gun) { gun.px = gun.x; gun.py = gun.y; sound.spray(false, cm, 0); } return null; } // 換塊時手指不用放開
+  function sprayFrame(real: number) {
+    const dt = Math.max(real, 1e-3);
+    if (!gun || move || sealing || !arrived) { if (gun) { gun.px = gun.x; gun.py = gun.y; sound.spray(false, cm, 0); } return null; } // 換面時手指不用放開
     if (visStale) refreshVisibility();
     toBody.copy(car.body.matrixWorld).invert();
     const pxPerUnit = innerHeight / 2 / Math.tan((camera.fov * D) / 2) / dist;
     // 補噴間距小於噴幅的 0.6 倍 → 不會斷成一顆一顆；每 1/40 秒至少一次 → 顆粒感不隨 fps 改變
     const gap = Math.hypot(gun.x - gun.px, gun.y - gun.py) / (sigma() * pxPerUnit * 0.6);
     const n = Math.min(48, Math.max(1, Math.ceil(gap), Math.ceil(dt * 40)));
+    // 起筆慢慢開、拖得快就多給漆：停頓處不會一坨，快掃也有基本著色
+    gun.t += dt; gun.v += (Math.hypot(gun.x - gun.px, gun.y - gun.py) / pxPerUnit / dt - gun.v) * (1 - Math.exp(-dt * 20));
+    const press = 0.3 + 0.7 * THREE.MathUtils.smoothstep(gun.t, 0, tuning.pressRamp), boost = Math.max(1, gun.v / (7.2 * sigma())) ** tuning.dragBoost;
     const spots: Spot[] = [], hit = new THREE.Vector3();
     for (let i = 1; i <= n; i++) {
       const t = (i - 0.5) / n;
@@ -298,10 +315,10 @@ async function boot() {
       ray.ray.at(gun.depth, hit);
       const dir = ray.ray.direction.clone();
       const nozzle = hit.clone().addScaledVector(dir, -cm * CM).applyMatrix4(toBody);
-      spots.push({ nozzle, dir: dir.transformDirection(toBody), seconds: dt / n });
+      spots.push({ nozzle, dir: dir.transformDirection(toBody), seconds: (dt / n) * press * boost });
     }
-    film.spray(spots, paint, cm, dt);
-    drips.spray(spots, cm, COLORS.indexOf(paint));
+    film.spray(spots, paint, cm, cone(), dt);
+    drips.spray(spots, cm, COLORS.indexOf(paint), cone());
     // 每秒移動半個畫面寬 ≈ 很快
     const speed = Math.min(1, Math.hypot(gun.x - gun.px, gun.y - gun.py) / dt / (Math.min(innerWidth, 560) * 1.2));
     gun.speed += (speed - gun.speed) * (1 - Math.exp(-dt * 12));
@@ -321,7 +338,7 @@ async function boot() {
       if (mode === 'turn') { control.grab(); return; }
       film.save(); drips.save();
       control.halt(); ui.spraying(true); visStale = true;
-      gun = { x, y, px: x, py: y, lift: touch ? tuning.touchLift : 0, depth: dist, speed: 0 };
+      gun = { x, y, px: x, py: y, lift: touch ? tuning.touchLift : 0, depth: dist, speed: 0, t: 0, v: 0 };
       sound.click(true);
     },
     move(mode, dx, dy, dt, x, y) {
@@ -351,14 +368,14 @@ async function boot() {
 
     // 漆量用真實經過的時間，掉格也不會少噴；切回分頁那一大格不算
     const real = raw > 0 && raw < 0.4 ? raw : dt;
-    if (phase === 'play') { if (sealing && visStale) refreshVisibility(); sectionFrame(dt); }
+    if (phase === 'play') sectionFrame(dt);
     film.drawDrips(drips.update(real));
     const at = sprayFrame(real);
     if (!at) film.dry(real);
     const unitPx = 1 / 2 / Math.tan((camera.fov * D) / 2);
     mist.update(dt, unitPx * renderer.domElement.height, at, camDir, sigma(), paint.color);
     const r = (sigma() * 1.7 * unitPx * innerHeight) / dist;
-    if (gun) ui.ring(gun.x, gun.y - gun.lift, r);
+    if (gun) ui.ring(gun.x, gun.y - gun.lift, r, !!at && drips.under > tuning.tooThick);
     else if (hoverAt) ui.ring(hoverAt.x, hoverAt.y, r);
     else ui.ring(innerWidth / 2, innerHeight * (0.5 - tuning.carRaise), now < showRingUntil ? r : 0);
 
@@ -367,7 +384,7 @@ async function boot() {
     if (raw > 0 && raw < 0.5) fps += (1 / raw - fps) * 0.05;
     if ((warm += dt) > 2 && level < LEVELS.length - 1) {
       slow = fps < 45 ? slow + dt : 0;
-      if (slow > 1) { level++; slow = 0; warm = 0; fps = 60; resize(); }
+      if (slow > 1) { level++; slow = 0; warm = 0; fps = 60; applyQuality(); }
     }
   }
   again(); ui.hint('spray');
@@ -386,7 +403,7 @@ async function boot() {
       const a = control.angles;
       return `${fps.toFixed(0)} fps  畫質 ${level}\nyaw ${a.yaw.toFixed(0)}  pitch ${a.pitch.toFixed(0)}\nUV 島 ${uv.islands} 重疊 ${uv.overlapPx}px 島距 ${uv.minGapPx}px`;
     });
-    Object.assign(window, { __spray: { stage, post, frame, ray, drips, sound, tuning, judge, state: () => ({ phase, review, card, sec, share, arrived, strip, peeled, ids: ids.length, moving: !!move, sealing }), tapes, again, film, control, uv, car, camera, renderer, fitDistance } });
+    Object.assign(window, { __spray: { stage, post, frame, ray, drips, sound, tuning, judge, ids: () => ids, mine: () => mine, state: () => ({ phase, level, review, card, sec, share, arrived, strip, peeled, closing, ids: ids.length, mine: mine.length / 4, moving: !!move, sealing, blink: glow.uMiss.value }), tapes, again, film, control, uv, car, camera, renderer, fitDistance } });
   }
 }
 

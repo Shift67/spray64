@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import type { Film } from './film';
 import { MAX_TAPES, type Tapes } from './tape';
+import { OPACITY_GLSL } from './coat';
 import { tuning } from './tuning';
 
-const uniforms = { uThin: { value: 0 }, uFull: { value: 0 }, uWetGloss: { value: 0 }, uDryGloss: { value: 0 }, uWetDeep: { value: 0 }, uPeelBump: { value: 0 }, uDripBump: { value: 0 } };
-/** 沒噴到的地方閃爍提示（0..1）；完成一塊時掃過的亮光（-1 = 沒有） */
+const uniforms = { uEven: { value: 0 }, uThin: { value: 0 }, uFull: { value: 0 }, uWetGloss: { value: 0 }, uDryGloss: { value: 0 }, uWetDeep: { value: 0 }, uPeelBump: { value: 0 }, uDripBump: { value: 0 } };
+/** 太薄的地方閃爍提示（0..1）：露底的最亮，上了色但偏薄的淡淡閃，補到不閃就是均勻度的及格厚度；完成一塊時掃過的亮光（-1 = 沒有） */
 export const glow = { uMiss: { value: 0 }, uShine: { value: -1 }, uView: { value: new THREE.Vector2(1, 1) } };
 export function syncPaintTuning() {
-  uniforms.uThin.value = tuning.seeThrough; uniforms.uFull.value = tuning.fullGloss;
+  uniforms.uEven.value = tuning.tooThin; uniforms.uThin.value = tuning.seeThrough; uniforms.uFull.value = tuning.fullGloss;
   uniforms.uWetGloss.value = tuning.wetGloss; uniforms.uDryGloss.value = tuning.dryGloss; uniforms.uWetDeep.value = tuning.wetDeepen;
   uniforms.uPeelBump.value = tuning.peelBump; uniforms.uDripBump.value = tuning.dripBump;
 }
@@ -32,14 +33,14 @@ export function paintMaterial(film: Film, tapes: Tapes, maps: THREE.MeshPhysical
           float aa = max(fwidth(e), 1e-5), on = smoothstep(-aa, aa, e);
           if (on > r.x) r = vec3(on, l > uTapeCut[i] ? 1. : 0., e);
         } return r; }
-      uniform sampler2D tFilm, tPaint, tDrip, tPeel; uniform float uThin, uFull, uWetGloss, uDryGloss, uWetDeep, uPeelBump, uDripBump;
+      uniform sampler2D tFilm, tPaint, tDrip, tPeel, tRegion; ${OPACITY_GLSL} uniform float uEven, uThin, uFull, uWetGloss, uDryGloss, uWetDeep, uPeelBump, uDripBump;
       // 漆面高度：漆膜 + 橘皮紋 + 垂流痕跡與圓珠
       float coatHeight(vec2 uv){ vec4 f = texture2D(tFilm, uv);
         return f.r * smoothstep(.1, .5, f.r) + f.b * smoothstep(.15, .6, f.r) * uPeelBump * texture2D(tPeel, uv).r + uDripBump * max(f.a, texture2D(tDrip, uv).b); }`);
     put('map_fragment', /* glsl */ `
       vec4 film = texture2D(tFilm, vFilm), coat = texture2D(tPaint, vFilm);
       float run = max(film.a, texture2D(tDrip, vFilm).b), body = film.r + run * 1.2;
-      float hide = smoothstep(0., uThin, body); hide = 1. - (1. - hide) * (1. - hide);
+      float hide = coatOpacity(body, uThin);
       float gloss = smoothstep(uThin * .6, uFull, body), wet = smoothstep(0., .7, film.g);
       vec3 groove = vec3(1.);
       #ifdef USE_MAP
@@ -54,7 +55,7 @@ export function paintMaterial(film: Film, tapes: Tapes, maps: THREE.MeshPhysical
       // 撕開：底下是另一個顏色，乾淨、亮面
       diffuseColor.rgb = mix(diffuseColor.rgb, uUnder.rgb * groove, bare);
       coat.a = mix(coat.a, uUnder.a, bare); hide = max(hide, bare); gloss = mix(gloss, 1., bare); wet *= 1. - bare;
-      gloss *= 1. - .6 * stuck; float miss = (1. - hide) * uMiss;`);
+      gloss *= 1. - .6 * stuck; float miss = (.35 * (1. - smoothstep(uEven * .68, uEven, body)) + .65 * (1. - hide)) * uMiss * texture2D(tRegion, vFilm).g;`);
     // 太薄：乾粉霧面；夠厚：亮
     put('roughnessmap_fragment', 'roughnessFactor = mix(roughnessFactor, mix(.82, mix(.5, .3, coat.a), gloss), hide); roughnessFactor = mix(roughnessFactor, .75, stuck * (1. - hide));');
     put('metalnessmap_fragment', 'metalnessFactor = mix(metalnessFactor, coat.a, hide) * (1. - stuck * (1. - hide));');

@@ -5,7 +5,7 @@ import type { Review } from './review';
 export const NEAR = 5, FAR = 25;
 
 /** 顏色列、進度、噴點圈 */
-export function buildUi(on: { color(i: number): void; distance(cm: number): void; mute(v: boolean): void; undo(): void; save(): void; again(): void }, muted: boolean) {
+export function buildUi(on: { color(i: number): void; distance(cm: number): void; mute(v: boolean): void; undo(): void; next(): void; save(): void; again(): void }, muted: boolean) {
   const ui = document.getElementById('ui')!;
   const bar = document.createElement('div'); bar.className = 'colors'; bar.setAttribute('role', 'radiogroup'); bar.setAttribute('aria-label', '漆色');
   const buttons = COLORS.map((c, i) => {
@@ -21,9 +21,9 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
   let cm = tuning.startDistance;
   function setDistance(v: number) { cm = Math.min(FAR, Math.max(NEAR, v)); on.distance(cm); }
 
-  // 進度：一塊一格
+  // 進度：一面一格，正在噴的那格比較長。大字是整體進度，只會往前
   const prog = document.createElement('div'); prog.className = 'prog'; prog.setAttribute('role', 'progressbar'); prog.setAttribute('aria-label', '噴漆進度');
-  const cells = document.createElement('div'), num = document.createElement('strong'); prog.append(cells, num);
+  const cells = document.createElement('div'), num = document.createElement('strong'), side = document.createElement('span'); prog.append(cells, num, side);
 
   const mute = document.createElement('button');
   mute.className = 'mute'; mute.setAttribute('aria-label', '靜音');
@@ -37,7 +37,13 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
   };
   const undo = button('復原', 'text undo', on.undo);
   undo.setAttribute('aria-label', '復原上一筆');
-  ui.append(bar, prog, mute, undo);
+  const next = button('這面好了', 'accent next', on.next); next.hidden = true;
+  // 流漆計數：流了才出現
+  const runs = document.createElement('div'); runs.className = 'runs'; runs.setAttribute('role', 'status'); runs.hidden = true;
+  runs.innerHTML = '<svg viewBox="0 0 16 22" width="16" height="22" aria-hidden="true"><path d="M8 0c3 6 7 9 7 14a7 7 0 0 1-14 0C1 9 5 6 8 0z" fill="currentColor"/></svg><b></b>';
+  const runCount = runs.lastElementChild as HTMLElement;
+  const replay = (el: HTMLElement) => { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); };
+  ui.append(bar, prog, mute, undo, next, runs);
 
   const panel = document.getElementById('result')!;
   const save = button('存成品圖', 'accent', on.save), again = button('再噴一台', 'line', on.again);
@@ -47,6 +53,7 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
   addEventListener('keydown', (e) => {
     if (ui.hidden) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!undo.disabled) on.undo(); return; }
+    if (e.key === 'Enter' && !next.hidden && !(e.target instanceof HTMLButtonElement)) { on.next(); return; }
     const i = Number(e.key) - 1;
     if (!e.ctrlKey && !e.metaKey && COLORS[i]) pick(i);
   });
@@ -57,9 +64,9 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
   const ring = document.getElementById('ring')!;
   setDistance(cm); pick(0);
   return {
-    /** 噴點圈；radius 為 0 就藏起來 */
-    ring(x: number, y: number, radius: number) {
-      ring.style.opacity = radius ? '1' : '0';
+    /** 噴點圈；radius 為 0 就藏起來。hot：這裡已經太厚，該移開了 */
+    ring(x: number, y: number, radius: number, hot = false) {
+      ring.style.opacity = radius ? '1' : '0'; ring.classList.toggle('hot', hot);
       if (radius) ring.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${radius / 50})`;
     },
     canUndo(v: boolean) { undo.disabled = !v; },
@@ -67,12 +74,21 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
     hint(kind: 'spray' | 'peel') { hint.setAttribute('class', kind); hint.removeAttribute('hidden'); },
     progress(i: number, total: number, v: number) {
       while (cells.children.length < total) cells.append(document.createElement('i'));
-      [...cells.children].forEach((c, k) => { (c as HTMLElement).style.setProperty('--v', String(k < i ? 1 : k === i ? v : 0)); c.className = k < i || v >= 1 && k === i ? 'done' : ''; });
-      const text = `${Math.round(v * 100)}%`;
+      [...cells.children].forEach((c, k) => { (c as HTMLElement).style.setProperty('--v', String(k < i ? 1 : k === i ? v : 0)); c.className = k < i || v >= 1 && k === i ? 'done' : k === i ? 'now' : ''; });
+      const all = Math.floor(((i + v) / total) * 100 + 1e-6), text = `${all}%`, where = `第 ${i + 1}/${total} 面`;
       if (num.textContent !== text) num.textContent = text;
-      prog.setAttribute('aria-valuenow', String(Math.round(((i + v) / total) * 100)));
+      if (side.textContent !== where) side.textContent = where;
+      prog.setAttribute('aria-valuenow', String(all)); prog.setAttribute('aria-valuetext', `${where}，整體 ${text}`);
     },
-    pop() { num.classList.remove('pop'); void num.offsetWidth; num.classList.add('pop'); },
+    pop() { replay(num); },
+    /** 噴得差不多了：可以換面，也可以繼續補 */
+    next(v: boolean) { if (next.hidden === v) { next.hidden = !v; if (v) replay(next); } },
+    /** 目前流了幾道 */
+    runs(n: number) {
+      if (runCount.textContent === String(n)) return;
+      const more = n > Number(runCount.textContent); runCount.textContent = String(n);
+      runs.setAttribute('aria-label', `流漆 ${n} 道`); runs.hidden = !n; if (more) replay(runs);
+    },
     /** 撕膠帶時只留靜音 */
     peeling(v: boolean) { ui.classList.toggle('peeling', v); },
     playing(v: boolean) { ui.hidden = !v; if (v) panel.hidden = true; },

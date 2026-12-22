@@ -1,3 +1,4 @@
+import { opacity } from './coat';
 import { tuning } from './tuning';
 
 export type Grade = 'S' | 'A' | 'B' | 'C';
@@ -51,33 +52,35 @@ const QUIPS: Record<Flaw, string[]> = {
 };
 let lastQuip = '';
 
+/** v 從 lo 到 hi 換算成 0..1 */
+const ramp = (v: number, lo: number, hi: number) => Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
+
 /**
- * film：漆膜貼圖讀回值（RGBA = 厚度、濕度、橘皮、垂流）；
- * points：車身上依面積均勻撒的點在貼圖裡的位置，所以直接數點就是面積加權。
+ * film：玩家自己噴的漆膜（每點四個數字：厚度、濕度、橘皮、保留），自動補滿之前就記下來的；
+ * points：每一點在 film 裡的位置。點是依面積均勻撒的，所以直接數點就是面積加權。
  */
-export function judge(film: Float32Array, points: number[], drips: number): Review {
-  let covered = 0, good = 0, thin = 0, thick = 0, peel = 0, hazy = 0; // hazy：有噴到但不到 0.6
+export function judge(film: ArrayLike<number>, points: number[], drips: number): Review {
+  let shown = 0, good = 0, thin = 0, thick = 0, peel = 0, painted = 0, hazy = 0; // hazy：有噴到但還透底
   for (const o of points) {
     const t = film[o];
-    if (t >= 0.6) { covered++; peel += film[o + 2]; } else if (t >= 0.1) hazy++;
-    if (t >= 0.7 && t <= 1.4) good++; else if (t > 1.4) thick++; else if (t >= 0.1) thin++;
+    shown += opacity(t);
+    if (t >= 0.1) { painted++; peel += film[o + 2]; if (t < tuning.seeThrough) hazy++; }
+    if (t > tuning.tooThick) thick++; else if (t >= tuning.tooThin) good++; else if (t >= 0.1) thin++;
   }
-  const n = points.length || 1, cov = covered / n, share = good / n, rough = covered ? peel / covered : 0;
-  // 滿分不要求 100%：縫隙和轉折處本來就噴不滿
-  const cover = 45 * Math.min(1, cov / tuning.fullCover), even = 35 * Math.min(1, share / tuning.fullEven);
-  const dripLoss = Math.min(20, drips * tuning.dripPenalty), peelLoss = Math.min(20, rough * 16);
+  const n = points.length || 1, cov = shown / n, rough = painted ? peel / painted : 0;
+  const cover = 45 * ramp(cov, tuning.coverFrom, tuning.coverFull), even = 35 * ramp(good / n, tuning.evenFrom, tuning.evenFull) ** tuning.evenCurve;
+  const dripLoss = Math.min(20, drips * tuning.dripPenalty), peelLoss = Math.min(20, rough * tuning.peelPenalty);
   const clean = cov < 0.05 ? 0 : Math.max(0, 20 - dripLoss - peelLoss);
-  let score = Math.round(cover + even + clean);
-  // 有把整台蓋滿，再亂也有 B
-  if (cov >= tuning.mercyCover) score = Math.max(score, 60);
+  const score = Math.round(cover + even + clean);
 
   const evenLoss = 35 - even;
-  const losses: [Flaw, number][] = [[hazy / n > 1 - cov - hazy / n ? 'thin' : 'bare', 45 - cover], [thick > thin ? 'thick' : 'thin', evenLoss], ['drip', dripLoss], ['peel', peelLoss]];
+  const losses: [Flaw, number][] = [[hazy > n - painted ? 'thin' : 'bare', 45 - cover], [thick > thin ? 'thick' : 'thin', evenLoss], ['drip', dripLoss], ['peel', peelLoss]];
   // 一大片沒噴時均勻度也會掉分，但真正的毛病是沒噴到
   if (cov < 0.6) losses[0][1] += evenLoss;
   const [flaw, loss] = losses.reduce((a, b) => (b[1] > a[1] ? b : a));
-  const grade: Grade = score >= 90 ? 'S' : score >= 78 ? 'A' : score >= 60 ? 'B' : 'C';
-  const kind: Flaw = grade === 'S' || loss < 3 ? 'none' : flaw;
+  // S 一定要零垂流；分數夠了卻差在這裡，就照垂流來唸
+  const grade: Grade = score >= 90 && !drips ? 'S' : score >= 78 ? 'A' : score >= 60 ? 'B' : 'C';
+  const kind: Flaw = grade === 'S' || loss < 3 ? 'none' : score >= 90 ? 'drip' : flaw;
   const pool = QUIPS[kind].filter((q) => q !== lastQuip);
   lastQuip = pool[Math.floor(Math.random() * pool.length)];
   return { grade, score, cover: Math.round(cover), even: Math.round(even), clean: Math.round(clean), drips, quip: lastQuip, flaw: kind };
