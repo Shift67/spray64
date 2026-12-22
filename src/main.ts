@@ -11,6 +11,8 @@ import { Drips } from './drips';
 import { Sound } from './sound';
 import { buildUi } from './ui';
 import { COLORS } from './colors';
+import { judge, type Review } from './review';
+import { CARD, drawCard, saveCard } from './card';
 import { tuning } from './tuning';
 
 const debug = new URLSearchParams(location.search).get('debug') === '1' || location.hash === '#debug';
@@ -56,9 +58,17 @@ async function boot() {
     return d;
   }
   let dist = 0, refDist = 8, visStale = true;
+  /** 構圖：zoom 1 = 噴漆時的大小；raise / shift 是車在畫面上的位移比例 */
+  const frameNow = { zoom: 1, raise: tuning.carRaise, shift: 0 };
+  let frameTo = { ...frameNow };
   function placeCamera(dt: number) {
     const { yaw, pitch } = control.angles;
-    const want = Math.max(3, fitDistance(yaw, pitch) ** tuning.zoomFollow * refDist ** (1 - tuning.zoomFollow));
+    for (const k of ['zoom', 'raise', 'shift'] as const) {
+      const d = frameTo[k] - frameNow[k];
+      if (Math.abs(d) > 1e-4) { frameNow[k] += d * (1 - Math.exp(-dt * 5)); visStale = true; }
+    }
+    camera.setViewOffset(innerWidth, innerHeight, innerWidth * frameNow.shift, innerHeight * frameNow.raise, innerWidth, innerHeight);
+    const want = Math.max(3, (fitDistance(yaw, pitch) ** tuning.zoomFollow * refDist ** (1 - tuning.zoomFollow)) / frameNow.zoom);
     dist = dist ? dist + (want - dist) * (1 - Math.exp(-dt * 7)) : want;
     camera.position.copy(camDir).multiplyScalar(dist);
     camera.lookAt(0, 0, 0);
@@ -67,6 +77,14 @@ async function boot() {
   // ---------- 尺寸與自動降級 ----------
   const LEVELS = [{ dpr: 2, shadow: 1024 }, { dpr: 1.6, shadow: 1024 }, { dpr: 1.3, shadow: 512 }, { dpr: 1, shadow: 512 }];
   let level = 0;
+  let phase: 'play' | 'spin' | 'result' = 'play';
+  let panel = { width: 0, height: 0 };
+  function framing() {
+    if (phase === 'play') return { zoom: 1, raise: tuning.carRaise, shift: 0 };
+    if (phase === 'spin') return { zoom: 1.22, raise: 0.02, shift: 0 };
+    // 成績面板：手機在下方，電腦在右側
+    return innerWidth >= 900 ? { zoom: (innerWidth - panel.width) / innerWidth, raise: 0, shift: panel.width / 2 / innerWidth } : { zoom: 1.1, raise: panel.height / 2 / innerHeight, shift: 0 };
+  }
   function resize() {
     const w = innerWidth, h = innerHeight;
     renderer.setPixelRatio(Math.min(devicePixelRatio, LEVELS[level].dpr));
@@ -74,9 +92,9 @@ async function boot() {
     post.setSize(renderer.domElement.width, renderer.domElement.height);
     stage.setShadowSize(LEVELS[level].shadow);
     camera.aspect = w / h;
-    camera.setViewOffset(w, h, 0, h * tuning.carRaise, w, h);
     refDist = fitDistance(tuning.startYaw, tuning.startPitch);
     dist = 0; visStale = true;
+    frameTo = framing();
   }
   addEventListener('resize', resize);
   stage.applyTuning();
@@ -93,7 +111,56 @@ async function boot() {
     color(i) { paint = COLORS[i]; },
     distance(v) { cm = v; showRingUntil = performance.now() + 700; },
     mute(v) { sound.setMuted(v); },
+    undo() { if (gun || !drips.undoable) return; film.undo(); drips.undo(); strokes--; refreshButtons(); },
+    finish,
+    save() { if (card && review) void saveCard(card, review.grade); },
+    again,
   }, sound.muted);
+  /** 有沒有噴過東西：復原到最初就不能完成 */
+  let strokes = 0;
+  function refreshButtons() { ui.allow(drips.undoable > 0, strokes > 0); }
+  refreshButtons();
+
+  // ---------- 結算 ----------
+  let review: Review | null = null, card: Blob | null = null, spin = 0, from = { yaw: 0, pitch: 0 };
+  function finish() {
+    if (phase !== 'play' || !strokes) return;
+    phase = 'spin'; spin = 0; gun = null; hoverAt = null; control.halt();
+    from = { ...control.angles };
+    ui.spraying(false); ui.playing(false); sound.spray(false, cm, 0);
+    frameTo = framing();
+  }
+  function spinFrame(dt: number) {
+    const t = Math.min(1, (spin += dt) / tuning.spinSeconds), e = t * t * (3 - 2 * t);
+    control.pose(from.yaw + 360 * e, from.pitch + (tuning.startPitch - from.pitch) * Math.min(1, e * 3));
+    if (t < 1) return;
+    // 這裡才讀回貼圖
+    review = judge(film.read(), drips.scorePoints(), drips.count);
+    phase = 'result'; panel = ui.result(review); frameTo = framing();
+    const made = review;
+    drawCard(photograph(), made).then((b) => { if (review === made) { card = b; ui.saveReady(); } }).catch((err) => console.error(err));
+  }
+  /** 用固定構圖另外拍一張特寫，跟螢幕大小無關 */
+  function photograph() {
+    const pose = { ...control.angles }, view = { aspect: camera.aspect, pos: camera.position.clone() }, { w, photo: h } = CARD;
+    control.pose(tuning.startYaw, tuning.startPitch); control.update(0, stage.mount); stage.scene.updateMatrixWorld(); stage.refreshShadow();
+    camera.aspect = w / h; camera.setViewOffset(w, h, 0, h * 0.01, w, h);
+    const d = fitDistance(tuning.startYaw, tuning.startPitch) * (tuning.carWidth / 0.86);
+    camera.position.copy(camDir).multiplyScalar(d); camera.updateMatrixWorld();
+    const out = document.createElement('canvas'); out.width = w; out.height = h;
+    renderer.setPixelRatio(1); renderer.setSize(w, h, false); post.setSize(w, h);
+    post.render(stage.scene, camera, d);
+    out.getContext('2d')!.drawImage(renderer.domElement, 0, 0); // 同一格內取走，畫面不會閃
+    control.pose(pose.yaw, pose.pitch); control.update(0, stage.mount); stage.refreshShadow();
+    const keep = dist; camera.position.copy(view.pos); resize(); dist = keep; placeCamera(0); camera.updateMatrixWorld();
+    post.render(stage.scene, camera, dist);
+    return out;
+  }
+  function again() {
+    phase = 'play'; review = null; card = null; strokes = 0;
+    film.clear(); drips.clear(); control.pose(tuning.startYaw, tuning.startPitch);
+    ui.playing(true); refreshButtons(); frameTo = framing();
+  }
   showRingUntil = 0;
   const p2 = new THREE.Vector2(), toBody = new THREE.Matrix4();
   const aim = (x: number, y: number) => ray.setFromCamera(p2.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera);
@@ -131,6 +198,7 @@ async function boot() {
   bindInput(canvas, {
     hover(at) { hoverAt = at?.onCar ? at : null; },
     hitsCar(p, touch) {
+      if (phase !== 'play') return false; // 看成績時整個畫面都能轉車
       const on = () => { ray.setFromCamera(p2.set(p.x, p.y), camera); return ray.intersectObject(car.root, true).length > 0; };
       if (on()) return true;
       // 噴點在手指上方：手指剛好在車子下緣外、但噴點在車上，也算噴漆
@@ -140,19 +208,22 @@ async function boot() {
     },
     start(mode, x, y, touch) {
       hoverAt = null;
+      if (phase === 'spin') return;
       if (mode === 'turn') { control.grab(); return; }
+      film.save(); drips.save(); strokes++;
       control.halt(); ui.spraying(true); visStale = true;
       gun = { x, y, px: x, py: y, lift: touch ? tuning.touchLift : 0, depth: dist, speed: 0 };
       sound.click(true);
     },
     move(mode, dx, dy, dt, x, y) {
       if (mode === 'spray') { if (gun) { gun.x = x; gun.y = y; } return; }
+      if (phase === 'spin') return;
       const ref = Math.min(innerWidth, 560); // 電腦螢幕寬，用固定參考寬度手感才一致
       control.drag(dx / ref, dy / ref, dt);
     },
     end(mode, idle) {
-      if (mode === 'turn') control.release(idle);
-      else { gun = null; ui.spraying(false); sound.spray(false, cm, 0); sound.click(false); }
+      if (mode === 'turn') { if (phase !== 'spin') control.release(idle); }
+      else if (gun) { refreshButtons(); gun = null; ui.spraying(false); sound.spray(false, cm, 0); sound.click(false); }
     },
   });
 
@@ -161,6 +232,8 @@ async function boot() {
   function frame(now: number) {
     const raw = (now - last) / 1000; last = now;
     const dt = Math.min(raw, 0.05);
+    if (phase === 'spin') spinFrame(dt);
+    else if (!gun) drips.surveyReach(150); // 趁空檔分批算，結算時就不會卡
     if (control.update(dt, stage.mount)) { stage.refreshShadow(); visStale = true; }
     const before = dist;
     placeCamera(dt);
@@ -191,7 +264,7 @@ async function boot() {
   renderer.setAnimationLoop(frame);
   // 切到背景時完全停下，回來不會跳一大格
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { renderer.setAnimationLoop(null); gun = null; ui.spraying(false); sound.spray(false, cm, 0); }
+    if (document.hidden) { renderer.setAnimationLoop(null); if (gun) { gun = null; ui.spraying(false); sound.spray(false, cm, 0); refreshButtons(); } }
     else { last = performance.now(); renderer.setAnimationLoop(frame); }
   });
 
@@ -202,7 +275,7 @@ async function boot() {
       const a = control.angles;
       return `${fps.toFixed(0)} fps  畫質 ${level}\nyaw ${a.yaw.toFixed(0)}  pitch ${a.pitch.toFixed(0)}\nUV 島 ${uv.islands} 重疊 ${uv.overlapPx}px 島距 ${uv.minGapPx}px`;
     });
-    Object.assign(window, { __spray: { stage, post, frame, ray, drips, sound, tuning,  film, control, uv, car, camera, renderer, fitDistance } });
+    Object.assign(window, { __spray: { stage, post, frame, ray, drips, sound, tuning, judge, state: () => ({ phase, review, card }),  film, control, uv, car, camera, renderer, fitDistance } });
   }
 }
 

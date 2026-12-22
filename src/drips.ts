@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { CM, type Spot } from './film';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MeshBVH } from 'three-mesh-bvh';
+import { CM, FILM_SIZE, UNDO_STEPS, type Spot } from './film';
 import { tuning } from './tuning';
 
 /**
@@ -38,12 +40,63 @@ export class Drips {
     this.probe = new THREE.Mesh(body.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
     this.probe.raycast = body.raycast;
     this.scatter();
+    this.solid = this.mergeCar();
   }
 
   get active() { return this.list.length; }
 
   clear() {
-    this.film.fill(0); this.wet.fill(0); this.limit.fill(tuning.sagAt); this.list = []; this.count = 0; this.anyWet = 0;
+    this.film.fill(0); this.wet.fill(0); this.limit.fill(tuning.sagAt); this.list = []; this.count = 0; this.anyWet = 0; this.saves = [];
+  }
+
+  // ---------- 復原 ----------
+  private saves: { film: Float32Array; wet: Float32Array; limit: Float32Array; paint: Uint8Array; list: Drip[]; count: number }[] = [];
+  save() {
+    if (this.saves.length >= UNDO_STEPS) this.saves.shift();
+    const list = this.list.map((d) => ({ ...d, p: d.p.clone(), n: d.n.clone(), uv: d.uv.clone() }));
+    this.saves.push({ film: this.film.slice(), wet: this.wet.slice(), limit: this.limit.slice(), paint: this.paint.slice(), list, count: this.count });
+  }
+  undo() {
+    const s = this.saves.pop();
+    if (s) { Object.assign(this, s); this.anyWet = tuning.dryTime; }
+  }
+  get undoable() { return this.saves.length; }
+
+  // ---------- 哪些地方噴得到（評分用） ----------
+  /** 整台車合成一份幾何，射線只打一次 */
+  private solid: MeshBVH;
+  private reach = new Uint8Array(SAMPLES); private reachDone = 0;
+  private mergeCar() {
+    const inv = this.body.matrixWorld.clone().invert(), geos: THREE.BufferGeometry[] = [];
+    this.car.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const src = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, g = new THREE.BufferGeometry();
+      g.setAttribute('position', (src.attributes.position as THREE.BufferAttribute).clone());
+      geos.push(g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)));
+    });
+    return new MeshBVH(mergeGeometries(geos)!);
+  }
+  /** 分批算：從平視到俯視繞一圈，這個點有沒有正面露出來；要翻到車底才看得到的不計分 */
+  surveyReach(budget: number) {
+    const ray = new THREE.Ray(), d = ray.direction, n = new THREE.Vector3();
+    for (const end = Math.min(SAMPLES, this.reachDone + budget); this.reachDone < end; this.reachDone++) {
+      const i = this.reachDone; n.fromArray(this.nrm, i * 3);
+      search: for (const el of [0.2, 0.7, 1.1]) for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2; d.set(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el));
+        if (d.dot(n) < 0.5) continue;
+        ray.origin.fromArray(this.pos, i * 3).addScaledVector(n, 0.002);
+        if (!this.solid.raycastFirst(ray, THREE.DoubleSide)) { this.reach[i] = 1; break search; }
+      }
+    }
+    return this.reachDone >= SAMPLES;
+  }
+  /** 噴得到的取樣點在漆膜貼圖裡的位移 */
+  scorePoints() {
+    this.surveyReach(SAMPLES);
+    const out: number[] = [], S = FILM_SIZE;
+    for (let i = 0; i < SAMPLES; i++) if (this.reach[i]) out.push((Math.floor(this.uv[i * 2 + 1] * S) * S + Math.floor(this.uv[i * 2] * S)) * 4);
+    return out;
   }
 
   /** 依面積均勻撒點（固定種子，每次一樣） */
@@ -98,6 +151,7 @@ export class Drips {
         if (g > 0) add += (s.seconds * rate * g * f * f * (3 - 2 * f) * reach2) / (along * along);
       }
       if (add > 1e-5 && this.visible(i)) {
+        add *= 1 + (tuning.thickTake - 1) * THREE.MathUtils.smoothstep(this.film[i], 0.8, 1.4);
         this.film[i] = Math.min(tuning.maxFilm, this.film[i] + add);
         this.wet[i] = Math.min(1, this.wet[i] + add * 5); this.paint[i] = paint;
       }

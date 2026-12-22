@@ -11,6 +11,8 @@ import type { DripQuad } from './drips';
  * 所以跨 UV 接縫的噴痕是連續的。噴漆途中完全不讀回 GPU。
  */
 export const FILM_SIZE = 1024;
+/** 可以連續復原幾筆 */
+export const UNDO_STEPS = 3;
 const MAX_SPOTS = 8;
 const MAX_QUADS = 40 * 5;
 /** 1 公分換算成場景單位：1:64 車長約 7 公分 = 2 單位 */
@@ -26,7 +28,7 @@ export class Film {
   }));
   private cur = 0;
   private sim: THREE.ShaderMaterial;
-  private quad: THREE.Mesh;
+  private quad: THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
   private cam = new THREE.Camera();
   /** 剩多少秒還有濕漆；0 就不用再跑乾燥 */
   private wetFor = 0;
@@ -59,7 +61,7 @@ export class Film {
         tState: { value: null }, tColor: { value: null }, tPos: { value: pos }, tNrm: { value: nrm }, tVis: { value: this.vis.texture }, tDrip: { value: this.dripRt.texture }, uDrip: { value: false }, uPalette: { value: PALETTE }, uPeel: { value: 0 },
         uVisView: { value: new THREE.Matrix4() }, uVisProj: { value: new THREE.Matrix4() },
         uCount: { value: 0 }, uNozzle: { value: v3() }, uDir: { value: v3() }, uAmount: { value: new Float32Array(MAX_SPOTS) },
-        uCone: { value: 0 }, uReach: { value: 1 }, uGrain: { value: 0 }, uSeed: { value: 0 }, uDry: { value: 0 }, uLevel: { value: 0 }, uMax: { value: 4 },
+        uCone: { value: 0 }, uReach: { value: 1 }, uGrain: { value: 0 }, uSeed: { value: 0 }, uDry: { value: 0 }, uLevel: { value: 0 }, uTake: { value: 1 }, uMax: { value: 4 },
         uPaint: { value: new THREE.Vector4() },
       },
       vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }',
@@ -69,7 +71,7 @@ export class Film {
         uniform sampler2D tState, tColor, tPos, tNrm, tVis, tDrip; uniform bool uDrip; uniform vec4 uPalette[6]; uniform float uPeel;
         uniform mat4 uVisView, uVisProj;
         uniform int uCount; uniform vec3 uNozzle[${MAX_SPOTS}], uDir[${MAX_SPOTS}]; uniform float uAmount[${MAX_SPOTS}];
-        uniform float uCone, uReach, uGrain, uSeed, uDry, uMax, uLevel; uniform vec4 uPaint;
+        uniform float uCone, uReach, uGrain, uSeed, uDry, uMax, uLevel, uTake; uniform vec4 uPaint;
 
         float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 
@@ -107,7 +109,7 @@ export class Film {
             add += uAmount[i] * g * face * (uReach * uReach) / (along * along) * mix(1., k / .14, grain);
             slope = max(slope, 1. - cosv);
           }
-          if (add > 0.) add *= visible(P.xyz, slope);
+          if (add > 0.) add *= visible(P.xyz, slope) * mix(1., uTake, smoothstep(.8, 1.4, st.r));
           // 流平：濕漆會把顆粒抹平；乾粉般的薄邊保留顆粒感
           // 兩點之間取較小的流動性，一邊流出多少另一邊就流入多少，總漆量不變
           float level = uLevel * st.g * smoothstep(.12, .5, st.r);
@@ -140,7 +142,7 @@ export class Film {
           oState = st; oColor = col;
         }`,
     });
-    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.sim);
+    this.quad = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2), this.sim);
     this.quad.frustumCulled = false;
     car.traverse((o) => o.layers.enable(1)); // 可見度圖只畫車
     this.clear();
@@ -151,6 +153,7 @@ export class Film {
     r.setClearColor(0, 0);
     for (const t of this.rt) { r.setRenderTarget(t); r.clear(); }
     r.setRenderTarget(this.dripRt); r.clear(); this.dripState = 'none';
+    this.spare.push(...this.saves); this.saves = [];
     r.setRenderTarget(null); r.setClearColor(c, a);
     this.wetFor = 0;
   }
@@ -174,7 +177,7 @@ export class Film {
     const u = this.sim.uniforms;
     // 錐角固定 → 距離遠自然變大變薄；density 讓近距離濃度可調
     u.uCone.value = tuning.coneSize / (13 * CM);
-    u.uReach.value = cm * CM; u.uGrain.value = tuning.grain; u.uMax.value = tuning.maxFilm;
+    u.uReach.value = cm * CM; u.uGrain.value = tuning.grain; u.uMax.value = tuning.maxFilm; u.uTake.value = tuning.thickTake;
     u.uPaint.value.set(paint.color.r, paint.color.g, paint.color.b, paint.metal);
     u.uPeel.value = THREE.MathUtils.smoothstep(cm, tuning.peelStart - 1, 25);
     const rate = tuning.flow * (13 / cm) ** tuning.nearDense;
@@ -186,6 +189,31 @@ export class Film {
       if (i === 0) this.dryDebt = 0;
     }
     this.wetFor = tuning.dryTime + 0.2;
+  }
+
+  // ---------- 復原 ----------
+  private saves: THREE.WebGLRenderTarget[] = []; private spare: THREE.WebGLRenderTarget[] = [];
+  private copyMat = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, blending: THREE.NoBlending, uniforms: { a: { value: null }, b: { value: null } },
+    vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }',
+    fragmentShader: `precision highp float; uniform sampler2D a, b; layout(location = 0) out vec4 x; layout(location = 1) out vec4 y;
+      void main(){ ivec2 p = ivec2(gl_FragCoord.xy); x = texelFetch(a, p, 0); y = texelFetch(b, p, 0); }`,
+  });
+  private copy(from: THREE.WebGLRenderTarget, to: THREE.WebGLRenderTarget) {
+    this.copyMat.uniforms.a.value = from.textures[0]; this.copyMat.uniforms.b.value = from.textures[1];
+    this.quad.material = this.copyMat; this.renderer.setRenderTarget(to); this.renderer.render(this.quad as unknown as THREE.Scene, this.cam);
+    this.renderer.setRenderTarget(null); this.quad.material = this.sim;
+  }
+  /** 每一筆開始前呼叫；全在 GPU 上複製，不讀回 */
+  save() {
+    const to = this.saves.length >= UNDO_STEPS ? this.saves.shift()! : this.spare.pop() ?? this.rt[0].clone();
+    this.copy(this.rt[this.cur], to); this.saves.push(to);
+  }
+  undo() {
+    const from = this.saves.pop();
+    if (!from) return;
+    this.copy(from, this.rt[this.cur]); this.spare.push(from);
+    this.drawDrips([]); this.wetFor = tuning.dryTime + 0.2;
   }
 
   /** 沒在噴的時候只跑乾燥；每兩格一次就夠，全乾後完全不跑 */

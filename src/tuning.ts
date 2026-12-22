@@ -23,7 +23,9 @@ export const tuning = {
 
   // ---------- 噴漆 ----------
   /** 出漆量。調高：很快就飽滿，也更容易噴太厚；調低：要多掃幾次。 */
-  flow: 2.4,
+  flow: 1.8,
+  /** 漆已經夠厚之後，還吃得進多少新漆（0 到 1）。調高：很容易噴太厚、流漆；調低：怎麼噴都不太會過厚，比較簡單。 */
+  thickTake: 0.25,
   /** 噴幅（13 公分時的半徑，車長 = 2）。調高：一掃就一大片；調低：線條細、要更多趟。 */
   coneSize: 0.115,
   /** 靠近時變濃的程度。調高：貼近一下就很厚；調低：遠近濃度差不多。 */
@@ -77,6 +79,19 @@ export const tuning = {
   /** 漆滴立體感。調高：圓珠更凸、反光更強；調低：比較扁。 */
   dripBump: 2.2,
 
+  // ---------- 評分 ----------
+  /** 覆蓋到多少比例就算滿分。調高：角落也要噴到；調低：比較寬鬆。 */
+  fullCover: 0.96,
+  /** 厚度剛好的面積到多少比例就算滿分。調高：S 更難；調低：S 更容易。 */
+  fullEven: 0.7,
+  /** 每道垂流扣幾分。調高：流一點就很傷；調低：垂流不太影響。 */
+  dripPenalty: 1.2,
+  /** 覆蓋到多少比例就保底 B。調高：要蓋得更滿才保底；調低：更容易拿 B。 */
+  mercyCover: 0.72,
+
+  /** 完成後轉一圈的秒數。調高：慢慢欣賞；調低：快點看成績。 */
+  spinSeconds: 4,
+
   // ---------- 鏡頭 ----------
   /** 車佔畫面寬度。調高：車更大但空白處變少、較難轉車；調低：車變小。 */
   carWidth: 0.75,
@@ -105,9 +120,10 @@ export type TuningKey = keyof typeof tuning;
 export const ranges: Record<TuningKey, [number, number, number]> = {
   yawPerScreen: [60, 600, 5], pitchPerScreen: [30, 400, 5], followSpeed: [4, 60, 1], spinInertia: [0, 2, 0.05],
   pitchMin: [-60, 0, 1], pitchMax: [10, 89, 1], startYaw: [-180, 180, 1], startPitch: [-30, 60, 1],
-  flow: [0.3, 8, 0.1], coneSize: [0.04, 0.3, 0.005], nearDense: [0, 2.5, 0.05], grain: [0, 1.5, 0.05], startDistance: [5, 25, 1], touchLift: [0, 90, 1],
+  flow: [0.3, 8, 0.1], thickTake: [0.02, 1, 0.01], coneSize: [0.04, 0.3, 0.005], nearDense: [0, 2.5, 0.05], grain: [0, 1.5, 0.05], startDistance: [5, 25, 1], touchLift: [0, 90, 1],
   maxFilm: [1.5, 6, 0.1], seeThrough: [0.2, 1.2, 0.05], fullGloss: [0.3, 1.5, 0.05], dryTime: [1, 20, 0.5], wetGloss: [0.02, 0.3, 0.01], dryGloss: [0.02, 0.5, 0.01], wetDeepen: [0, 0.6, 0.02], leveling: [0, 40, 1], peelStart: [10, 25, 1], peelBump: [0, 5, 0.1],
   sagAt: [1, 4, 0.1], dripChance: [0, 5, 0.05], dripGap: [0.02, 0.2, 0.005], dripSpeed: [0.02, 1.5, 0.02], dripAccel: [0.1, 6, 0.1], dripLength: [0.03, 1, 0.01], dripSize: [0.008, 0.05, 0.001], dripBump: [0, 8, 0.1],
+  fullCover: [0.5, 1, 0.01], fullEven: [0.3, 1, 0.01], dripPenalty: [0, 5, 0.1], mercyCover: [0.5, 1, 0.01], spinSeconds: [1, 10, 0.5],
   carWidth: [0.4, 1, 0.01], zoomFollow: [0, 1, 0.05], carRaise: [-0.2, 0.25, 0.01], blur: [0, 2, 0.05], focusRange: [0.2, 3, 0.05],
   lamp: [0, 250, 1], fill: [0, 3, 0.05], reflection: [0, 2, 0.05], exposure: [0.3, 2, 0.05],
 };

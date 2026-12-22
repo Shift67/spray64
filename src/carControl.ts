@@ -14,6 +14,10 @@ export class CarControl {
 
   grab() { this.held = true; this.vYaw = this.vPitch = 0; this.toYaw = this.yaw; this.toPitch = this.pitch; }
 
+  /** 結算轉圈與重來：直接擺到指定角度 */
+  pose(yaw: number, pitch: number) { this.held = false; this.yaw = this.toYaw = yaw; this.pitch = this.toPitch = pitch; this.vYaw = this.vPitch = 0; this.moved = true; }
+  private moved = false;
+
   /** 開始噴漆時立刻定住，不然慣性會讓線條歪掉 */
   halt() { this.vYaw = this.vPitch = 0; this.toYaw = this.yaw; this.toPitch = this.pitch; }
 
@@ -47,6 +51,8 @@ export class CarControl {
     const dy = (this.toYaw - this.yaw) * k, dp = (this.toPitch - this.pitch) * k;
     this.yaw += dy; this.pitch += dp;
     target.rotation.set(this.pitch * D, this.yaw * D, 0, 'XYZ'); // 先繞車軸轉，再朝鏡頭傾
-    return Math.abs(dy) + Math.abs(dp) > 1e-3;
+    const moved = this.moved || Math.abs(dy) + Math.abs(dp) > 1e-3;
+    this.moved = false;
+    return moved;
   }
 }

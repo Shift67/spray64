@@ -1,10 +1,11 @@
 import { COLORS } from './colors';
 import { tuning } from './tuning';
+import type { Review } from './review';
 
 export const NEAR = 5, FAR = 25;
 
 /** 顏色列、距離滑桿、噴點圈 */
-export function buildUi(on: { color(i: number): void; distance(cm: number): void; mute(v: boolean): void }, muted: boolean) {
+export function buildUi(on: { color(i: number): void; distance(cm: number): void; mute(v: boolean): void; undo(): void; finish(): void; save(): void; again(): void }, muted: boolean) {
   const ui = document.getElementById('ui')!;
   const bar = document.createElement('div'); bar.className = 'colors'; bar.setAttribute('role', 'radiogroup'); bar.setAttribute('aria-label', '漆色');
   const buttons = COLORS.map((c, i) => {
@@ -44,10 +45,34 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
   const setMute = (v: boolean) => { mute.setAttribute('aria-pressed', String(v)); on.mute(v); };
   mute.onclick = () => setMute(mute.getAttribute('aria-pressed') !== 'true');
   setMute(muted);
-  ui.append(bar, slider, mute);
+
+  const button = (text: string, cls: string, fn: () => void) => {
+    const b = document.createElement('button'); b.className = cls; b.textContent = text; b.onclick = fn; return b;
+  };
+  const undo = button('復原', 'text undo', on.undo), finish = button('完成', 'solid finish', on.finish);
+  undo.setAttribute('aria-label', '復原上一筆');
+  ui.append(bar, slider, mute, undo, finish);
+
+  const panel = document.getElementById('result')!;
+  const save = button('存成品圖', 'accent', on.save), again = button('再噴一台', 'line', on.again);
+  const acts = document.createElement('div'); acts.className = 'acts'; acts.append(save, again);
 
   addEventListener('wheel', (e) => { if (!(e.target as Element).closest('#dbg')) setDistance(cm + Math.sign(e.deltaY) * 0.7); }, { passive: true });
-  addEventListener('keydown', (e) => { const i = Number(e.key) - 1; if (!e.ctrlKey && !e.metaKey && COLORS[i]) pick(i); });
+  addEventListener('keydown', (e) => {
+    if (ui.hidden) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!undo.disabled) on.undo(); return; }
+    const i = Number(e.key) - 1;
+    if (!e.ctrlKey && !e.metaKey && COLORS[i]) pick(i);
+  });
+
+  // 第一次的手勢提示：碰到任何地方就永久消失
+  const hint = document.getElementById('hint')!;
+  let seen = false;
+  try { seen = localStorage.getItem('spray64-hint') === '1'; } catch { /* 無痕模式 */ }
+  if (!seen) {
+    hint.removeAttribute('hidden'); // SVG 沒有 hidden 這個 JS 屬性
+    addEventListener('pointerdown', () => { hint.remove(); try { localStorage.setItem('spray64-hint', '1'); } catch { /* 無痕模式 */ } }, { once: true, capture: true });
+  }
 
   const ring = document.getElementById('ring')!;
   setDistance(cm); pick(0);
@@ -57,6 +82,25 @@ export function buildUi(on: { color(i: number): void; distance(cm: number): void
       ring.style.opacity = radius ? '1' : '0';
       if (radius) ring.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${radius / 50})`;
     },
+    /** 能不能復原／完成 */
+    allow(canUndo: boolean, canFinish: boolean) { undo.disabled = !canUndo; finish.disabled = !canFinish; },
+    playing(v: boolean) { ui.hidden = !v; if (v) panel.hidden = true; },
+    /** 顯示成績，回傳面板尺寸讓鏡頭避開 */
+    result(r: Review) {
+      const el = (tag: string, cls: string, text: string) => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
+      const rows = document.createElement('dl');
+      for (const [k, v, max] of [['覆蓋率', r.cover, 45], ['均勻度', r.even, 35], ['乾淨度', r.clean, 20]] as [string, number, number][]) {
+        const row = document.createElement('div'); row.append(el('dt', '', k), el('dd', '', `${v} / ${max}`)); rows.append(row);
+      }
+      const head = document.createElement('div'); head.className = 'head';
+      const said = document.createElement('div'); said.append(el('p', 'quip', r.quip), el('p', 'sub', `${r.score} 分，垂流 ${r.drips} 道`));
+      const grade = el('strong', 'grade', r.grade); grade.setAttribute('aria-label', `等級 ${r.grade}`);
+      head.append(grade, said);
+      panel.replaceChildren(head, rows, acts);
+      panel.hidden = false; save.disabled = true;
+      return panel.getBoundingClientRect();
+    },
+    saveReady() { save.disabled = false; },
     spraying(v: boolean) { ui.classList.toggle('dim', v); },
   };
 }
