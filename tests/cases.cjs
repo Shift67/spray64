@@ -93,6 +93,19 @@ const CASES = {
     await at('touchStart', [c[0] - 40, c[1]]); await f(1); await at('touchStart', [c[0] - 40, c[1]], [c[0] + 40, c[1]]); await f(1); for (let i = 1; i <= 10; i++) { await at('touchMove', [c[0] - 40 - i * 6, c[1]], [c[0] + 40 + i * 6, c[1]]); await f(1); } await at('touchEnd'); await f(20);
     const z = await ev(() => [__spray.state().zoom, __spray.drips.progress()]); ok(z[0] > 1.8, `兩指沒有放大：${z[0]}`); ok(z[1] < 0.004, `縮放時留下漆：${z[1]}`); await ev(() => T.press('看整台')); await f(20); await at('touchStart', [c[0] - 60, c[1] + 40]); await f(2); for (let i = 1; i <= 16; i++) { await at('touchMove', [c[0] - 60 + i * 7, c[1] + 40]); await f(1); } await at('touchEnd'); await f(10); const q = await ev(() => __spray.drips.progress()); ok(q > 0.01, `手指噴不出漆：${q}`); ok(await p.locator('.mute').isVisible(), '沒有靜音鍵');
   },
+  /** 紅漆上薄薄掃白：混色要扣分；噴厚：白的要蓋過去 */
+  async mix(L) {
+    await P.arm(L); await P.car(L, 'r9', 'zinc'); await toBooth(L); const use = (n) => L.ev((n) => [...document.querySelectorAll('#booth .can')].find((b) => b.getAttribute('aria-label').startsWith(n + '（')).click(), n), wait = () => L.ev(() => T.f(420));
+    await use('正紅'); await spray(L, [[0, 14]], 0.8, 330); await wait(); const film = () => L.ev(() => { const d = __spray.drips; let n = 0, mud = 0; for (let i = 0; i < d.n; i++) if (d.film[i] > 0.25) { n++; if (d.share[i] < 0.75) mud++; } return { n, mud: mud / n }; });
+    const red = await film(); await use('白'); await spray(L, [[0, 14]], 1.5, 700); await wait(); const thin = await film(); for (let i = 0; i < 2; i++) { await spray(L, [[0, 14]], 0.8, 330); await wait(); } const thick = await film(); Object.assign(info, { red, thin, thick });
+    ok(red.mud < 0.02, `單色不該算混色：${red.mud}`); ok(thin.mud > 0.15, `薄薄蓋一層應該算混色：${thin.mud}`); ok(thick.mud < thin.mud * 0.4, `噴厚了應該蓋得過去：${thin.mud} → ${thick.mud}`);
+  },
+  /** 第二次開箱：快轉鈕和點兩下，三下就拿到車 */
+  async fast(L) {
+    const { p, ev } = L; await P.arm(L); await ev(() => { const s = __spray, o = s.orders.makeOrder(true, 'repaint'); s.save.orders = [o]; s.save.done = 3; s.save.seen.unbox = 1; }); await p.locator('.mail').click(); await p.locator('.letter .accent').click(); await p.waitForFunction(() => __spray.unbox.phase === 'cut', null, { timeout: 60000 }); await ev(() => T.f(20));
+    if (arg === 'tap') await p.mouse.dblclick(195, 420); else await p.locator('.tray button', { hasText: '快轉' }).click(); await ev(() => T.f(20)); const a = await ev(() => __spray.unbox.phase); ok(a === 'note', `快轉後應該看到紙條：${a}`); if (await p.locator('#note .accent').isHidden()) await p.mouse.click(195, 420); await p.locator('#note .accent').click(); await ev(() => T.f(30)); const b = await ev(() => __spray.unbox.phase); ok(b === 'boxes', `收起紙條後：${b}`);
+    if (arg === 'tap') await p.mouse.dblclick(195, 420); else await p.locator('.tray button', { hasText: '快轉' }).click(); await ev(() => T.f(60)); await p.waitForFunction(() => __spray.state().phase === 'bench', null, { timeout: 40000 }).catch(() => bad.push('沒有到工作桌'));
+  },
   /** 商店買漆、買車，倉庫賣零件；重新整理後錢和東西都在 */
   async shop(L) {
     const { p, ev } = L; await P.arm(L, false); await ev(() => { __spray.save.money = 1000; }); await p.locator('.shop').click(); const st = () => ev(() => ({ money: __spray.save.money, cans: { ...__spray.save.cans }, parts: { ...__spray.save.parts }, shelf: __spray.save.shelf.length })), a = await st(); await p.locator('.item .accent').first().click(); const b = await st(); ok(b.money === a.money - 60 && b.cans.red === (a.cans.red ?? 0) + 1, `買漆不對：${JSON.stringify([a.money, b.money])}`);

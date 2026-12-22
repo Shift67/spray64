@@ -5,7 +5,7 @@ const GROUPS = [
   [['paint', 'phone', 'r9,careful'], ['decal', 'phone'], ['resume', 'phone'], ['resume', 'wide', 'gl']],
   [['wing', 'phone', 'hachi,0'], ['wing', 'wide', 'r9,2'], ['wing', 'phone', 'kagami,1'], ['rub', 'phone', 'hachi'], ['rub', 'wide', 'kuma'], ['fault', 'phone', 'fluff'], ['fault', 'phone', 'bent'], ['kit', 'phone', 'r9'], ['kit', 'wide', 'cuneo'], ['economy', 'small'], ['shop', 'phone'], ['save', 'phone']],
   [['refresh', 'phone', 'wheels'], ['refresh', 'phone', 'wing'], ['order', 'phone', 'repaint,bubble,box'], ['order', 'wide', 'rims,news,blister']],
-  [['order', 'mac', 'rims,mag,box'], ['wing', 'mac', 'sanma,2'], ['tape', 'wide'], ['touch', 'phone']],
+  [['order', 'mac', 'rims,mag,box'], ['wing', 'mac', 'sanma,2'], ['tape', 'wide'], ['touch', 'phone'], ['mix', 'phone'], ['fast', 'phone'], ['fast', 'phone', 'tap']],
 ];
 const one = ([name, size, arg = '']) => new Promise((done) => { const t = Date.now(), c = spawn(process.execPath, [path.join(__dirname, 'cases.cjs'), name, size, arg]); let out = ''; c.stdout.on('data', (d) => (out += d)); c.stderr.on('data', (d) => (out += d)); const kill = setTimeout(() => c.kill(), 200000);
   c.on('close', () => { clearTimeout(kill); let r; try { r = JSON.parse(out.trim().split('\n').pop()); } catch { r = { crash: out.slice(0, 400) || '超過時間' }; } const why = r.crash ? [r.crash] : [...r.bad, ...r.errors], ok = !why.length; console.log(`${ok ? '過' : '沒過'}  ${name} ${size} ${arg}  ${Math.round((Date.now() - t) / 1000)}s${ok ? '' : '\n    ' + why.join('\n    ')}`); done(ok); }); });
