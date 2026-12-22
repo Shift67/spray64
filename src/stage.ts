@@ -26,7 +26,7 @@ export function buildStage(renderer: THREE.WebGLRenderer): Stage {
   lamp.castShadow = true;
   lamp.shadow.mapSize.set(1024, 1024);
   lamp.shadow.camera.near = 1; lamp.shadow.camera.far = 7;
-  lamp.shadow.bias = -0.0012; lamp.shadow.normalBias = 0.03; lamp.shadow.radius = 5;
+  lamp.shadow.bias = -0.0012; lamp.shadow.normalBias = 0.04; lamp.shadow.radius = 5;
   const fill = new THREE.DirectionalLight(0x9db8ff, 1);
   fill.position.set(3, 0.6, 2.2);
   scene.add(lamp, lamp.target, fill);
@@ -130,7 +130,7 @@ function makeEnvironment(renderer: THREE.WebGLRenderer) {
   room.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   s.add(new THREE.Mesh(room, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
   // 檯燈：長條燈管 + 燈罩邊
-  add(new THREE.PlaneGeometry(11, 1.9), glow(15, 10, 6), [-3.4, 7, -6.6]);
+  add(new THREE.PlaneGeometry(11, 1.5), glow(13, 8.8, 5.4), [-3.4, 7, -6.6]);
   add(new THREE.PlaneGeometry(13, 3.4), glow(0.8, 0.46, 0.25), [-3.6, 7.4, -7]);
   add(new THREE.PlaneGeometry(8, 1.2), glow(3.2, 2.2, 1.4), [-4.5, 7, 7]); // 桌前反光
   // 冷色補光

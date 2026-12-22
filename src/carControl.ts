@@ -14,6 +14,9 @@ export class CarControl {
 
   grab() { this.held = true; this.vYaw = this.vPitch = 0; this.toYaw = this.yaw; this.toPitch = this.pitch; }
 
+  /** 開始噴漆時立刻定住，不然慣性會讓線條歪掉 */
+  halt() { this.vYaw = this.vPitch = 0; this.toYaw = this.yaw; this.toPitch = this.pitch; }
+
   /** dx, dy：移動量 / 螢幕參考寬度 */
   drag(dx: number, dy: number, dt: number) {
     const y = dx * tuning.yawPerScreen, p = dy * tuning.pitchPerScreen;

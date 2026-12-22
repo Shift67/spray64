@@ -59,7 +59,7 @@ function bodyDeform(x: number, h: number, z: number): V3 {
   const zn = z / LZ, az = Math.abs(zn); // -1..1
   const crown = 0.026 * (bell(x - WHEELS.xf, 0.2) + 0.7 * bell(x - WHEELS.xr, 0.2)) * smooth(0.45, 0.85, az);
   // 引擎蓋中央微微隆起的力線
-  const bulge = 0.014 * smooth(0.5, 0.38, az) * smooth(0.18, 0.35, x) * smooth(0.98, 0.7, x);
+  const bulge = 0.014 * smooth(0.58, 0.28, az) * smooth(0.2, 0.55, x) * smooth(0.98, 0.7, x);
   let y = lerp(SILL, topLine(x) + crown + bulge - 0.014 * zn * zn, h);
   // 輪拱只擠壓腰線以下的格線，上半部曲面不受影響
   if (y < ARCH_LINE) y = lerp(archBottom(x), ARCH_LINE, (y - SILL) / (ARCH_LINE - SILL));

@@ -4,8 +4,10 @@ export type Mode = 'spray' | 'turn';
 
 export interface InputHandlers {
   /** 這個螢幕點（NDC）底下是不是車 */
-  hitsCar(ndc: THREE.Vector2): boolean;
-  start(mode: Mode, x: number, y: number): void;
+  hitsCar(ndc: THREE.Vector2, touch: boolean): boolean;
+  start(mode: Mode, x: number, y: number, touch: boolean): void;
+  /** 滑鼠沒按時移動；離開畫面為 null */
+  hover(at: { x: number; y: number; onCar: boolean } | null): void;
   move(mode: Mode, dx: number, dy: number, dt: number, x: number, y: number): void;
   end(mode: Mode, idle: number): void;
 }
@@ -19,13 +21,13 @@ export function bindInput(el: HTMLCanvasElement, h: InputHandlers) {
     if (id !== -1 || (e.pointerType === 'mouse' && e.button !== 0)) return;
     id = e.pointerId; px = e.clientX; py = e.clientY; t = e.timeStamp;
     try { el.setPointerCapture(id); } catch { /* 指標已消失 */ }
-    mode = h.hitsCar(ndc(e)) ? 'spray' : 'turn';
+    mode = h.hitsCar(ndc(e), e.pointerType !== 'mouse') ? 'spray' : 'turn';
     el.style.cursor = mode === 'turn' ? 'grabbing' : 'crosshair';
-    h.start(mode, px, py);
+    h.start(mode, px, py, e.pointerType !== 'mouse');
   });
   el.addEventListener('pointermove', (e) => {
     if (e.pointerId !== id) {
-      if (id === -1 && e.pointerType === 'mouse') el.style.cursor = h.hitsCar(ndc(e)) ? 'crosshair' : 'grab';
+      if (id === -1 && e.pointerType === 'mouse') { const onCar = h.hitsCar(ndc(e), false); el.style.cursor = onCar ? 'crosshair' : 'grab'; h.hover({ x: e.clientX, y: e.clientY, onCar }); }
       return;
     }
     const dt = (e.timeStamp - t) / 1000;
@@ -37,6 +39,7 @@ export function bindInput(el: HTMLCanvasElement, h: InputHandlers) {
     id = -1; el.style.cursor = 'grab';
     h.end(mode, (e.timeStamp - t) / 1000);
   };
+  el.addEventListener('pointerleave', () => { if (id === -1) h.hover(null); });
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
   el.addEventListener('contextmenu', (e) => e.preventDefault());
