@@ -522,7 +522,7 @@ export class Kit {
     shell.translate(0, -0.3, 0);
     const root = new THREE.Group(), body = new THREE.Mesh(shell, new THREE.MeshStandardMaterial() as THREE.Material);
     body.name = 'body'; root.add(body); this.bitsInto(root);
-    return { root, body, grooves: (c2) => this.draw(c2, rects, scale), ...more };
+    return { root, body, grooves: (c2, soft) => this.draw(c2, rects, scale, soft), ...more };
   }
   /** 不上漆的零件。同材質的合成一塊，畫起來才快 */
   bitsInto(root: THREE.Object3D, bits = this.bits) {
@@ -547,14 +547,14 @@ export class Kit {
   }
 
   /** 縫線直接畫在 UV 上 */
-  private draw(c2: CanvasRenderingContext2D, rects: Map<string, Rect>, scale: number) {
+  private draw(c2: CanvasRenderingContext2D, rects: Map<string, Rect>, scale: number, soft = false) {
     const S = 1024;
     c2.strokeStyle = '#000'; c2.lineJoin = 'round';
     for (const { key, pts, w, close } of this.lines) {
       const ch = this.charts.find((c) => c.key === key)!, r = rects.get(key)!, sh = this.shells.get(key.split('-')[0])!, { A, B } = ch;
       // 參數座標 → 圖塊 uv（格點內插）
       const f = (arr: number[], v: number) => { let i = 0; while (i < arr.length - 2 && arr[i + 1] < v) i++; return [i, clamp((v - arr[i]) / (arr[i + 1] - arr[i]), 0, 1)]; };
-      c2.lineWidth = w * scale * S; c2.beginPath();
+      c2.beginPath();
       pts.forEach(([a, b], k) => {
         if (!key.endsWith('top')) b = (b * 2 - 1) * sh.o.hy + sh.ext;
         const [i, s] = f(A, a), [j, t] = f(B, b);
@@ -563,11 +563,13 @@ export class Kit {
         if (k) c2.lineTo(X, Y); else c2.moveTo(X, Y);
       });
       if (close) c2.closePath();
-      c2.stroke();
+      for (const [more, a] of soft ? SOFT : HARD) { c2.lineWidth = Math.max(0.5, w * scale * S + more); c2.globalAlpha = a; c2.stroke(); } c2.globalAlpha = 1;
     }
   }
 }
 
+/** 縫線一筆畫完，或是由寬到窄疊五筆：凹凸用的那張邊緣要柔，斜的縫線反光才不會一格一格 */
+const HARD = [[0, 1]], SOFT = [[3.6, 0.2], [2.6, 0.25], [1.6, 0.33], [0.6, 0.5], [-0.4, 1]];
 /** 圓角矩形的縫線 */
 export function roundRect(a0: number, a1: number, b0: number, b1: number, ra: number, rb: number): [number, number][] {
   const out: [number, number][] = [];

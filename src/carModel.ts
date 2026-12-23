@@ -18,7 +18,7 @@ export interface CarModel {
   /** 要噴漆的車殼：position / normal / uv（0..1 且不重疊），無額外變換。 */
   body: THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
   /** 可選：把車殼 UV 空間的門縫線畫到 1024x1024 畫布上，白 = 平面、黑 = 溝 */
-  grooves?(to: CanvasRenderingContext2D): void;
+  grooves?(to: CanvasRenderingContext2D, soft?: boolean): void;
   /** 可選：這台車能拆開來改 */
   mod?: ModCar;
 }

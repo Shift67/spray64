@@ -308,10 +308,11 @@ async function boot() {
 function packKeep(k: Uint8Array | null) { if (!k || !k.some((v) => v)) return ''; const b = new Uint8Array(Math.ceil(k.length / 8)); k.forEach((v, i) => { if (v) b[i >> 3] |= 1 << (i & 7); }); return btoa(String.fromCharCode(...b)); }
 function unpackKeep(s: string, n: number) { if (!s) return null; const b = atob(s), k = new Uint8Array(n); if (b.length !== Math.ceil(n / 8)) return null; for (let i = 0; i < n; i++) k[i] = (b.charCodeAt(i >> 3) >> (i & 7)) & 1; return k; }
 
-/** 門縫線：同時當凹凸與變暗。畫布和貼圖只有一份，換車時重畫 */
+/** 門縫線：一張變暗、一張凹凸（邊緣柔一點）。畫布和貼圖只有一份，換車時重畫 */
 function grooveMaps(renderer: THREE.WebGLRenderer) {
-  const cv = document.createElement('canvas'); cv.width = cv.height = 1024; const ctx = cv.getContext('2d')!, make = () => { const t = new THREE.CanvasTexture(cv); t.flipY = false; t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy()); return t; }, bumpMap = make(), map = make(); map.colorSpace = THREE.SRGBColorSpace;
-  return { maps: { map, bumpMap, bumpScale: 1.5 }, draw(car: CarModel) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 1024, 1024); car.grooves?.(ctx); map.needsUpdate = bumpMap.needsUpdate = true; } };
+  const make = (soft: boolean) => { const cv = document.createElement('canvas'); cv.width = cv.height = 1024; const ctx = cv.getContext('2d')!, t = new THREE.CanvasTexture(cv); t.flipY = false; t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy()); return { t, draw(car: CarModel) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 1024, 1024); car.grooves?.(ctx, soft); t.needsUpdate = true; } }; };
+  const line = make(false), dent = make(true); line.t.colorSpace = THREE.SRGBColorSpace;
+  return { maps: { map: line.t, bumpMap: dent.t, bumpScale: 1.5 }, draw(car: CarModel) { line.draw(car); dent.draw(car); } };
 }
 /** 跟 index.html 裡的同一個：把話寫在標題底下 */
 declare function fatal(text: string): void;

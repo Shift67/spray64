@@ -117,6 +117,10 @@
     #result { left: auto; top: 0; width: calc(21.25rem + env(safe-area-inset-right)); border-top: 0; border-left: 3px solid #E5381B; padding: 1.25rem calc(1.25rem + env(safe-area-inset-right)) 1.25rem 1.25rem; display: flex; flex-direction: column; overflow-y: auto; }
     .head { margin-top: auto; } .grade { font-size: 5.25rem; } .quip { font-size: 1.0625rem; } #result dl { margin: .875rem 0; } #result dl div { padding: .3125rem 0; } .acts { margin-bottom: auto; }
   }
+  /* 工具排在右邊時墊一塊黑底：拉近的車頭不會從漆罐的縫裡透出來。噴漆時跟著變淡 */
+  @media (min-aspect-ratio: 6/5), (min-aspect-ratio: 9/10) and (max-height: 599px) {
+    #booth .foot { pointer-events: auto; } #booth .foot::before { content: ""; position: absolute; inset: 0; z-index: -1; background: rgba(11, 9, 8, .88); transition: opacity .18s; } #booth.dim .foot::before { opacity: .3; }
+  }
   /* 手機橫放：工具排右邊 */
   @media (min-aspect-ratio: 9/10) and (max-height: 599px) {
     .status { padding: 0 .75rem; gap: .5rem; font-size: .8125rem; }
