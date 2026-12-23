@@ -10,10 +10,10 @@ export const ECONOMY = {
   start: 300,
   /** 舊玩家（改版前就有進度）多送多少 */
   veteran: 500,
-  /** 一罐漆可以噴幾秒。調高：很耐用；調低：常常要補貨 */
-  canSeconds: 90,
-  /** 整台噴飽滿要幾罐：會上漆的面積乘這個數字（量機器人慢慢噴滿一台得到的）。金油薄一點 */
-  canArea: 0.055, clearArea: 0.04,
+  /** 一罐漆可以噴幾秒（正常出漆算 1 倍）。調高：很耐用；調低：常常要補貨 */
+  canSeconds: 150,
+  /** 整台噴一層要幾罐：會上漆的面積乘這個數字（量機器人仔細噴一層的用量，再加三成給手滑的人）。只影響「這台大約用幾罐」的提示 */
+  canArea: 0.125, clearArea: 0.1,
   /** 自己出的材料，客人照進價的幾倍補。調高：倉庫越滿越賺；調低：只賺工錢 */
   material: 1.3,
   /** 做得最差時，工錢還拿得到幾成 */
@@ -33,7 +33,7 @@ export const CAR_PRICE: Record<string, number> = { r9: 420, hachi: 480, mochi: 3
 export function priceOf(id: string) { return id === 'old' ? ECONOMY.oldRims / ECONOMY.resale : CAN[id]?.price ?? WHEELS[id]?.price ?? WINGS[id]?.price ?? KITS[id]?.price ?? DECALS[id]?.price ?? CAR_PRICE[id] ?? 0; }
 export const sellPrice = (id: string) => Math.max(1, Math.round(priceOf(id) * ECONOMY.resale));
 
-const add = (o: Record<string, number>, id: string, n: number) => { o[id] = Math.round(((o[id] ?? 0) + n) * 1000) / 1000; if (o[id] <= 0.001) delete o[id]; };
+const add = (o: Record<string, number>, id: string, n: number) => { o[id] = Math.round(((o[id] ?? 0) + n) * 1e6) / 1e6; if (o[id] <= 0.001) delete o[id]; };
 export const give = (id: string, n = 1) => add(CAN[id] ? save.cans : save.parts, id, n);
 export const has = (id: string) => (CAN[id] ? save.cans[id] : save.parts[id]) ?? 0;
 export function buy(id: string) { const p = priceOf(id); if (save.money < p) return false; save.money -= p; give(id); return true; }

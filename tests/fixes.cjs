@@ -89,6 +89,28 @@ module.exports = ({ P, ok, info, arg, toBooth, spray, touchUp, face6 }) => {
         info[id] = r; for (const k in r) r[k].forEach((q) => ok(q.front < 0.045 && q.rear < 0.045 && q.hole <= 5, `${id} ${k}：車頭差 ${q.front}、車尾差 ${q.rear}、斷掉 ${q.hole}%`)); await L.ev(async () => { __spray.bench.leave(); await __spray.goHome(); await calm(2); });
       }
     },
+    /** 用掉多少漆跟每秒幾格無關：平板一秒 120 格也要會用完 */
+    async fuel(L) {
+      await P.arm(L); await P.car(L, 'r9', 'zinc'); await toBooth(L);
+      info.use = await L.ev(() => { const s = __spray, out = {}; T.face(0, 12); const [x0, y0, x1, y1] = T.box(), y = (y0 + y1) / 2, w = x1 - x0 - 40; for (const hz of [20, 60, 120]) { const c = s.save.cans.red; T.raw('pointerdown', x0 + 20, y + T.lift); for (let i = 1; i <= 3 * hz; i++) { const u = (i / hz) % 2; T.raw('pointermove', x0 + 20 + w * (u < 1 ? u : 2 - u), y + T.lift); step(1 / hz, 1 / hz, false); } T.raw('pointerup', x0 + 20, y); T.f(4); out[hz] = +(c - s.save.cans.red).toFixed(4); } return out; });
+      const v = Object.values(info.use); ok(Math.min(...v) > 0.01 && Math.max(...v) / Math.min(...v) < 1.15, `每秒幾格會影響用漆量：${JSON.stringify(info.use)}`);
+    },
+    /** 噴漆的鏡頭：一進去車就夠大、噴到邊緣會跟著走、整面噴得滿、看整台、兩指移動、滾輪、鍵盤 */
+    async camera(L) {
+      await P.arm(L); await P.car(L, arg || 'cuneo', 'zinc'); await toBooth(L); await L.ev(() => T.f(20));
+      const seen = () => L.ev(() => { const s = __spray, r = s.booth.room(), m = s.car().body.matrixWorld, P = s.car().body.geometry.attributes.position, v = new s.THREE.Vector3(); let l = 1e9, ri = -1e9, t = 1e9, b = -1e9; for (let i = 0; i < P.count; i += 3) { v.fromBufferAttribute(P, i).applyMatrix4(m).project(s.camera); const x = ((v.x + 1) / 2) * innerWidth, y = ((1 - v.y) / 2) * innerHeight; l = Math.min(l, x); ri = Math.max(ri, x); t = Math.min(t, y); b = Math.max(b, y); } const n = (q) => +q.toFixed(2); return { tall: n((b - t) / r.h), wide: n((ri - l) / r.w), l: n((l - r.x) / r.w), r: n((ri - r.x) / r.w), t: n((t - r.y) / r.h), b: n((b - r.y) / r.h) }; });
+      const a = (info.enter = await seen()); ok(a.tall >= 0.5 || a.wide >= 0.88, `一進去車太小：${JSON.stringify(a)}`); ok(a.t > -0.02 && a.b < 1.03, `車被介面蓋到：${JSON.stringify(a)}`);
+      // 側面拉近，左右來回噴一遍：每個地方都要噴得到，鏡頭每格不能跳
+      info.run = await L.ev(() => { const s = __spray, d = s.drips, lens = [], real = s.frame; T.near(0, 12, 0.75, 330); T.near(0, 12, 0.75, 330); let n = 0, miss = 0; for (let i = 0; i < d.coat.length; i++) if (d.nrm[i * 3 + 2] > 0.75 && !d.mask[i]) { n++; if (d.film[i] < 0.6) miss++; } return { n, miss: +(miss / n).toFixed(3), runs: d.count, close: s.cam.close }; }); const near = (info.near = await seen());
+      ok(near.tall >= 0.5 || near.wide >= 0.88, `側面不夠大：${JSON.stringify(near)}`); ok(info.run.miss < 0.03 && !info.run.runs, `靠著鏡頭跟著走，側面噴不滿或流漆了：${JSON.stringify(info.run)}`);
+      const wide = near.wide > 1.05; if (wide) { ok(await L.ev(() => T.press('看整台')), '拉近後沒有「看整台」'); await L.ev(() => T.f(20)); const w = (info.whole = await seen()); ok(w.l > -0.01 && w.r < 1.01 && w.t > -0.02 && w.b < 1.02, `看整台沒有看到整台：${JSON.stringify(w)}`); ok(await L.ev(() => T.press('拉近')), '看整台之後沒有「拉近」'); await L.ev(() => T.f(20)); ok((await seen()).tall >= 0.5, '拉近沒有回來'); }
+      // 兩指（或滾輪）：移動、縮放
+      info.move = await L.ev((touch) => { const s = __spray, cv = document.getElementById('view'), r = s.booth.room(), cx = r.x + r.w / 2, cy = r.y + r.h / 2, pt = (k, id, x, y) => cv.dispatchEvent(new PointerEvent(k, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true })), out = {}; const yaw = () => s.control.angles.yaw;
+        if (touch) { const x0 = s.cam.x0, y0 = yaw(); pt('pointerdown', 21, cx - 50, cy); pt('pointerdown', 22, cx + 50, cy); T.f(); for (let i = 1; i <= 10; i++) { pt('pointermove', 21, cx - 50 + i * 6, cy); pt('pointermove', 22, cx + 50 + i * 6, cy); T.f(); } out.pan = +(s.cam.x0 - x0).toFixed(3); out.turn = +(yaw() - y0).toFixed(1); const t0 = s.cam.times; for (let i = 1; i <= 10; i++) { pt('pointermove', 21, cx + 10 - i * 5, cy); pt('pointermove', 22, cx + 110 + i * 5, cy); T.f(); } out.zoom = +(s.cam.times / t0).toFixed(2); pt('pointerup', 21, cx, cy); pt('pointerup', 22, cx, cy); }
+        else { const t0 = s.cam.times; for (let i = 0; i < 6; i++) { cv.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: cx + r.w * 0.3, clientY: cy, bubbles: true })); T.f(); } out.zoom = +(s.cam.times / t0).toFixed(2); out.pan = +s.cam.x0.toFixed(3); }
+        const lab = () => T.labels().find((t) => t.startsWith('距離')), a = lab(); dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' })); T.f(2); out.reach = [a, lab()]; dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' })); T.f(2); return out; }, !['mac', 'note', 'full', 'small'].includes(L.size));
+      ok(info.move.zoom > 1.3, `不能縮放：${JSON.stringify(info.move)}`); ok(Math.abs(info.move.pan) > 0.05 || Math.abs(info.move.turn ?? 0) > 5, `不能移動：${JSON.stringify(info.move)}`); ok(info.move.reach[0] !== info.move.reach[1], `鍵盤換不了距離：${info.move.reach}`);
+    },
     /** 工作桌第一罐是照旁邊車漆調的，整片蓋過去也看不出來。參數：車,塗裝,先上的金油 */
     async tint(L) {
       const [car, tint, coat] = arg.split(','), booth = () => L.ev(async () => { mod.bare(); await calm(); T.face(0, 20); }); await P.arm(L); await P.car(L, car, tint); await L.ev(async () => { const m = __spray.item().mod; if (!m.wing) m.wing = 'gt'; __spray.begin(); await calm(3); mod.film(); mod.calm(); });

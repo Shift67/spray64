@@ -9,18 +9,18 @@ import { tuning } from './tuning';
 import type { CarModel } from './carModel';
 
 const D = Math.PI / 180;
-interface Gun { x: number; y: number; px: number; py: number; lift: number; depth: number; speed: number; t: number; v: number; saved: boolean }
+interface Gun { x: number; y: number; px: number; py: number; lift: number; depth: number; speed: number; t: number; v: number; saved: boolean; last: THREE.Vector3 | null }
 /** 一把噴槍：射線、補噴、漆霧、聲音、復原。噴漆間和工作桌的補漆共用 */
 export class Painter {
   readonly film: Film; readonly drips: Drips;
   can: Can = CANS[0]; cm = 13; gun: Gun | null = null;
-  /** 噴幅的倍率：鏡頭拉近時變小，細部才噴得準 */
+  /** 噴幅的倍率：工作桌補漆用細一點的 */
   scale = 1;
   /** 這一筆真的噴到車了嗎；噴到過就要存漆膜 */
   hitAny = false;
   /** 鏡頭離焦點多遠；鏡頭或車動過了 */
   dist = 5; stale = true;
-  /** 噴了 dt 秒，回傳這一格噴得出多少（0..1）。快用完時會斷斷續續 */
+  /** 用掉多少漆（一秒正常出漆算 1），回傳這一格噴得出多少（0..1）。快用完時會斷斷續續 */
   use: (can: Can, dt: number) => number = () => 1;
   /** 噴出去的這一格，膠帶也要沾到 */
   sprayed: (spots: Spot[], cm: number, can: Can, size: number) => void = () => {};
@@ -39,7 +39,7 @@ export class Painter {
   /** 噴點圈在螢幕上的半徑 */
   get radius() { return (((this.cone * this.cm) / 13) * 1.7 * innerHeight) / 2 / Math.tan((this.x.camera.fov * D) / 2) / this.dist; }
 
-  down(x: number, y: number, lift: number) { this.gun = { x, y, px: x, py: y, lift, depth: this.dist, speed: 0, t: 0, v: 0, saved: false }; this.hitAny = false; this.stale = true; this.x.sound.click(true); }
+  down(x: number, y: number, lift: number) { this.gun = { x, y, px: x, py: y, lift, depth: this.dist, speed: 0, t: 0, v: 0, saved: false, last: null }; this.hitAny = false; this.stale = true; this.x.sound.click(true); }
   move(x: number, y: number) { if (this.gun) { this.gun.x = x; this.gun.y = y; } }
   up() { if (!this.gun) return; this.gun = null; this.x.sound.spray(false, this.cm, 0); this.x.sound.click(false); }
   undo() { if (this.gun || !this.drips.undoable) return false; this.film.undo(); this.drips.undo(); return true; }
@@ -55,20 +55,25 @@ export class Painter {
   }
   private fire(dt: number) {
     const g = this.gun, { film, drips, cm } = this; if (!g) return null;
-    const flow = this.use(this.can, dt); if (flow <= 0) { this.x.sound.spray(false, cm, 0); g.px = g.x; g.py = g.y; return null; }
     if (this.stale) { film.updateVisibility(this.x.scene, this.x.camera); drips.viewChanged(this.x.camera.position); this.stale = false; }
     this.toBody.copy(this.car.body.matrixWorld).invert();
+    // 鏡頭會自己移動：上一格噴到車上的那一點，現在在螢幕的哪裡，就從那裡接著補（鏡頭沒動時就是上一格的位置）
+    if (g.last) { const q = g.last.clone().applyMatrix4(this.car.body.matrixWorld).project(this.x.camera); g.px = ((q.x + 1) / 2) * innerWidth; g.py = ((1 - q.y) / 2) * innerHeight + g.lift; }
     const perUnit = innerHeight / 2 / Math.tan((this.x.camera.fov * D) / 2) / this.dist, sigma = (this.cone * cm) / 13, went = Math.hypot(g.x - g.px, g.y - g.py);
     // 補噴間距小於噴幅的 0.6 倍 → 不會斷成一顆一顆；每 1/40 秒至少一次 → 顆粒感不隨 fps 改變
     const n = Math.min(48, Math.max(1, Math.ceil(went / (sigma * perUnit * 0.6)), Math.ceil(dt * 40)));
     // 起筆慢慢開、拖得快就多給漆：停頓處不會一坨，快掃也有基本著色
     g.t += dt; g.v += (went / perUnit / dt - g.v) * (1 - Math.exp(-dt * 20));
-    const press = 0.3 + 0.7 * THREE.MathUtils.smoothstep(g.t, 0, tuning.pressRamp), boost = Math.max(1, g.v / (7.2 * sigma)) ** tuning.dragBoost, spots: Spot[] = [], hit = new THREE.Vector3(); let on = false;
+    // 車在螢幕上越大，同樣的手速在車上就走得越慢：漆少出一點，手機、平板、電腦掃一遍才會一樣厚
+    const thin = Math.min(1, 180 / perUnit) ** tuning.nearThin, put = (0.3 + 0.7 * THREE.MathUtils.smoothstep(g.t, 0, tuning.pressRamp)) * Math.max(1, g.v / (7.2 * sigma)) ** tuning.dragBoost * thin;
+    const flow = this.use(this.can, dt * put); if (flow <= 0) { this.x.sound.spray(false, cm, 0); g.px = g.x; g.py = g.y; g.last = null; return null; }
+    const spots: Spot[] = [], hit = new THREE.Vector3(); let on = false;
     for (let i = 1; i <= n; i++) {
       const t = (i - 0.5) / n, ray = this.aim(g.px + (g.x - g.px) * t, g.py + (g.y - g.py) * t - g.lift), h = drips.hit(ray); if (h !== null) { g.depth = h; on = true; } // 滑出車身時沿用最後的深度，車緣照樣噴得到
       ray.at(g.depth, hit); const dir = ray.direction.clone(), nozzle = hit.clone().addScaledVector(dir, -cm * CM).applyMatrix4(this.toBody);
-      spots.push({ nozzle, dir: dir.transformDirection(this.toBody), seconds: (dt / n) * press * boost * flow });
+      spots.push({ nozzle, dir: dir.transformDirection(this.toBody), seconds: (dt / n) * put * flow });
     }
+    g.last = this.aim(g.x, g.y - g.lift).at(g.depth, new THREE.Vector3()).applyMatrix4(this.toBody);
     // 沒噴到車的那一筆不佔復原次數
     if (on && !g.saved) { film.save(); drips.save(); g.saved = true; }
     if (g.saved) { film.spray(spots, this.can, cm, this.cone, dt); drips.spray(spots, cm, this.can, this.cone); this.sprayed(spots, cm, this.can, this.cone); this.hitAny = true; }
