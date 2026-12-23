@@ -34,8 +34,23 @@ module.exports = ({ P, ok, info, arg, toBooth, spray, touchUp, face6 }) => {
     },
     /** 車上每一個看得到的漆面位置，手貼膠帶、放水貼都要按得到。參數：車 */
     async stick(L) {
-      await toBooth(L, arg); const r = await L.ev(() => { const s = __spray; let on = 0, n = 0; const body = s.car().body, T3 = s.THREE; for (let i = 0; i < s.drips.n; i += 7) { const p = new T3.Vector3().fromArray(s.drips.pos, i * 3), d = new T3.Vector3().fromArray(s.drips.nrm, i * 3), o = p.clone().addScaledVector(d, 0.02).applyMatrix4(body.matrixWorld); const h = s.drips.touch(new T3.Ray(o, d.clone().negate().transformDirection(body.matrixWorld))); n++; if (h?.on) on++; } return Math.round((on / n) * 100); });
+      await P.arm(L); await P.car(L, arg || 'r9'); await toBooth(L); const r = await L.ev(() => { const s = __spray; let on = 0, n = 0; const body = s.car().body, T3 = s.THREE; for (let i = 0; i < s.drips.n; i += 7) { const p = new T3.Vector3().fromArray(s.drips.pos, i * 3), d = new T3.Vector3().fromArray(s.drips.nrm, i * 3), o = p.clone().addScaledVector(d, 0.02).applyMatrix4(body.matrixWorld); const h = s.drips.touch(new T3.Ray(o, d.clone().negate().transformDirection(body.matrixWorld))); n++; if (h?.on) on++; } return Math.round((on / n) * 100); });
       info.on = r; ok(r >= 99, `漆面有 ${100 - r}% 的位置按了沒反應`);
+    },
+    /** 觸控筆：噴在筆尖、懸停先顯示圈、手掌不算、手指照樣往上移 */
+    async pen(L) {
+      await P.arm(L); await P.car(L, arg || 'r9', 'zinc'); await toBooth(L); const r = await L.ev(async () => {
+        const s = __spray, T3 = s.THREE, el = s.renderer.domElement, out = {}, ring = document.querySelector('#ring'); mod.film(); s.painter.can = s.can('red');
+        const c = new T3.Vector3(0, 0, 0).applyMatrix4(s.car().body.matrixWorld).project(s.camera), X = Math.round(((c.x + 1) / 2) * innerWidth), Y = Math.round(((1 - c.y) / 2) * innerHeight); let clock = performance.now();
+        const info = (out.info = []), send = (type, kind, id, x, y, o = {}) => { const e = new PointerEvent(type, { pointerId: id, pointerType: kind, clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, bubbles: true, cancelable: true, isPrimary: true, ...o }); Object.defineProperty(e, 'timeStamp', { value: (clock += 16) }); el.dispatchEvent(e); };
+        const lift = () => (s.painter.gun ? s.painter.gun.lift : null), centre = () => { ring.style.transition = 'none'; const b = ring.getBoundingClientRect(), c = getComputedStyle(ring); info.push([Math.round(b.x), Math.round(b.y), Math.round(b.width), c.opacity, c.visibility, ring.hidden]); return ring.hidden || !b.width || c.opacity === '0' ? null : [Math.round(b.x + b.width / 2 - X), Math.round(b.y + b.height / 2 - Y)]; };
+        send('pointermove', 'pen', 7, X, Y, { buttons: 0 }); step(0.05); out.hover = centre();
+        send('pointerdown', 'touch', 2, X + 60, Y + 90, { width: 90, height: 80 }); step(0.05); out.palmFirst = !!s.painter.gun;
+        send('pointerdown', 'pen', 7, X, Y); step(0.1); out.pen = lift(); out.ring = centre(); send('pointerdown', 'touch', 3, X + 80, Y + 120, { width: 90, height: 80 }); step(0.05); out.still = !!s.painter.gun; send('pointermove', 'pen', 7, X + 30, Y); step(0.1); out.after = s.painter.gun ? s.painter.gun.x - X : null; send('pointerup', 'pen', 7, X + 30, Y); send('pointerup', 'touch', 3, X, Y); send('pointerup', 'touch', 2, X, Y);
+        const yaw = s.control.angles.yaw; clock += 3000; send('pointerdown', 'touch', 4, X, Y, { width: 20, height: 20 }); for (let i = 1; i < 9; i++) { send('pointermove', 'touch', 4, X + i * 9, Y); step(0.03); } out.fingerSprays = !!s.painter.gun; send('pointerup', 'touch', 4, X + 72, Y); out.fingerTurns = Math.abs(s.control.angles.yaw - yaw) > 2;
+        step(2); clock += 30000; send('pointerdown', 'touch', 5, X, Y, { width: 20, height: 20 }); step(0.05); out.finger = lift(); send('pointerup', 'touch', 5, X, Y); step(0.1);
+        s.booth.use('tape'); clock += 30000; send('pointerdown', 'pen', 7, X, Y); out.tape = s.booth.lift; send('pointerup', 'pen', 7, X, Y); return out; });
+      Object.assign(info, r); ok(r.hover && Math.hypot(...r.hover) < 3, `筆懸停時沒有顯示噴漆圈（${r.hover}）`); ok(r.pen === 0 && r.ring && Math.hypot(...r.ring) < 3, `筆的噴點偏了 ${r.pen}px`); ok(!r.palmFirst && r.still && r.after === 30, '手掌碰到就中斷了筆'); ok(!r.fingerSprays && r.fingerTurns, '用筆的時候，手指應該是轉車'); ok(r.finger > 20, `收起筆之後，手指的噴點要在上方（${r.finger}）`); ok(r.tape === 0, `膠帶也要貼在筆尖（偏 ${r.tape}）`);
     },
     /** 快速圖樣：直線從前保桿貼到後保桿，腰線左右在車頭車尾接起來，中間不能斷。參數：車,車 */
     async tapes(L) {
