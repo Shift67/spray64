@@ -32,7 +32,7 @@ interface Pose { p: THREE.Vector3; q: THREE.Quaternion }
 /** 玻璃和車燈照這個順序推出來最順手；車殼轉幾度，那一片才會朝著玩家；拆下來放桌上第幾格 */
 const PLUGS: Insert[] = ['front', 'head', 'left', 'cabin', 'rear', 'tail', 'right'], FACE: Record<Insert, number> = { front: -58, head: -62, left: -16, cabin: -30, rear: 58, tail: 62, right: 162 };
 const CELL: Record<Insert, [number, number]> = { left: [-1, 0], front: [0, 0], right: [1, 0], head: [-1, 1], rear: [0, 1], tail: [1, 1], cabin: [0, 0.5] }, ASIDE: Record<Insert, [number, number]> = { left: [0, 0], right: [1, 0], front: [0, 1], rear: [1, 1], head: [0, 2], tail: [1, 2], cabin: [0.5, 0.5] }; // 橫的畫面：放在車子右邊
-const PLUG_NAME: Record<Insert, string> = { front: '前擋玻璃', rear: '後擋玻璃', left: '左邊車窗', right: '右邊車窗', head: '頭燈', tail: '尾燈', cabin: '座艙' };
+const tx = TEXT.bench, hub = TEXT.hub, PLUG_NAME: Record<Insert, string> = tx.plugs;
 interface Touch { x: number; y: number; x0: number; y0: number; lift: number; far: number }
 /** 每一步各自管：鏡頭看哪、下面放什麼、手指按下拖曳放開、每一格 */
 interface Act {
@@ -102,7 +102,7 @@ export class Bench {
     this.clear(); this.tray.say(null); this.dry.root.hidden = s !== 'touch'; this.m.step = s; this.hinted = false; this.quiet = 0; this.tray.note(jobOf(s, this.m.goal === 'paint'), TIPS[s]); this.acts[s].enter?.(); this.view.sync(this.m); this.keep(); this.fresh(); this.caption();
   }
   /** 全部自動的時候，不要顯示要玩家動手的字 */
-  private caption() { if (this.script.length && this.x.simple()) { this.tray.say(TEXT.bench.auto); this.tray.note(); } }
+  private caption() { if (this.script.length && this.x.simple()) { this.tray.say(tx.auto); this.tray.note(); } }
   /** 再示範一次手勢 */
   again() { this.hinted = false; this.quiet = 0.6; }
   private fresh() { this.tray.set(this.script.length ? [] : this.acts[this.m.step].tray?.() ?? []); }
@@ -285,7 +285,7 @@ export class Bench {
         view: () => { const i = Math.max(0, cur()); return { at: at(car().screws[i][0] * 0.72, 0.5 + T(), 0), w: 1.15, h: 1.05, el: 58 }; },
         hint: () => { const i = cur(); return i < 0 ? null : [out ? 'ccw' : 'cw', head(i)]; },
         enter: () => {
-          this.tray.say(out ? '起子對準螺絲，逆時針轉開' : '順時針鎖回去'); reset(); loose.length = 0;
+          this.tray.say(out ? tx.loosen : tx.tighten); reset(); loose.length = 0;
           if (!out) m().screws.forEach((s, i) => { if (s >= 1) m().screws[i] = 0.999; });
           else for (const i of [0, 1]) { const s = this.put(screw()); s.position.set(car().screws[i][0] * 0.6 + 0.1, MAT_Y + 0.02, 0.62 + T() * 0.4); s.rotation.set(1.45, 0, i + 0.4); loose.push(s); }
         },
@@ -304,8 +304,8 @@ export class Bench {
         },
         up: reset,
         tray: () => {
-          const id = this.model1, L: TrayItem[] = []; if (save.seen[`${out ? 'apart' : 'close'}-${id}`]) L.push({ text: out ? '快拆' : '快裝', kind: 'line', run: () => (out ? this.quickOpen() : this.quickClose()) });
-          if (out && !m().screws.some((s) => s > 0)) L.push({ text: '先不拆', kind: 'line', run: () => { m().goal = ''; this.go('hub'); } }); return L;
+          const id = this.model1, L: TrayItem[] = []; if (save.seen[`${out ? 'apart' : 'close'}-${id}`]) L.push({ text: out ? tx.quickOpen : tx.quickClose, kind: 'line', run: () => (out ? this.quickOpen() : this.quickClose()) });
+          if (out && !m().screws.some((s) => s > 0)) L.push({ text: tx.notNow, kind: 'line', run: () => { m().goal = ''; this.go('hub'); } }); return L;
         },
         frame: (dt, t) => {
           loose.forEach((s, i) => { s.visible = m().screws[i] >= 1; });
@@ -327,23 +327,23 @@ export class Bench {
     // ----- 裝輪軸 -----
     let loose: (THREE.Group | null)[] = [null, null], held = -1;
     const slot = (i: number) => this.world('chassis', [i ? car().wheels.xr : car().wheels.xf, car().wheels.y, 0]), rest = (i: number) => at(i ? car().wheels.xr : car().wheels.xf, this.size(m().rims!).r, 1.18);
-    const swap: TrayItem = { text: '換一組', kind: 'line', run: () => { const s = m(), id = s.rims ?? s.axles[0]!; if (id !== 'stock') have(id, 1); s.rims = null; s.axles = [null, null]; sound.pop(); this.go('wheels'); } };
-    const washers = (): TrayItem => ({ text: '墊片', kind: 'line', on: m().washers, run: () => { m().washers = !m().washers; m().test = true; sound.pop(1800, 0.5); this.go(m().step); } });
+    const swap: TrayItem = { text: tx.swap, kind: 'line', run: () => { const s = m(), id = s.rims ?? s.axles[0]!; if (id !== 'stock') have(id, 1); s.rims = null; s.axles = [null, null]; sound.pop(); this.go('wheels'); } };
+    const washers = (): TrayItem => ({ text: tx.washer, kind: 'line', on: m().washers, run: () => { m().washers = !m().washers; m().test = true; sound.pop(1800, 0.5); this.go(m().step); } });
     // ----- 撥輪子 -----
     const w = [0, 0], a = [0, 0], went = [0, 0], good = [false, false], bad: (Why | null)[] = [null, null]; let which = -1, rubT = 0;
     const flicked = (): (Why | null)[] => m().axles.map((_, i) => (i && m().fault) || rubs(car(), m(), i as 0 | 1));
-    const WHY: Record<Why, string> = { arch: '輪胎太大，刮到輪拱。磨開它，或換小一點的', side: '輪距太窄，內側刮到底盤。拆開加墊片', bent: '輪子左右晃，軸彎了。拆開換一組', fluff: '轉兩下就停，軸上好像卡了東西。拆開看看' };
+    const WHY: Record<Why, string> = tx.why;
     const marks: THREE.Object3D[] = [];
-    const reopen: TrayItem = { text: '拆開', kind: 'line', run: () => { m().goal = ''; this.go('unscrew'); } };
+    const reopen: TrayItem = { text: tx.reopen, kind: 'line', run: () => { m().goal = ''; this.go('unscrew'); } };
     /** 底盤都拆開了，要噴漆就接著推玻璃，不用再拆一次 */
-    const paintNow = (): TrayItem => ({ text: '接著噴漆', kind: 'line', next: this.x.todo()?.left?.some((k) => k === 'paint' || k === 'coat' || k === 'rough'), run: () => { m().goal = 'paint'; sound.pop(); this.go('glass'); } }), lid = (): Step => (m().pop.length ? 'refit' : 'shut');
+    const paintNow = (): TrayItem => ({ text: tx.paintNow, kind: 'line', next: this.x.todo()?.left?.some((k) => k === 'paint' || k === 'coat' || k === 'rough'), run: () => { m().goal = 'paint'; sound.pop(); this.go('glass'); } }), lid = (): Step => (m().pop.length ? 'refit' : 'shut');
 
     // ----- 砂紙、補土 -----
     let using: 'sand' | 'putty' = 'sand', near = new V(), stroke = 0, state: 'bump' | 'pit' | 'flat' = 'bump';
     const toolItem = (id: 'sand' | 'putty', text: string): TrayItem => ({ text, kind: 'line', on: using === id, run: () => { using = id; sound.pop(1200, 0.4); tellSmooth(); } });
     /** 看看現在最該做什麼，工具也幫忙換好 */
     const checkSmooth = () => { const { deck } = this.view, was = state; state = deck.worst(1) ? 'bump' : deck.worst(-1) ? 'pit' : 'flat'; if (state !== was || state === 'flat') { using = state === 'pit' ? 'putty' : 'sand'; if (state === 'flat' && was !== 'flat') sound.ding([2, 4]); } tellSmooth(); };
-    const tellSmooth = () => { this.tray.say(state === 'flat' ? '平了' : using === 'putty' ? '按住，用補土把凹洞填滿' : state === 'pit' ? '凹洞磨不掉，換補土填' : '用砂紙把凸起來的地方磨平'); this.fresh(); };
+    const tellSmooth = () => { this.tray.say(state === 'flat' ? tx.flat : using === 'putty' ? tx.fill : state === 'pit' ? tx.pit : tx.bump); this.fresh(); };
     /** 圈出還沒弄好的地方 */
     const mark = (w: { x: number; z: number } | null, t: Touch | null) => { if (t || !w || Math.floor(this.quiet * 2.5) % 2) { this.x.ring(0, 0, 0); return; } const p = this.px(deckAt(w.x, w.z)); this.x.ring(p.x, p.y, 26, true); };
     const rubbing: Pick<Act, 'down' | 'drag' | 'frame'> = {
@@ -389,7 +389,7 @@ export class Bench {
       const c = all > 0.5 ? sum.map((v) => v / all) : [uHi.value.x, uHi.value.y, uHi.value.z, uHi.value.w, uBaseFin.value.x, uBaseFin.value.y, 0]; mixPaint(c[0], c[1], c[2], c[3], c[4], c[5], c[6] > 0.5); this.x.painter.can = MIX;
       return [MIX, ...CANS.filter((q) => (save.cans[q.id] ?? 0) > 0 && (q.kind === 'solid' || q.kind === 'primer')).map((q) => ({ q, d: nearestCan(c[0], c[1], c[2], [q.id]).off })).sort((p, q) => p.d - q.d).slice(0, 3).map((q) => q.q)];
     };
-    const tellTouch = () => { const left = this.view.deck.flaws().bare; this.tray.say(left > 0.004 ? '來回噴，把磨出來的地方蓋掉' : '看不出來了'); this.fresh(); };
+    const tellTouch = () => { const left = this.view.deck.flaws().bare; this.tray.say(left > 0.004 ? tx.cover : tx.covered); this.fresh(); };
 
     // ----- 套件 -----
     let clays: THREE.Mesh[] = [], hold = 0, push = 0, fresh: THREE.Group | null = null;
@@ -404,12 +404,12 @@ export class Bench {
     return {
       hub: {
         view: () => HUB.look(this.roof),
-        enter: () => { this.spinV = 0; this.x.prep(); const w = this.x.todo(); this.tray.say(w ? w.text : '想改哪裡，就點哪裡'); this.tray.note(w ? w.title : '', w ? (this.x.simple() && w.go.includes('噴漆') ? TEXT.bench.again : w.tip) : '改好按「完成」看分數'); },
+        enter: () => { this.spinV = 0; this.x.prep(); const w = this.x.todo(); this.tray.say(w ? w.text : hub.ask); this.tray.note(w ? w.title : '', w ? (this.x.simple() && w.go.includes(hub.paint) ? hub.again : w.tip) : hub.askTip); },
         tray: () => {
-          if (this.x.simple()) return [{ text: '噴漆', kind: 'line', next: !this.x.todo()?.go.includes('交件'), run: () => { this.apart(); this.quickOpen(); this.caption(); } }, { text: '交件', kind: 'accent', next: this.x.todo()?.go.includes('交件'), run: () => { this.keep(); this.x.done(); } }];
-          const it = save.items[this.key], out: TrayItem[] = [{ text: '輪框', kind: 'line', run: () => { m().goal = ''; this.go('unscrew'); } }, { text: '撥輪子', kind: 'line', run: () => this.go('flick') }];
-          out.push(m().wing ? { text: '鋸尾翼', kind: 'line', run: () => { m().cut = 0; m().off = 0; this.go('saw'); } } : { text: '裝尾翼', kind: 'line', run: () => this.go('wing') });
-          out.push({ text: '套件', kind: 'line', run: () => this.go('kits') }, { text: '水貼', kind: 'line', run: () => { this.keep(); this.x.paint(); } }, { text: '噴漆', kind: 'line', run: () => this.apart() }, { text: it.order ? '交件' : '完成', kind: 'accent', run: () => { this.keep(); this.x.done(); } });
+          if (this.x.simple()) return [{ text: hub.paint, kind: 'line', next: !this.x.todo()?.go.includes(hub.deliver), run: () => { this.apart(); this.quickOpen(); this.caption(); } }, { text: hub.deliver, kind: 'accent', next: this.x.todo()?.go.includes(hub.deliver), run: () => { this.keep(); this.x.done(); } }];
+          const it = save.items[this.key], out: TrayItem[] = [{ text: hub.rims, kind: 'line', run: () => { m().goal = ''; this.go('unscrew'); } }, { text: hub.flick, kind: 'line', run: () => this.go('flick') }];
+          out.push(m().wing ? { text: hub.saw, kind: 'line', run: () => { m().cut = 0; m().off = 0; this.go('saw'); } } : { text: hub.wing, kind: 'line', run: () => this.go('wing') });
+          out.push({ text: hub.kits, kind: 'line', run: () => this.go('kits') }, { text: hub.decal, kind: 'line', run: () => { this.keep(); this.x.paint(); } }, { text: hub.paint, kind: 'line', run: () => this.apart() }, { text: it.order ? hub.deliver : hub.done, kind: 'accent', run: () => { this.keep(); this.x.done(); } });
           const w = this.x.todo(); for (const b of out) if (w?.go.includes(b.text)) b.next = true; return out;
         },
         down: () => { this.spinV = 0; },
@@ -423,17 +423,17 @@ export class Bench {
       },
       unscrew: turning('unscrew'), screw: turning('screw'),
       lift: {
-        view: () => ({ at: at(0, 0.42 + T() * 0.7, 0), w: 2.3, h: 1.5 + T(), el: 36 }), hint: () => ['up', at(0, 0.55 + T(), 0.1)], enter: () => this.tray.say('往上拉，拆開底盤'),
+        view: () => ({ at: at(0, 0.42 + T() * 0.7, 0), w: 2.3, h: 1.5 + T(), el: 36 }), hint: () => ['up', at(0, 0.55 + T(), 0.1)], enter: () => this.tray.say(tx.lift),
         drag: (t) => { if (pullUp(t, 0.2).u < 1) return; m().open = true; sound.clunk(0.8); sound.pop(500, 0.9); this.go(m().goal === 'paint' ? 'glass' : 'pull'); this.t = null; this.tray.dim(false); },
         frame: (_, t) => { if (t) { const { u, lift } = pullUp(t, 0.2); car().chassis.position.y = this.pose.chassis.p.y + lift; car().chassis.rotation.z = u * 0.05; } },
       },
       pull: {
         view: chassisView, hint: () => ['up', m().fault === 'fluff' ? slot(1) : slot(m().axles[0] ? 0 : 1)],
-        enter: () => this.tray.say(m().fault === 'fluff' ? '後軸卡了毛屑，捏住往上拉出來' : '把舊輪子往上拔'),
-        tray: () => (m().axles[0] && m().axles[1] ? [{ text: '蓋回去', kind: 'line', run: () => this.go(lid()) }, washers(), paintNow()] : []),
+        enter: () => this.tray.say(m().fault === 'fluff' ? tx.fluffOut : tx.pull),
+        tray: () => (m().axles[0] && m().axles[1] ? [{ text: tx.close, kind: 'line', run: () => this.go(lid()) }, washers(), paintNow()] : []),
         down: (t) => { if (m().fault === 'fluff' && this.px(this.view.fluff.getWorldPosition(new V())).distanceTo(this.tip(t).setY(t.y)) < 74) { held = -2; return; } held = [0, 1].filter((i) => m().axles[i] && this.px(slot(i)).distanceTo(new THREE.Vector2(t.x, t.y)) < size.w * 0.32).sort((p, q) => this.px(slot(p)).distanceTo(new THREE.Vector2(t.x, t.y)) - this.px(slot(q)).distanceTo(new THREE.Vector2(t.x, t.y)))[0] ?? -1; },
         drag: (t) => {
-          if (held === -2) { const { u, lift } = pullUp(t, 0.12); this.view.fluff.position.y = car().wheels.y + lift * 1.5; if (u < 1) return; const f = this.view.fluff.clone(); this.view.fluff.parent!.add(f); this.fly(f, new V(0.4, 0.3, 1.6)); m().fault = null; m().test = true; held = -1; sound.pop(900, 0.8); sound.ding([2]); this.view.fluff.position.y = car().wheels.y; this.tray.say('毛屑拿掉了，蓋回去'); this.view.sync(m()); this.keep(); return; }
+          if (held === -2) { const { u, lift } = pullUp(t, 0.12); this.view.fluff.position.y = car().wheels.y + lift * 1.5; if (u < 1) return; const f = this.view.fluff.clone(); this.view.fluff.parent!.add(f); this.fly(f, new V(0.4, 0.3, 1.6)); m().fault = null; m().test = true; held = -1; sound.pop(900, 0.8); sound.ding([2]); this.view.fluff.position.y = car().wheels.y; this.tray.say(tx.fluffGone); this.view.sync(m()); this.keep(); return; }
           if (held < 0) return;
           const { u, lift } = pullUp(t, 0.16), g = this.view.axles[held]!; g.position.y = car().wheels.y + lift; g.rotation.x = u * 0.06 * Math.sin(t.y);
           if (u < 1) return;
@@ -444,16 +444,16 @@ export class Bench {
       },
       wheels: {
         view: chassisView,
-        enter: () => this.tray.say('挑一組輪框'),
+        enter: () => this.tray.say(tx.rims),
         tray: () => {
-          const card = (id: string): TrayItem => { const k = this.size(id), bad = fitText(car(), m(), id); return { text: PART_NAMES[id], sub: `${mm(k.r * 2).toFixed(1)}mm・${bad}`, warn: bad !== '剛好', kind: 'part', img: this.thumb(id), count: id === 'stock' ? undefined : save.parts[id], run: () => { if (id !== 'stock') have(id, -1); m().rims = id; m().arch = m().arch || 0; if (m().fault === 'bent') m().fault = null; sound.clunk(0.5); this.go('fit'); } }; };
-          const it = save.items[this.key], old: TrayItem[] = it.order ? [{ text: it.keepOld ? '舊輪框：我留著' : '舊輪框：還客人', kind: 'line', run: () => { it.keepOld = !it.keepOld; sound.pop(); this.fresh(); } }] : [];
+          const card = (id: string): TrayItem => { const k = this.size(id), bad = fitText(car(), m(), id); return { text: PART_NAMES[id], sub: tx.rimSize(mm(k.r * 2).toFixed(1), bad), warn: bad !== tx.fits.ok, kind: 'part', img: this.thumb(id), count: id === 'stock' ? undefined : save.parts[id], run: () => { if (id !== 'stock') have(id, -1); m().rims = id; m().arch = m().arch || 0; if (m().fault === 'bent') m().fault = null; sound.clunk(0.5); this.go('fit'); } }; };
+          const it = save.items[this.key], old: TrayItem[] = it.order ? [{ text: it.keepOld ? tx.keepOld : tx.giveOld, kind: 'line', run: () => { it.keepOld = !it.keepOld; sound.pop(); this.fresh(); } }] : [];
           return [card('stock'), ...names(WHEELS).map(card), ...old];
         },
       },
       fit: {
         view: () => ({ at: at(0, 0.05, 0.78), w: 2.25, h: 1.95, el: 56 }), hint: () => { const i = m().axles[0] ? 1 : 0; return ['up', rest(i)]; },
-        enter: () => { this.tray.say('拖到軸座上，喀一聲就好'); held = -1; loose = [0, 1].map((i) => { if (m().axles[i]) return null; const g = this.put(axle(car(), m().rims!, m().washers)); g.position.copy(rest(i)); return g; }); },
+        enter: () => { this.tray.say(tx.fit); held = -1; loose = [0, 1].map((i) => { if (m().axles[i]) return null; const g = this.put(axle(car(), m().rims!, m().washers)); g.position.copy(rest(i)); return g; }); },
         tray: () => [swap, washers()],
         down: (t) => { const p = new THREE.Vector2(t.x, t.y), d = (i: number) => (loose[i] ? this.px(loose[i]!.position).distanceTo(p) : 1e9); held = d(0) < d(1) ? 0 : 1; if (d(held) > size.w * 0.3) held = -1; else { const g = loose[held]!; grab = g.position.clone().sub(this.onPlane(t.x, t.y, g.position)); sound.pop(1100, 0.3); } },
         drag: (t) => {
@@ -467,7 +467,7 @@ export class Bench {
         frame: (dt) => loose.forEach((g, i) => { if (g && i !== held) g.position.lerp(rest(i), 1 - Math.exp(-dt * 10)); }),
       },
       shut: {
-        view: () => ({ at: at(0, 0.2, -0.05), w: 2.3, h: 2.05, el: 46 }), hint: () => ['down', at(0, 0.45, -0.6)], enter: () => { this.slide = -1; this.tray.say('車殼往下蓋回去'); }, tray: () => [...(save.seen[`close-${this.model1}`] ? [{ text: '快裝', kind: 'line', run: () => this.quickClose() } as TrayItem] : []), ...(m().goal === 'paint' ? [] : [swap]), washers(), ...(m().goal === 'paint' ? [] : [paintNow()])],
+        view: () => ({ at: at(0, 0.2, -0.05), w: 2.3, h: 2.05, el: 46 }), hint: () => ['down', at(0, 0.45, -0.6)], enter: () => { this.slide = -1; this.tray.say(tx.shut); }, tray: () => [...(save.seen[`close-${this.model1}`] ? [{ text: tx.quickClose, kind: 'line', run: () => this.quickClose() } as TrayItem] : []), ...(m().goal === 'paint' ? [] : [swap]), washers(), ...(m().goal === 'paint' ? [] : [paintNow()])],
         frame: (dt, t) => {
           const auto = this.slide >= 0; if (auto) this.slide += dt / 0.5; else if (!t) return;
           const from = this.pose.shell.p, to = this.pose.chassis.p, span = this.px(to).y - this.px(from).y, u = auto ? clamp(this.slide, 0, 1) : clamp((t!.y - t!.y0) / Math.max(60, span * 0.9), 0, 1);
@@ -478,21 +478,21 @@ export class Bench {
       },
       glass: {
         view: glassView, hint: () => { const id = nextOut(); return id ? ['hold', this.plugAt(id)] : null; },
-        enter: () => { const id = nextOut(); grabbed = null; if (id) this.face = FACE[id]; this.tray.say(m().open && !id ? '都拆好了' : `按住${PLUG_NAME[id ?? 'front']}，從裡面推出來`, m().pop.length / this.plugs.length); },
-        tray: () => { const id = nextOut(), L: TrayItem[] = []; if (id && save.seen[`apart-${this.model1}`]) L.push({ text: '快拆', kind: 'line', run: () => this.quickOpen() }); L.push({ text: m().pop.length ? '先裝回去' : '蓋回去', kind: 'line', run: () => { if (!m().pop.length) m().goal = ''; this.go(lid()); } }); if (!id) L.push({ text: '去噴漆', kind: 'accent', run: () => this.toPaint() }); return L; },
+        enter: () => { const id = nextOut(); grabbed = null; if (id) this.face = FACE[id]; this.tray.say(m().open && !id ? tx.allOut : tx.push(PLUG_NAME[id ?? 'front']), m().pop.length / this.plugs.length); },
+        tray: () => { const id = nextOut(), L: TrayItem[] = []; if (id && save.seen[`apart-${this.model1}`]) L.push({ text: tx.quickOpen, kind: 'line', run: () => this.quickOpen() }); L.push({ text: m().pop.length ? tx.putBack : tx.close, kind: 'line', run: () => { if (!m().pop.length) m().goal = ''; this.go(lid()); } }); if (!id) L.push({ text: tx.toPaint, kind: 'accent', run: () => this.toPaint() }); return L; },
         down: (t) => { grabbed = this.pickPlug(t, this.plugs.filter((k) => !m().pop.includes(k))); push = 0; if (grabbed) sound.pop(230, 0.45); },
         drag: (_, dx) => { if (!grabbed) this.face += (dx / this.ref) * tuning.yawPerScreen; },
         up: () => { if (grabbed) this.view.car.inserts[grabbed]!.group.position.set(0, 0, 0); grabbed = null; },
         frame: (dt, t) => {
           if (!t || !grabbed) return; const { group, out } = car().inserts[grabbed]!, was = push; push += dt / tuning.pushSeconds; // 先鼓起來一點，卡住，最後才整片跳出來
           const far = push < 0.3 ? push * 0.03 : push < 0.8 ? 0.009 + (push - 0.3) * 0.004 : 0.011 + (push - 0.8) * 0.12; group.position.copy(out).multiplyScalar(far + (push > 0.3 && push < 0.8 ? Math.sin(push * 90) * 0.0008 : 0)); if (was < 0.8 && push >= 0.8) sound.tick(0.5);
-          if (push < 1) return; const id = grabbed; grabbed = null; this.popOut(id); const next = nextOut(); this.tray.say(next ? `按住${PLUG_NAME[next]}，推出來` : '只剩空車殼了，去噴漆', m().pop.length / this.plugs.length);
+          if (push < 1) return; const id = grabbed; grabbed = null; this.popOut(id); const next = nextOut(); this.tray.say(next ? tx.pushNext(PLUG_NAME[next]) : tx.shell, m().pop.length / this.plugs.length);
         },
       },
       refit: {
         view: glassView, hint: () => { const id = nextBack(); return id && this.x.painter.drips.left <= 0 ? ['tap', this.plugAt(id)] : null; },
         enter: () => { const id = nextBack(); this.carry = null; if (!id) { this.go('shut'); return; } this.face = FACE[id]; told = -1; },
-        tray: () => { const wet = Math.ceil(this.x.painter.drips.left), L: TrayItem[] = []; if (save.seen[`close-${this.model1}`]) L.push({ text: wet > 0 ? `快裝（${wet}）` : '快裝', kind: 'line', off: wet > 0, run: () => this.quickClose() }); L.push({ text: '再噴一點', kind: 'line', run: () => { m().goal = 'paint'; if (nextOut()) this.go('glass'); else this.toPaint(); } }); return L; },
+        tray: () => { const wet = Math.ceil(this.x.painter.drips.left), L: TrayItem[] = []; if (save.seen[`close-${this.model1}`]) L.push({ text: wet > 0 ? tx.quickWait(wet) : tx.quickClose, kind: 'line', off: wet > 0, run: () => this.quickClose() }); L.push({ text: tx.more, kind: 'line', run: () => { m().goal = 'paint'; if (nextOut()) this.go('glass'); else this.toPaint(); } }); return L; },
         down: (t) => { const id = this.pickPlug(t, this.plugs.filter((k) => m().pop.includes(k))); holding = id; this.carry = id ? car().inserts[id]!.group : null; if (id) sound.pop(1100, 0.3); },
         drag: (t, dx) => {
           if (!holding) { this.face += (dx / this.ref) * tuning.yawPerScreen; return; } if (t.far < 10) return;
@@ -502,13 +502,13 @@ export class Bench {
         up: (t) => { const id = holding; holding = null; this.carry = null; if (id && t.far < 10) this.putBack(id); },
         frame: () => {
           const left = this.x.painter.drips.left, n = Math.ceil(left), id = nextBack(), done = 1 - m().pop.length / this.plugs.length; this.dry.update(left); if (n !== told) { if (told > 0 || n > 0) this.fresh(); told = n; }
-          if (this.script.length && this.x.simple()) return; this.tray.say(n > 0 ? `漆還沒乾，再等 ${n} 秒。現在裝會留指紋` : id ? `點一下${PLUG_NAME[id]}，裝回去` : '都裝好了', done);
+          if (this.script.length && this.x.simple()) return; this.tray.say(n > 0 ? tx.wet(n) : id ? tx.putIn(PLUG_NAME[id]) : tx.allIn, done);
         },
       },
       flick: {
         view: () => ({ at: at(0, 0.24 + T() * 0.5, 0.35), w: 2.2, h: 0.95 + T(), el: 14 }), hint: () => { const i = good[0] ? 1 : 0; return ['flick', slot(i).add(new V(0, 0, 0.35))]; },
-        enter: () => { this.tray.say('撥一下前後輪，看順不順'); for (const i of [0, 1]) { w[i] = went[i] = 0; good[i] = false; bad[i] = null; } marks.length = 0; },
-        tray: () => { const b = bad.find((q) => q); return !b ? [] : b === 'arch' ? [{ text: '磨輪拱', kind: 'line', run: () => this.go('arch') }, reopen] : [reopen]; },
+        enter: () => { this.tray.say(tx.flick); for (const i of [0, 1]) { w[i] = went[i] = 0; good[i] = false; bad[i] = null; } marks.length = 0; },
+        tray: () => { const b = bad.find((q) => q); return !b ? [] : b === 'arch' ? [{ text: tx.archGo, kind: 'line', run: () => this.go('arch') }, reopen] : [reopen]; },
         down: (t) => { const p = new THREE.Vector2(t.x, t.y), d = [0, 1].map((i) => this.px(slot(i).add(new V(0, 0, 0.35))).distanceTo(p)); which = d[0] < d[1] ? 0 : 1; if (d[which] > size.w * 0.26) which = -1; else w[which] = 0; },
         drag: (_, dx, _dy, dt) => { if (which < 0) return; const v = -dx / Math.min(this.scale, 200) / this.size(m().axles[which]!).r / dt; w[which] += (clamp(v, -60, 60) - w[which]) * 0.5; },
         up: () => { if (which >= 0) { went[which] = 0; which = -1; } },
@@ -535,7 +535,7 @@ export class Bench {
       arch: {
         view: () => { const i = flicked()[0] === 'arch' ? 0 : 1; return { at: slot(i).add(new V(0, 0.07, 0.35)), w: 0.85, h: 0.6, el: 12 }; },
         hint: () => { const i = flicked()[0] === 'arch' ? 0 : 1; return ['saw', slot(i).add(new V(0, 0.17, near3() + 0.03))]; },
-        enter: () => { this.tray.say('沿著輪拱邊緣磨，磨到輪子塞得下'); [0, 1].forEach((i) => { if (flicked()[i]) this.scuff(i, 'arch'); }); }, tray: () => [reopen],
+        enter: () => { this.tray.say(tx.arch); [0, 1].forEach((i) => { if (flicked()[i]) this.scuff(i, 'arch'); }); }, tray: () => [reopen],
         drag: (t, dx, dy, dt) => {
           const why = flicked(), i = why[0] === 'arch' ? 0 : 1; if (why[i] !== 'arch') return;
           const c = this.px(slot(i).add(new V(0, 0, near3()))), d = this.tip(t).distanceTo(c) / this.scale, len = Math.hypot(dx, dy) / this.scale; if (d < 0.08 || d > 0.3) return;
@@ -549,11 +549,11 @@ export class Bench {
       saw: {
         view: () => ({ at: this.poseAt(car().deck.mount, 0.05), w: 0.78, h: 0.5, el: 20 }), hint: () => ['saw', this.world('shell', [cutX(0), lineY(), 0])],
         enter: () => {
-          wob = 0; side = 0; this.tray.say('沿紅線左右來回拉，鋸斷尾翼腳', m().cut);
+          wob = 0; side = 0; this.tray.say(tx.saw, m().cut);
           for (let i = -12; i <= 12; i++) { const o = this.put(new THREE.Mesh(new THREE.BoxGeometry(0.002, 0.0036, 0.013), new THREE.MeshBasicMaterial({ color: 0xe5381b })), car().shell); o.castShadow = false; o.position.set(cutX(0) - 0.002, lineY(), i * 0.026); }
           this.guard(WINGS[m().wing!], m().pos);
         },
-        tray: () => (m().cut > 0 ? [] : [{ text: '先不鋸', kind: 'line', run: () => this.go('hub') }]),
+        tray: () => (m().cut > 0 ? [] : [{ text: tx.notSaw, kind: 'line', run: () => this.go('hub') }]),
         down: (t) => { const y = this.px(this.world('shell', [cutX(0), lineY(), 0])).y, d = this.tip(t).y - y; ref = Math.abs(d) < 34 ? this.tip(t).y : y + Math.sign(d) * 34; dir = 0; if (!m().cut) this.tray.set([]); },
         drag: (t, dx, _dy, dt) => {
           const s = m(); if (!s.wing) return;
@@ -561,7 +561,7 @@ export class Bench {
           // 鋸片跟著手的高低走；拉太快會自己飄
           wob = clamp(wob + (Math.random() - 0.5) * over * tuning.sawWander * Math.sqrt(dt), -0.01, 0.01);
           // 手抖一點點不算；明顯往下壓才會切到漆
-          const off = ref - this.tip(t).y, free = off > 0 ? 24 : tuning.sawSafe, want = clamp((Math.sign(off) * Math.max(0, Math.abs(off) - free) / this.scale) * tuning.sawFollow + wob, -0.026, 0.026); this.tray.say(off < -free ? '太低了，會切到漆。手往上一點' : '沿紅線左右來回拉，鋸斷尾翼腳', s.cut); s.off += (want - s.off) * (1 - Math.exp(-step * 26));
+          const off = ref - this.tip(t).y, free = off > 0 ? 24 : tuning.sawSafe, want = clamp((Math.sign(off) * Math.max(0, Math.abs(off) - free) / this.scale) * tuning.sawFollow + wob, -0.026, 0.026); this.tray.say(off < -free ? tx.sawLow : tx.saw, s.cut); s.off += (want - s.off) * (1 - Math.exp(-step * 26));
           s.cut = Math.min(1, s.cut + step); side = clamp(side + dx / this.scale, -0.24, 0.24);
           this.view.deck.saw(was ? cutX(was) : -9, cutX(s.cut), tuning.sawStub + s.off, WINGS[s.wing], car().deck.mount[0] + s.pos[0], s.pos[1]);
           sound.rub(Math.min(1, 0.2 + v * 0.35), dx > 0 ? 1900 : 1350, 2.2); if (Math.sign(dx) && Math.sign(dx) !== dir) { dir = Math.sign(dx); sound.pop(dir > 0 ? 1300 : 950, 0.25); navigator.vibrate?.(5); }
@@ -575,27 +575,27 @@ export class Bench {
       smooth: {
         view: () => deckView(0.82, 50), hint: () => { const { deck } = this.view, w = deck.worst(1) ?? deck.worst(-1); return w ? [using === 'putty' ? 'hold' : 'saw', deckAt(w.x, w.z)] : null; }, ...rubbing, enter: () => { state = 'bump'; checkSmooth(); }, up: checkSmooth,
         frame: (dt, t) => { rubbing.frame!(dt, t); const { deck } = this.view; mark(state === 'flat' ? null : deck.worst(1) ?? deck.worst(-1), t); },
-        tray: () => [toolItem('sand', '砂紙'), ...(state === 'pit' || using === 'putty' || this.view.deck.putty.some((v) => v > 0.05) ? [toolItem('putty', '補土')] : []), raw() ? { text: '好了', kind: 'accent', run: () => this.go('wing') } : { text: '補漆', kind: 'accent', run: () => this.go('touch') }],
+        tray: () => [toolItem('sand', tx.sand), ...(state === 'pit' || using === 'putty' || this.view.deck.putty.some((v) => v > 0.05) ? [toolItem('putty', tx.putty)] : []), raw() ? { text: tx.ok, kind: 'accent', run: () => this.go('wing') } : { text: tx.touch, kind: 'accent', run: () => this.go('touch') }],
       },
       touch: {
         view: () => deckView(0.95, 48), hint: () => { const w = this.view.deck.worstBare(); return w ? ['saw', deckAt(w.x, w.z)] : null; },
         enter: () => { this.x.prep(); shades = matching(); this.x.painter.scale = 0.62; this.look(); this.dry.reset(); tellTouch(); },
         down: (t) => { const p = this.x.painter; if (!p.film.ready || !shades.length || !this.x.useCan(p.can)) return; p.down(t.x, t.y, t.lift); }, drag: (t) => this.x.painter.move(t.x, t.y),
         up: () => { const p = this.x.painter; p.up(); if (p.hitAny) { this.x.saveFilm(); this.look(); this.view.deck.update(); } tellTouch(); },
-        frame: (_, t) => { this.dry.update(this.x.painter.drips.left); if (this.x.painter.runs) this.tray.say('太厚了，快移開，不然會流'); if (!this.x.painter.gun) mark(this.view.deck.worstBare(), t); },
-        tray: () => [...shades.map((c): TrayItem => ({ text: c.name, kind: 'can', color: c.hex, on: this.x.painter.can === c, run: () => { this.x.painter.can = c; sound.shake(); this.fresh(); } })), { text: '好了', kind: 'accent', run: () => { this.x.painter.forget(); this.go('wing'); } }],
+        frame: (_, t) => { this.dry.update(this.x.painter.drips.left); if (this.x.painter.runs) this.tray.say(tx.thick); if (!this.x.painter.gun) mark(this.view.deck.worstBare(), t); },
+        tray: () => [...shades.map((c): TrayItem => ({ text: c.name, kind: 'can', color: c.hex, on: this.x.painter.can === c, run: () => { this.x.painter.can = c; sound.shake(); this.fresh(); } })), { text: tx.ok, kind: 'accent', run: () => { this.x.painter.forget(); this.go('wing'); } }],
       },
       kits: {
-        view: () => ({ at: at(0, 0.2 + T() * 0.4, 0), w: 2.2, h: 1.2 + T(), el: 16 }), enter: () => this.tray.say('挑一件套件'),
+        view: () => ({ at: at(0, 0.2 + T() * 0.4, 0), w: 2.2, h: 1.2 + T(), el: 16 }), enter: () => this.tray.say(tx.kits),
         tray: () => {
-          const on = (['front', 'rear', 'skirt'] as KitSlot[]).filter((q) => m().kits[q]).map((q): TrayItem => ({ text: `拆${PART_NAMES[m().kits[q]!]}`, kind: 'line', run: () => { m().kit = { slot: q, id: null, clay: 0 }; this.go('kitoff'); } }));
+          const on = (['front', 'rear', 'skirt'] as KitSlot[]).filter((q) => m().kits[q]).map((q): TrayItem => ({ text: tx.takeOff(PART_NAMES[m().kits[q]!]), kind: 'line', run: () => { m().kit = { slot: q, id: null, clay: 0 }; this.go('kitoff'); } }));
           const list = names(KITS).map((id): TrayItem => ({ text: PART_NAMES[id], kind: 'part', img: this.thumb(id), count: save.parts[id], run: () => { const q = KITS[id].slot; have(id, -1); m().kit = { slot: q, id, clay: 0 }; sound.clunk(0.5); this.go(m().kits[q] || car().pieces[q] ? 'kitoff' : 'clay'); } }));
-          return [...list, ...on, { text: list.length ? '回去' : '沒有套件，回去', kind: 'line', run: () => this.go('hub') }];
+          return [...list, ...on, { text: list.length ? tx.hub : tx.noKits, kind: 'line', run: () => this.go('hub') }];
         },
         drag: (_, dx) => { this.yaw += (dx / this.ref) * tuning.yawPerScreen; },
       },
       kitoff: {
-        view: () => kitView(), hint: () => ['down', kitAt(1)], enter: () => this.tray.say('捏住舊的，往下拉開'),
+        view: () => kitView(), hint: () => ['down', kitAt(1)], enter: () => this.tray.say(tx.kitOff),
         frame: (_, t) => {
           if (!t) return; const q = m().kit!.slot, g = m().kits[q] ? this.view.kits[q]! : car().pieces[q]!, u = clamp((t.y - t.y0) / (size.h * 0.13), 0, 1), out = u < 0.7 ? u * 0.03 : 0.02 + (u - 0.7) * 0.5;
           g.position.set(q === 'front' ? out : q === 'rear' ? -out : 0, -out * 0.3, q === 'skirt' ? out : 0); if (u < 1) return;
@@ -604,17 +604,17 @@ export class Bench {
         },
       },
       clay: {
-        view: () => kitView(), hint: () => ['hold', kitAt(m().kit!.clay)], enter: () => { this.tray.say('黏土按在三個點上', m().kit!.clay / 3); clays = [0, 1, 2].map((i) => { const b = this.put(new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshStandardMaterial({ color: 0x4f7fa0, roughness: 0.8 }))); b.visible = i < m().kit!.clay; b.scale.setScalar(0.024); return b; }); hold = 0; },
-        tray: () => [{ text: '換一件', kind: 'line', run: () => { have(m().kit!.id!, 1); m().kit = undefined; this.go('kits'); } }],
+        view: () => kitView(), hint: () => ['hold', kitAt(m().kit!.clay)], enter: () => { this.tray.say(tx.clay, m().kit!.clay / 3); clays = [0, 1, 2].map((i) => { const b = this.put(new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshStandardMaterial({ color: 0x4f7fa0, roughness: 0.8 }))); b.visible = i < m().kit!.clay; b.scale.setScalar(0.024); return b; }); hold = 0; },
+        tray: () => [{ text: tx.otherKit, kind: 'line', run: () => { have(m().kit!.id!, 1); m().kit = undefined; this.go('kits'); } }],
         down: () => { hold = 0; },
         frame: (dt, t) => {
           clays.forEach((b, i) => b.position.copy(kitAt(i))); const i = m().kit!.clay; if (!t) { const p = this.px(kitAt(i)); this.x.ring(p.x, p.y, Math.floor(this.quiet * 2.5) % 2 ? 0 : 24, true); return; }
           const tip = new THREE.Vector2(t.x, t.y); if (this.px(kitAt(i)).distanceTo(tip) > 74) return; if (!hold) sound.pop(300, 0.5); hold += dt; const u = Math.min(1, hold / 0.32); clays[i].visible = true; clays[i].scale.set(0.03 * u, 0.018 * u, 0.03 * u);
-          if (u < 1) return; hold = 0; m().kit!.clay++; sound.pop(220, 0.6); this.tray.say('黏土按在三個點上', m().kit!.clay / 3); this.keep(); if (m().kit!.clay >= 3) { this.t = null; this.tray.dim(false); this.go('kiton'); }
+          if (u < 1) return; hold = 0; m().kit!.clay++; sound.pop(220, 0.6); this.tray.say(tx.clay, m().kit!.clay / 3); this.keep(); if (m().kit!.clay >= 3) { this.t = null; this.tray.dim(false); this.go('kiton'); }
         },
       },
       kiton: {
-        view: () => kitView(), hint: () => ['up', kitAt(1).add(new V(0, -0.06, 0.2))], enter: () => { this.tray.say('往上推，貼上去按住'); fresh = this.put(aero(car(), m().kit!.id!, plain), car().shell); push = 0; press = 0; },
+        view: () => kitView(), hint: () => ['up', kitAt(1).add(new V(0, -0.06, 0.2))], enter: () => { this.tray.say(tx.kitOn); fresh = this.put(aero(car(), m().kit!.id!, plain), car().shell); push = 0; press = 0; },
         frame: (dt, t) => {
           const q = m().kit!.slot; if (t) push = clamp(push + dt * 4 * (clamp((t.y0 - t.y) / (size.h * 0.12), 0, 1) - push) * 3, 0, 1); else push *= Math.exp(-dt * 6);
           const out = 0.3 * (1 - push); fresh!.position.set(q === 'front' ? out : q === 'rear' ? -out : 0, -out * 0.25, q === 'skirt' ? out : 0); if (!t || push < 0.94) { press = 0; this.x.ring(0, 0, 0); return; }
@@ -624,17 +624,17 @@ export class Bench {
       },
       fluff: { view: chassisView, enter: () => { this.m.step = 'hub'; } },
       tidy: {
-        view: () => deckView(0.82, 50), hint: () => ['saw', deckAt(car().deck.mount[0] - 0.05, FOOT_Z)], ...rubbing, enter: () => { using = 'sand'; this.tray.say('膠溢出來了，用砂紙磨掉白霧'); },
-        tray: () => [toolItem('sand', '砂紙'), { text: '好了', kind: 'accent', run: () => this.go('hub') }],
+        view: () => deckView(0.82, 50), hint: () => ['saw', deckAt(car().deck.mount[0] - 0.05, FOOT_Z)], ...rubbing, enter: () => { using = 'sand'; this.tray.say(tx.haze); },
+        tray: () => [toolItem('sand', tx.sand), { text: tx.ok, kind: 'accent', run: () => this.go('hub') }],
       },
       wing: {
-        view: () => deckView(1.0, 34), enter: () => this.tray.say(names(WINGS).length ? '挑一片尾翼' : '沒有尾翼可以裝'),
-        tray: () => [...names(WINGS).map((id): TrayItem => ({ text: PART_NAMES[id], kind: 'part', img: this.thumb(id), count: save.parts[id], run: () => { have(id, -1); m().pick = id; m().glue = [0, 0]; sound.clunk(0.5); this.go('glue'); } })), { text: '再磨一下', kind: 'line', run: () => this.go('smooth') }, { text: '不裝尾翼', kind: 'line', run: () => { m().did.wing = true; this.go('hub'); } }],
+        view: () => deckView(1.0, 34), enter: () => this.tray.say(names(WINGS).length ? tx.wings : tx.noWings),
+        tray: () => [...names(WINGS).map((id): TrayItem => ({ text: PART_NAMES[id], kind: 'part', img: this.thumb(id), count: save.parts[id], run: () => { have(id, -1); m().pick = id; m().glue = [0, 0]; sound.clunk(0.5); this.go('glue'); } })), { text: tx.sandMore, kind: 'line', run: () => this.go('smooth') }, { text: tx.noWing, kind: 'line', run: () => { m().did.wing = true; this.go('hub'); } }],
       },
       glue: {
         view: () => deckView(0.82, 46), hint: () => ['hold', deckAt(car().deck.mount[0], foot(m().glue[0] > tuning.glueMin ? 1 : 0))],
-        enter: () => { this.tray.say('按住框裡擠膠，別滿出來'); marksOnDeck(m().pick!); addGlue(); },
-        tray: () => [{ text: '換一片', kind: 'line', run: () => { have(m().pick!, 1); m().pick = null; m().glue = [0, 0]; this.go('wing'); } }, { text: '黏上去', kind: 'accent', off: !m().glue.some((g) => g > 0.05), run: () => this.go('place') }],
+        enter: () => { this.tray.say(tx.glue); marksOnDeck(m().pick!); addGlue(); },
+        tray: () => [{ text: tx.otherWing, kind: 'line', run: () => { have(m().pick!, 1); m().pick = null; m().glue = [0, 0]; this.go('wing'); } }, { text: tx.stick, kind: 'accent', off: !m().glue.some((g) => g > 0.05), run: () => this.go('place') }],
         up: () => this.fresh(),
         frame: (dt, t) => {
           const g = tool('glue'); g.visible = !!t; if (!t) return;
@@ -646,8 +646,8 @@ export class Bench {
       },
       place: {
         view: () => deckView(1.0, 36, 0.05), hint: () => ['hold', deckAt(car().deck.mount[0], 0)],
-        enter: () => { this.tray.say('對準框，按住不放等膠乾'); marksOnDeck(m().pick!); addGlue(); press = 0; ghost = this.put(wing(m().pick!, plain, car().deck), car().shell); hang = { x: -0.05, z: 0.11 }; lineUp(); },
-        tray: () => [{ text: '再擠一點膠', kind: 'line', run: () => this.go('glue') }],
+        enter: () => { this.tray.say(tx.hold); marksOnDeck(m().pick!); addGlue(); press = 0; ghost = this.put(wing(m().pick!, plain, car().deck), car().shell); hang = { x: -0.05, z: 0.11 }; lineUp(); },
+        tray: () => [{ text: tx.moreGlue, kind: 'line', run: () => this.go('glue') }],
         down: (t) => { const p = this.onDeck(t); grab.set(hang.x - p.x, 0, hang.z - p.z); press = 0; still.set(t.x, t.y); },
         // k：靠近時有一點吸力
         drag: (t) => { const p = this.onDeck(t); let x = p.x + grab.x, z = p.z + grab.z; const far = Math.hypot(x, z), k = far < 0.012 ? 0.5 : far < 0.05 ? 0.5 + (0.5 * (far - 0.012)) / 0.038 : 1; x *= k; z *= k; if (press > 0.25 && still.distanceTo(new THREE.Vector2(t.x, t.y)) < 7) return; hang = { x: clamp(x, -0.2, 0.2), z: clamp(z, -0.4, 0.4) }; if (still.distanceTo(new THREE.Vector2(t.x, t.y)) >= 7) { press = 0; still.set(t.x, t.y); } },

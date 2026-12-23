@@ -23,13 +23,13 @@ export function drawCard(photo: HTMLCanvasElement, r: { grade: Grade; quip: stri
   let line = '', y = 1190;
   for (const ch of r.quip) {
     // 標點不放行首
-    if (g.measureText(line + ch).width > room && !'，。？！'.includes(ch)) { g.fillText(line, 64, y); line = ''; y += 54; }
+    if (g.measureText(line + ch).width > room && !/[，。？！]/.test(ch)) { g.fillText(line, 64, y); line = ''; y += 54; }
     line += ch;
   }
   g.fillText(line, 64, y);
   g.font = `400 28px ${FONT}`; g.fillStyle = '#999';
-  g.fillText(`${r.score} 分　${TEXT.name}`, 64, 1306);
-  return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('產圖失敗'))), 'image/png'));
+  g.fillText(TEXT.review.row(TEXT.review.score(r.score), TEXT.name), 64, 1306);
+  return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error(TEXT.fatal.card))), 'image/png'));
 }
 
 /** 手機叫出分享選單（可以直接存到相簿），其他情況下載 */

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { seeThrough } from './post';
+import { TEXT } from './text';
 import type { Drips } from './drips';
 
 /** 水貼。圖案用畫布畫，貼上去之後照車殼的曲面鋪成一張小網格 */
@@ -13,17 +14,18 @@ const plate = (text: string, bg: string | null, fg: string, slant = 0): Draw => 
 };
 const round = (text: string, bg: string, fg: string): Draw => (g, w, h) => { g.fillStyle = bg; g.beginPath(); g.arc(w / 2, h / 2, h / 2 - 3, 0, 7); g.fill(); font(g, h * 0.62); g.fillStyle = fg; g.fillText(text, w / 2, h * 0.54); };
 export interface DecalKit { name: string; /** 寬高比、預設寬度（車長 = 2） */ ratio: number; wide: number; price: number; draw: Draw }
+const tx = TEXT.decals;
 export const DECALS: Record<string, DecalKit> = {
-  hand: { name: '手殘車隊', ratio: 4.4, wide: 0.42, price: 30, draw: plate('手殘車隊', '#E5381B', '#fff', 26) },
-  glue: { name: '3 秒膠不賠', ratio: 4.8, wide: 0.42, price: 30, draw: plate('3 秒膠不賠', '#f4c400', '#111', 0) },
-  wife: { name: '老婆不知道', ratio: 5, wide: 0.44, price: 30, draw: plate('老婆不知道', null, '#fff') },
-  wifeB: { name: '老婆不知道 黑', ratio: 5, wide: 0.44, price: 30, draw: plate('老婆不知道', null, '#111') },
-  putty: { name: '補土大王', ratio: 3.8, wide: 0.36, price: 30, draw: plate('補土大王', '#1d4fa3', '#fff', 0) },
-  last: { name: '真的最後一台', ratio: 5.6, wide: 0.5, price: 40, draw: plate('真的最後一台', '#fff', '#111', 30) },
-  no64: { name: '號碼 64', ratio: 1, wide: 0.24, price: 35, draw: round('64', '#fff', '#111') },
-  no07: { name: '號碼 07', ratio: 1, wide: 0.24, price: 35, draw: round('07', '#111', '#fff') },
-  check: { name: '格子旗', ratio: 5, wide: 0.6, price: 45, draw: (g, _, h) => { const s = h / 4; for (let y = 0; y < 4; y++) for (let x = 0; x < 20; x++) { g.globalAlpha = Math.min(1, 1.35 - x / 20); g.fillStyle = (x + y) % 2 ? '#111' : '#fff'; g.fillRect(x * s, y * s, s + 0.5, s + 0.5); } g.globalAlpha = 1; } },
-  flame: { name: '火焰', ratio: 3, wide: 0.6, price: 55, draw: (g, w, h) => { for (const [k, c] of [[1, '#c81e0a'], [0.78, '#f07a10'], [0.52, '#ffd23a']] as [number, string][]) { g.fillStyle = c; g.beginPath(); g.moveTo(0, h * (0.5 - 0.48 * k)); for (let i = 0; i < 5; i++) { const y = h * (0.5 - 0.48 * k) + (h * 0.96 * k * (i + 0.5)) / 5, x = w * k * [0.72, 0.95, 0.8, 1, 0.66][i]; g.quadraticCurveTo(w * 0.32 * k, y - h * 0.09 * k, x, y); g.quadraticCurveTo(w * 0.3 * k, y + h * 0.04 * k, w * 0.16 * k, y + h * 0.096 * k); } g.lineTo(0, h * (0.5 + 0.48 * k)); g.fill(); } } },
+  hand: { name: tx.hand, ratio: 4.4, wide: 0.42, price: 30, draw: plate(TEXT.printed.hand, '#E5381B', '#fff', 26) },
+  glue: { name: tx.glue, ratio: 4.8, wide: 0.42, price: 30, draw: plate(TEXT.printed.glue, '#f4c400', '#111', 0) },
+  wife: { name: tx.wife, ratio: 5, wide: 0.44, price: 30, draw: plate(TEXT.printed.wife, null, '#fff') },
+  wifeB: { name: tx.wifeB, ratio: 5, wide: 0.44, price: 30, draw: plate(TEXT.printed.wife, null, '#111') },
+  putty: { name: tx.putty, ratio: 3.8, wide: 0.36, price: 30, draw: plate(TEXT.printed.putty, '#1d4fa3', '#fff', 0) },
+  last: { name: tx.last, ratio: 5.6, wide: 0.5, price: 40, draw: plate(TEXT.printed.last, '#fff', '#111', 30) },
+  no64: { name: tx.no64, ratio: 1, wide: 0.24, price: 35, draw: round('64', '#fff', '#111') },
+  no07: { name: tx.no07, ratio: 1, wide: 0.24, price: 35, draw: round('07', '#111', '#fff') },
+  check: { name: tx.check, ratio: 5, wide: 0.6, price: 45, draw: (g, _, h) => { const s = h / 4; for (let y = 0; y < 4; y++) for (let x = 0; x < 20; x++) { g.globalAlpha = Math.min(1, 1.35 - x / 20); g.fillStyle = (x + y) % 2 ? '#111' : '#fff'; g.fillRect(x * s, y * s, s + 0.5, s + 0.5); } g.globalAlpha = 1; } },
+  flame: { name: tx.flame, ratio: 3, wide: 0.6, price: 55, draw: (g, w, h) => { for (const [k, c] of [[1, '#c81e0a'], [0.78, '#f07a10'], [0.52, '#ffd23a']] as [number, string][]) { g.fillStyle = c; g.beginPath(); g.moveTo(0, h * (0.5 - 0.48 * k)); for (let i = 0; i < 5; i++) { const y = h * (0.5 - 0.48 * k) + (h * 0.96 * k * (i + 0.5)) / 5, x = w * k * [0.72, 0.95, 0.8, 1, 0.66][i]; g.quadraticCurveTo(w * 0.32 * k, y - h * 0.09 * k, x, y); g.quadraticCurveTo(w * 0.3 * k, y + h * 0.04 * k, w * 0.16 * k, y + h * 0.096 * k); } g.lineTo(0, h * (0.5 + 0.48 * k)); g.fill(); } } },
 };
 const NX = 28, NY = 14, N = (NX + 1) * (NY + 1);
 /** 存檔用：貼在哪、哪邊是上、多大、還有多少氣泡、上面蓋了金油嗎 */

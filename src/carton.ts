@@ -1,17 +1,20 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { SANS, texture } from './boxart';
+import { BRAND } from './names';
+import { TEXT } from './text';
 import type { Order } from './orders';
 import { seeThrough } from './post';
 
 /** 寄來的瓦楞紙箱。W、H、Z 是箱子的寬、高、深 */
 export const W = 2.2, H = 0.95, Z = 1.5;
+const tx = TEXT.parcel;
 const T = 0.026, { smoothstep } = THREE.MathUtils;
 
 function paperTexture(kind: 'news' | 'mag') {
   const c = document.createElement('canvas'), w = (c.width = c.height = 512), g = c.getContext('2d')!; g.fillStyle = kind === 'news' ? '#cfc8b8' : '#d8d4cc'; g.fillRect(0, 0, w, w);
-  if (kind === 'news') { g.fillStyle = '#26241f'; g.font = `900 46px ${SANS}`; g.fillText('模型日報', 22, 56); g.font = `800 25px ${SANS}`; g.fillText('男子再度宣稱：真的是最後一台', 22, 100, 460); g.fillStyle = '#6d685d'; for (let y = 124; y < 500; y += 11) for (let k = 0; k < 3; k++) { if (k === 1 && y > 180 && y < 330) continue; g.fillRect(22 + k * 160, y, 130 - ((y * 7 + k * 31) % 40), 4); } g.fillStyle = '#8f897c'; g.fillRect(182, 186, 134, 140); }
-  else { g.fillStyle = '#b9371f'; g.fillRect(0, 0, w, 300); g.fillStyle = '#fff'; g.font = `900 62px ${SANS}`; g.fillText('開起來', 26, 92); g.fillText('像沒在開', 26, 164); g.fillStyle = '#1a1a1a'; g.beginPath(); g.ellipse(270, 262, 200, 44, 0, 0, 7); g.fill(); g.fillStyle = '#e7e3da'; g.beginPath(); g.moveTo(80, 250); g.lineTo(150, 214); g.lineTo(230, 184); g.lineTo(340, 186); g.lineTo(420, 224); g.lineTo(456, 256); g.fill(); g.fillStyle = '#333'; g.font = `700 25px ${SANS}`; g.fillText('KUROSE 全車系，貸款 640 期', 26, 346, 460); g.fillStyle = '#8b867c'; for (let y = 372; y < 500; y += 14) g.fillRect(26, y, 440 - ((y * 13) % 120), 5); }
+  if (kind === 'news') { g.fillStyle = '#26241f'; g.font = `900 46px ${SANS}`; g.fillText(tx.paper, 22, 56); g.font = `800 25px ${SANS}`; g.fillText(tx.news, 22, 100, 460); g.fillStyle = '#6d685d'; for (let y = 124; y < 500; y += 11) for (let k = 0; k < 3; k++) { if (k === 1 && y > 180 && y < 330) continue; g.fillRect(22 + k * 160, y, 130 - ((y * 7 + k * 31) % 40), 4); } g.fillStyle = '#8f897c'; g.fillRect(182, 186, 134, 140); }
+  else { g.fillStyle = '#b9371f'; g.fillRect(0, 0, w, 300); g.fillStyle = '#fff'; g.font = `900 62px ${SANS}`; g.fillText(tx.mag[0], 26, 92); g.fillText(tx.mag[1], 26, 164); g.fillStyle = '#1a1a1a'; g.beginPath(); g.ellipse(270, 262, 200, 44, 0, 0, 7); g.fill(); g.fillStyle = '#e7e3da'; g.beginPath(); g.moveTo(80, 250); g.lineTo(150, 214); g.lineTo(230, 184); g.lineTo(340, 186); g.lineTo(420, 224); g.lineTo(456, 256); g.fill(); g.fillStyle = '#333'; g.font = `700 25px ${SANS}`; g.fillText(tx.ad(BRAND), 26, 346, 460); g.fillStyle = '#8b867c'; for (let y = 372; y < 500; y += 14) g.fillRect(26, y, 440 - ((y * 13) % 120), 5); }
   return texture(c);
 }
 /** 揉皺的一張紙，蓋在盒子上 */
@@ -26,7 +29,7 @@ export class Carton {
   constructor(o: Order) {
     const kraft = new THREE.MeshStandardMaterial({ color: 0x8a6238, roughness: 0.92, side: THREE.DoubleSide }), wall = (w: number, h: number, d: number, x: number, y: number, z: number) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), kraft); m.position.set(x, y, z); this.root.add(m); };
     wall(W, T, Z, 0, T / 2, 0); wall(W, H, T, 0, H / 2, Z / 2); wall(W, H, T, 0, H / 2, -Z / 2); wall(T, H, Z, W / 2, H / 2, 0); wall(T, H, Z, -W / 2, H / 2, 0);
-    const label = document.createElement('canvas'); label.width = 512; label.height = 280; const q = label.getContext('2d')!; q.fillStyle = '#e9e5db'; q.fillRect(0, 0, 512, 280); q.fillStyle = '#111'; q.font = `800 44px ${SANS}`; q.fillText('收件人：你', 28, 66); q.font = `600 30px ${SANS}`; q.fillText(`寄件人：${o.who}`, 28, 116); q.fillText('內容物：真的不是模型車', 28, 160); for (let i = 0; i < 60; i++) q.fillRect(28 + i * 7.4, 190, 1 + ((i * 7) % 5), 62);
+    const label = document.createElement('canvas'); label.width = 512; label.height = 280; const q = label.getContext('2d')!; q.fillStyle = '#e9e5db'; q.fillRect(0, 0, 512, 280); q.fillStyle = '#111'; q.font = `800 44px ${SANS}`; q.fillText(tx.to, 28, 66); q.font = `600 30px ${SANS}`; q.fillText(tx.from(o.who), 28, 116); q.fillText(tx.inside, 28, 160); for (let i = 0; i < 60; i++) q.fillRect(28 + i * 7.4, 190, 1 + ((i * 7) % 5), 62);
     const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.43), new THREE.MeshStandardMaterial({ map: texture(label), roughness: 0.7 })); lab.position.set(-0.5, 0.52, Z / 2 + T / 2 + 0.002); this.root.add(lab);
     // 四片箱蓋：前後兩片在外面，左右兩片在裡面。繞著箱緣轉
     for (const [w, d, x, z, ry] of [[Z - 0.02, W * 0.3, W / 2, 0, Math.PI / 2], [Z - 0.02, W * 0.3, -W / 2, 0, -Math.PI / 2], [W, Z / 2 - 0.002, 0, Z / 2, 0], [W, Z / 2 - 0.002, 0, -Z / 2, Math.PI]] as number[][]) { const h = new THREE.Group(), f = new THREE.Mesh(new THREE.BoxGeometry(w, T * 0.7, d), kraft), k = new THREE.Group(); f.position.z = -d / 2; k.add(f); h.add(k); h.position.set(x, H + (this.flaps.length < 2 ? 0 : T * 0.75), z); h.rotation.y = ry; this.root.add(h); this.flaps.push(k); }

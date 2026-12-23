@@ -4,15 +4,17 @@ import { CAN, PALETTE, canAt, canIndex } from './cans';
 import { CARS } from './names';
 import { commit, save, type Item, type ModSave } from './save';
 import type { ModCar } from './mod/car';
+import { TEXT } from './text';
 import { freshMod } from './mod/parts';
 
 /**
  * 出廠塗裝：lo 腰線以下、hi 腰線以上（沒寫就整台同色）。填噴漆罐的 id，全遊戲只有 cans.ts 一份色表，
  * 車身跟罐子才不會差一點點。# 開頭的是沒有賣的顏色：zinc 還沒上漆的素車、faded 褪色舊漆。
  */
+const tx = TEXT.tints;
 export const FACTORY: Record<string, { name: string; lo: string; hi?: string }> = {
-  zinc: { name: '素車', lo: '#5b6169' }, panda: { name: '黑白雙色', lo: 'black', hi: 'white' }, red: { name: '紅色', lo: 'red' }, silver: { name: '銀色', lo: 'silver' }, yellow: { name: '黃色', lo: 'yellow' },
-  white: { name: '白色', lo: 'white' }, blue: { name: '藍色', lo: 'harbor' }, green: { name: '綠色', lo: 'forest' }, black: { name: '黑色', lo: 'black' }, faded: { name: '褪色舊漆', lo: '#8d5a4a' },
+  zinc: { name: tx.zinc, lo: '#5b6169' }, panda: { name: tx.panda, lo: 'black', hi: 'white' }, red: { name: tx.red, lo: 'red' }, silver: { name: tx.silver, lo: 'silver' }, yellow: { name: tx.yellow, lo: 'yellow' },
+  white: { name: tx.white, lo: 'white' }, blue: { name: tx.blue, lo: 'harbor' }, green: { name: tx.green, lo: 'forest' }, black: { name: tx.black, lo: 'black' }, faded: { name: tx.faded, lo: '#8d5a4a' },
 };
 /** 雙色車的分界高度（車身座標） */
 const TWO_TONE = -0.008;

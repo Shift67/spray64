@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TEXT } from './text';
 
 /** 漆的種類。solid 一般色漆、primer 底漆、candy 透明色漆、neon 螢光、clear 金油 */
 export type Kind = 'solid' | 'primer' | 'candy' | 'neon' | 'clear';
@@ -14,25 +15,25 @@ export interface Can {
   /** 漆裡已經帶多少金油（0..1）。只有調好的原色才有 */
   clear?: number;
 }
-const c = (id: string, name: string, hex: string, type: string, kind: Kind = 'solid', metal = 0, sheen = 1, price = 60): Can => ({ id, name, hex, type, kind, metal, sheen, price });
-/** 所有噴漆罐。前六個的順序不能動（舊存檔用編號記顏色），新的加在後面 */
+const c = (id: string, hex: string, type: keyof typeof TEXT.canTypes, kind: Kind = 'solid', metal = 0, sheen = 1, price = 60): Can => ({ id, name: TEXT.cans[id], hex, type: TEXT.canTypes[type], kind, metal, sheen, price });
+/** 所有噴漆罐，名字在 text.ts。前六個的順序不能動（舊存檔用編號記顏色），新的加在後面 */
 export const CANS: Can[] = [
-  c('red', '正紅', '#b80f14', '色漆'), c('navy', '深藍', '#0d2a78', '色漆'), c('yellow', '亮黃', '#f2b400', '色漆'), c('white', '白', '#e9e7e1', '色漆'), c('black', '黑', '#0b0b0d', '色漆'), c('silver', '銀', '#b9bdc2', '金屬', 'solid', 0.88, 1, 75),
-  c('pgrey', '灰底漆', '#83868a', '底漆', 'primer', 0, 0, 50), c('pwhite', '白底漆', '#d6d5cf', '底漆', 'primer', 0, 0, 50), c('pblack', '黑底漆', '#1b1b1d', '底漆', 'primer', 0, 0, 50),
-  c('gloss', '亮光金油', '#e8eef2', '金油', 'clear', 0, 1, 70), c('semi', '半光金油', '#b4babd', '金油', 'clear', 0, 0.5, 70), c('flat', '消光金油', '#83878a', '金油', 'clear', 0, 0, 70),
-  c('orange', '夕陽橘', '#e0520c', '色漆'), c('sky', '天空藍', '#4f9fd0', '色漆'), c('matcha', '抹茶綠', '#6f8f4a', '色漆'), c('cream', '奶油', '#e2d2a6', '色漆'), c('cement', '水泥灰', '#80878b', '色漆'), c('pink', '櫻花粉', '#e08aa0', '色漆'), c('forest', '賽道綠', '#0f3d26', '色漆'), c('purple', '午夜紫', '#3a1a5e', '色漆'),
-  c('gun', '槍灰', '#4a4d52', '金屬', 'solid', 0.85, 1, 75), c('gold', '香檳金', '#c0a068', '金屬', 'solid', 0.88, 1, 75), c('bronze', '古銅', '#7d4e2a', '金屬', 'solid', 0.88, 1, 75), c('mblue', '金屬藍', '#2359a6', '金屬', 'solid', 0.8, 1, 75),
-  c('pearl', '珍珠白', '#e6e2dc', '珍珠', 'solid', 0.5, 1, 95), c('beetle', '金龜子', '#1c7a58', '珍珠', 'solid', 0.5, 1, 110),
-  c('cred', '透明紅', '#e02020', '透明', 'candy', 0, 1, 85), c('cblue', '透明藍', '#2a5fe8', '透明', 'candy', 0, 1, 85), c('cgreen', '透明綠', '#28c060', '透明', 'candy', 0, 1, 85),
-  c('norange', '螢光橘', '#ff5a10', '螢光', 'neon', 0, 1, 90), c('ngreen', '螢光綠', '#7dff2a', '螢光', 'neon', 0, 1, 90), c('npink', '螢光粉', '#ff3f8e', '螢光', 'neon', 0, 1, 90),
-  c('mblack', '消光黑', '#17181a', '消光', 'solid', 0, 0, 65), c('olive', '消光軍綠', '#4b5034', '消光', 'solid', 0, 0, 65), c('msand', '消光沙', '#a58d66', '消光', 'solid', 0, 0, 65),
-  c('harbor', '海港藍', '#1b479c', '色漆'),
+  c('red', '#b80f14', 'solid'), c('navy', '#0d2a78', 'solid'), c('yellow', '#f2b400', 'solid'), c('white', '#e9e7e1', 'solid'), c('black', '#0b0b0d', 'solid'), c('silver', '#b9bdc2', 'metal', 'solid', 0.88, 1, 75),
+  c('pgrey', '#83868a', 'primer', 'primer', 0, 0, 50), c('pwhite', '#d6d5cf', 'primer', 'primer', 0, 0, 50), c('pblack', '#1b1b1d', 'primer', 'primer', 0, 0, 50),
+  c('gloss', '#e8eef2', 'clear', 'clear', 0, 1, 70), c('semi', '#b4babd', 'clear', 'clear', 0, 0.5, 70), c('flat', '#83878a', 'clear', 'clear', 0, 0, 70),
+  c('orange', '#e0520c', 'solid'), c('sky', '#4f9fd0', 'solid'), c('matcha', '#6f8f4a', 'solid'), c('cream', '#e2d2a6', 'solid'), c('cement', '#80878b', 'solid'), c('pink', '#e08aa0', 'solid'), c('forest', '#0f3d26', 'solid'), c('purple', '#3a1a5e', 'solid'),
+  c('gun', '#4a4d52', 'metal', 'solid', 0.85, 1, 75), c('gold', '#c0a068', 'metal', 'solid', 0.88, 1, 75), c('bronze', '#7d4e2a', 'metal', 'solid', 0.88, 1, 75), c('mblue', '#2359a6', 'metal', 'solid', 0.8, 1, 75),
+  c('pearl', '#e6e2dc', 'pearl', 'solid', 0.5, 1, 95), c('beetle', '#1c7a58', 'pearl', 'solid', 0.5, 1, 110),
+  c('cred', '#e02020', 'candy', 'candy', 0, 1, 85), c('cblue', '#2a5fe8', 'candy', 'candy', 0, 1, 85), c('cgreen', '#28c060', 'candy', 'candy', 0, 1, 85),
+  c('norange', '#ff5a10', 'neon', 'neon', 0, 1, 90), c('ngreen', '#7dff2a', 'neon', 'neon', 0, 1, 90), c('npink', '#ff3f8e', 'neon', 'neon', 0, 1, 90),
+  c('mblack', '#17181a', 'matte', 'solid', 0, 0, 65), c('olive', '#4b5034', 'matte', 'solid', 0, 0, 65), c('msand', '#a58d66', 'matte', 'solid', 0, 0, 65),
+  c('harbor', '#1b479c', 'solid'),
 ];
 /**
  * 工作桌上現調的一小杯：顏色、金屬感、亮度直接取自旁邊的車漆，所以補上去看不出來。
  * 不用買、用不完，不算一罐漆。它在漆色表的最後一格，記錄時算成最像的那一罐。
  */
-export const MIX: Can = { id: 'mix', name: '調好的原色', hex: '#808080', type: '跟車身一樣', kind: 'solid', metal: 0, sheen: 1, price: 0, clear: 0 };
+export const MIX: Can = { id: 'mix', name: TEXT.cans.mix, hex: '#808080', type: TEXT.canTypes.mix, kind: 'solid', metal: 0, sheen: 1, price: 0, clear: 0 };
 const MIX_AT = CANS.length; let mixNear = 0;
 /** 這罐在漆色表的第幾格 */
 export const paletteOf = (q: Can) => (q === MIX ? MIX_AT : CANS.indexOf(q));

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { fall, type Drips } from './drips';
 import { colorOf, type Can } from './cans';
+import { TEXT } from './text';
 import { MAX_KNOTS, type Film, type Spot, type Strip } from './film';
 
 /**
@@ -20,14 +21,14 @@ const slash = (c: number, w: number, deg: number): Line => ({ a: V(Math.cos(deg 
 const cross = (x: number, w: number): Line => ({ a: V(1, 0, 0), c: x, w, l: V(0, 0, 1), from: -0.45, to: 0.45, g: V(0, 1, 0) });
 /** 快速圖樣。roof 是車頂高度，腰線照車高放 */
 export const PATTERNS: { id: string; name: string; make(roof: number): Lay[] }[] = [
-  { id: 'twin', name: '雙線', make: () => [top(0.095, 0.06), top(-0.095, 0.06)] },
-  { id: 'centre', name: '中線', make: () => [top(0, 0.13), top(0.2, 0.022), top(-0.2, 0.022)] },
-  { id: 'slash', name: '斜切', make: () => [slash(0.62, 0.075, 28), slash(0.42, 0.045, 28), slash(0.28, 0.022, 28)] },
-  { id: 'offset', name: '偏線', make: () => [top(0.15, 0.1), top(0.015, 0.018), top(-0.04, 0.018)] },
-  { id: 'belt', name: '腰線', make: (r) => [{ belt: -0.02 + (r - 0.3) * 0.5, band: 0.045, lines: [[0, 0.045]] }] },
-  { id: 'pin', name: '細腰線', make: (r) => [{ belt: (r - 0.3) * 0.5, band: 0.044, lines: [[0.03, 0.012], [-0.02, 0.024]] }] },
-  { id: 'hoop', name: '頭箍', make: () => [cross(-0.42, 0.13), cross(-0.21, 0.024)] },
-  { id: 'nose', name: '車頭', make: () => [cross(0.62, 0.05), cross(0.5, 0.018)] },
+  { id: 'twin', name: TEXT.tapes.twin, make: () => [top(0.095, 0.06), top(-0.095, 0.06)] },
+  { id: 'centre', name: TEXT.tapes.centre, make: () => [top(0, 0.13), top(0.2, 0.022), top(-0.2, 0.022)] },
+  { id: 'slash', name: TEXT.tapes.slash, make: () => [slash(0.62, 0.075, 28), slash(0.42, 0.045, 28), slash(0.28, 0.022, 28)] },
+  { id: 'offset', name: TEXT.tapes.offset, make: () => [top(0.15, 0.1), top(0.015, 0.018), top(-0.04, 0.018)] },
+  { id: 'belt', name: TEXT.tapes.belt, make: (r) => [{ belt: -0.02 + (r - 0.3) * 0.5, band: 0.045, lines: [[0, 0.045]] }] },
+  { id: 'pin', name: TEXT.tapes.pin, make: (r) => [{ belt: (r - 0.3) * 0.5, band: 0.044, lines: [[0.03, 0.012], [-0.02, 0.024]] }] },
+  { id: 'hoop', name: TEXT.tapes.hoop, make: () => [cross(-0.42, 0.13), cross(-0.21, 0.024)] },
+  { id: 'nose', name: TEXT.tapes.nose, make: () => [cross(0.62, 0.05), cross(0.5, 0.018)] },
 ];
 /** on：在漆面上；off：底下是空的，膠帶貼不住 */
 interface Knot { p: THREE.Vector3; n: THREE.Vector3; on?: boolean; off?: boolean; void?: boolean }

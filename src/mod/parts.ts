@@ -4,6 +4,7 @@ import { Kit, MAT, type Rim, type V3 } from '../cars/kit';
 import type { KitSlot, ModCar } from './car';
 import type { ModSave } from '../save';
 import { markCoat, toSlot } from '../skin';
+import { TEXT } from '../text';
 import { tuning } from '../tuning';
 
 // ---------- 目錄 ----------
@@ -144,7 +145,7 @@ export function rubWith(car: ModCar, m: ModSave, id: string, i: 0 | 1, washers =
 export const rubs = (car: ModCar, m: ModSave, i: 0 | 1) => (m.axles[i] ? rubWith(car, m, m.axles[i]!, i) : null);
 /** 裝之前就看得出來合不合 */
 export function fitText(car: ModCar, m: ModSave, id: string) {
-  const a = rubWith(car, m, id, 0) ?? rubWith(car, m, id, 1); return a === 'side' ? '磨底盤，要墊片' : a === 'arch' ? '磨輪拱，要磨開' : '剛好';
+  const a = rubWith(car, m, id, 0) ?? rubWith(car, m, id, 1); return TEXT.bench.fits[a === 'side' || a === 'arch' ? a : 'ok'];
 }
 /** 輪拱磨開之後，輪子最大可以多大 */
 export const archOpen = (m: ModSave, i: 0 | 1) => (i ? Math.max(0, m.arch * 2 - 1) : Math.min(1, m.arch * 2));

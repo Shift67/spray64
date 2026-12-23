@@ -2,6 +2,7 @@ import { CAN, CANS } from './cans';
 import { DECALS } from './decals';
 import { CARS } from './names';
 import { KITS, WHEELS, WINGS } from './mod/parts';
+import { TEXT } from './text';
 import { save } from './save';
 
 /** 所有價錢、報酬、數量都在這裡。金額是台幣的感覺。 */
@@ -49,10 +50,11 @@ export function starter(old: boolean) {
 }
 
 /** 商店的架子 */
+const tx = TEXT.page.shelf;
 export const SHOP: { id: string; name: string; items: string[] }[] = [
-  { id: 'cans', name: '噴漆', items: CANS.map((c) => c.id) },
-  { id: 'rims', name: '輪框', items: Object.keys(WHEELS) },
-  { id: 'aero', name: '空力', items: [...Object.keys(WINGS).filter((id) => !WINGS[id].of), ...Object.keys(KITS)] },
-  { id: 'decals', name: '水貼', items: Object.keys(DECALS) },
-  { id: 'cars', name: '車', items: CARS.filter((c) => !c.file).map((c) => c.id) },
+  { id: 'cans', name: tx.cans, items: CANS.map((c) => c.id) },
+  { id: 'rims', name: tx.rims, items: Object.keys(WHEELS) },
+  { id: 'aero', name: tx.aero, items: [...Object.keys(WINGS).filter((id) => !WINGS[id].of), ...Object.keys(KITS)] },
+  { id: 'decals', name: tx.decals, items: Object.keys(DECALS) },
+  { id: 'cars', name: tx.cars, items: CARS.filter((c) => !c.file).map((c) => c.id) },
 ];

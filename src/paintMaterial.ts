@@ -29,7 +29,7 @@ export function paintMaterial(film: Film, more: THREE.MeshPhysicalMaterialParame
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, film.uniforms, uniforms, base, shared);
     const put = (chunk: string, code: string) => {
-      if (!s.fragmentShader.includes(`#include <${chunk}>`)) throw new Error(`著色器片段不見了：${chunk}`);
+      if (!s.fragmentShader.includes(`#include <${chunk}>`)) throw new Error(`shader chunk not found: ${chunk}`);
       s.fragmentShader = s.fragmentShader.replace(`#include <${chunk}>`, `#include <${chunk}>\n${code}`);
     };
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec2 vFilm; varying vec3 vBodyP; uniform mat4 uToBody; ${work ? 'attribute vec4 aLook; varying vec4 vLook;' : ''}`).replace('#include <uv_vertex>', `#include <uv_vertex>\nvFilm = uv; vBodyP = (uToBody * modelMatrix * vec4(position, 1.)).xyz; ${work ? 'vLook = aLook;' : ''}`);

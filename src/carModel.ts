@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BUILD } from './cars';
 import type { ModCar } from './mod/car';
+import { TEXT } from './text';
 import type { CarInfo } from './names';
 
 /** 部件名稱。只有 body 能上漆，其他視為已遮蓋。 */
@@ -32,7 +33,7 @@ export async function loadCar(info: CarInfo): Promise<CarModel> {
   if (car) return car;
   if (info.file) car = await loadFile(import.meta.env.BASE_URL + info.file);
   else if (BUILD[info.id]) car = BUILD[info.id]();
-  else throw new Error(`沒有「${info.id}」這台車的造型，也沒有填 file`);
+  else throw new Error(TEXT.model.none(info.id));
   car.root.add(socket(car.root));
   car.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = o.receiveShadow = true; });
   car.root.position.y = -PIVOT_Y; // 掛上握把時，球接頭就是轉動中心
@@ -92,10 +93,10 @@ async function loadFile(url: string): Promise<CarModel> {
 
   const bodies: THREE.Mesh[] = [];
   scene.traverse((o) => { if ((o as THREE.Mesh).isMesh && partOf(o) === 'body') bodies.push(o as THREE.Mesh); });
-  if (!bodies.length) throw new Error('模型裡找不到名稱含 body 的部件');
+  if (!bodies.length) throw new Error(TEXT.model.body);
 
   const geos = bodies.map((m) => {
-    if (!m.geometry.attributes.uv) throw new Error(`車殼「${m.name}」沒有 UV`);
+    if (!m.geometry.attributes.uv) throw new Error(TEXT.model.uv(m.name));
     const src = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry;
     const g = new THREE.BufferGeometry();
     for (const k of ['position', 'normal', 'uv']) {

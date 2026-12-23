@@ -42,6 +42,7 @@ import { dropFilm, getFilm, putFilm } from './vault';
 import { CARS } from './names';
 import { CAN, MIX, canIndex } from './cans';
 import { HELP, helpFor } from './guide';
+import { TEXT } from './text';
 import { tuning } from './tuning';
 import { measureScreen, size, upright } from './size';
 
@@ -52,7 +53,7 @@ async function boot() {
   let pick = (_: string) => {}, start = () => {}, openMail = () => {}, openShop = () => {}; // 3D 還沒好之前，先讓車單出來
   const home = buildHome({ pick: (k) => pick(k), start: () => start(), mail: () => openMail(), shop: () => openShop() }); home.select(save.items[save.car] ? save.car : save.shelf[0]);
   const canvas = document.getElementById('view') as HTMLCanvasElement, gl = canvas.getContext('webgl2', { antialias: false, powerPreference: 'high-performance' });
-  if (!gl) return fatal('這個瀏覽器不支援 WebGL2，換一個瀏覽器或更新系統試試。');
+  if (!gl) return fatal(TEXT.fatal.webgl);
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: false, powerPreference: 'high-performance' }), stage = buildStage(renderer), post = new Post(renderer), camera = new THREE.PerspectiveCamera(26, 1, 0.5, 40), control = new CarControl(), calm = matchMedia('(prefers-reduced-motion: reduce)').matches, sound = new Sound(), mist = new Mist();
   stage.scene.add(mist.points);
   const ui = buildUi({ mute(v) { sound.setMuted(v); }, save() { if (card && review) void saveCard(card, review.grade, shownName); }, help: () => helpNow(), helped: () => { if (phase === 'bench') bench.again(); else if (phase === 'unbox') unbox.again(); }, again: () => goHome(true).then(remind), other: () => goHome(false).then(remind), back, settings: () => settings.open() }, sound.muted);
@@ -177,7 +178,7 @@ async function boot() {
   // ---------- 委託 ----------
   const pages = buildPages({ thumb: (id) => bench.thumb(id, car.mod ?? [...mods.values()][0]?.car), car(model) { const k = freshKey(); save.items[k] = newItem(model); save.shelf.push(k); home.paint(); }, accept(o) { orders.accept(o); commit(); void openOrder(o); }, money: () => home.paint(), pop: () => sound.pop(1300, 0.6), close: () => home.paint() });
   openMail = () => { const o = orders.active(); if (o) void openOrder(o); else pages.mail(); }; openShop = () => pages.shop('shop');
-  const unbox = new Unbox({ stage, camera, sound, get again() { return !!save.seen.unbox; }, note(o, done) { pages.paper(o, [['釘起來', 'accent', done]], done); }, stepped: () => commit(), opened(o) { orders.unpack(o); if (o.bare) { commit(); handOff(); onStand(); want = cur; toBooth(); return; } save.seen.unbox = 1; commit(); arrive = { ...unbox.shot, at: unbox.shot.at.clone() }; void workOn(o, 0); }, sent(o) { finishOrder(o); }, gleam() { shine = 0; sound.ding([5, 7]); },
+  const unbox = new Unbox({ stage, camera, sound, get again() { return !!save.seen.unbox; }, note(o, done) { pages.paper(o, [[TEXT.page.pinUp, 'accent', done]], done); }, stepped: () => commit(), opened(o) { orders.unpack(o); if (o.bare) { commit(); handOff(); onStand(); want = cur; toBooth(); return; } save.seen.unbox = 1; commit(); arrive = { ...unbox.shot, at: unbox.shot.at.clone() }; void workOn(o, 0); }, sent(o) { finishOrder(o); }, gleam() { shine = 0; sound.ding([5, 7]); },
     grip() { control.halt(); control.pose(tuning.startYaw, 20); control.update(0, stage.mount); stage.mount.updateMatrixWorld(); return { p: new THREE.Vector3(0, -PIVOT_Y, 0).applyMatrix4(stage.mount.matrixWorld), q: stage.mount.getWorldQuaternion(new THREE.Quaternion()), s: 1 }; } });
   /** 新手第一張：車已經拆好、噴完自動裝回去，只露出用得到的按鈕 */
   const simple = () => !!order()?.bare;
@@ -204,14 +205,14 @@ async function boot() {
       const goods = await goodsOf(o); stage.mount.remove(car.root); ui.canLeave(true); unbox.start(o, goods); } catch (e) { console.error(e); phase = 'result'; void goHome(false); } finally { busy = false; }
   }
   async function workOn(o: orders.Order, i: number) { const key = o.cars[i]; if (phase === 'bench') { bench.leave(); writeUp(); } if (phase === 'booth') { booth.leave(); writeUp(); } home.show(false); settings.show(false); phase = 'unbox'; await flushFilm(); if (key !== cur) mountCar(key, await bring(key)); onStand(); want = key; begin(); }
-  function note() { const o = order(); if (!o) return; if (phase === 'bench') { view!.deck.update(); item().craft = craftOf(view!.car, item().mod, view!.deck); } else if (phase === 'booth') writeUp(); pinNote(); const acts: [string, string, () => void][] = o.cars.map((_, i) => [`改第 ${i + 1} 台`, 'line', () => void workOn(o, i)] as [string, string, () => void]).filter((_, i) => o.cars[i] !== cur); pages.paper(o, [...acts, ['寄出', 'accent', () => void send(o)], ['繼續改', 'line', () => {}]]); }
+  function note() { const o = order(); if (!o) return; if (phase === 'bench') { view!.deck.update(); item().craft = craftOf(view!.car, item().mod, view!.deck); } else if (phase === 'booth') writeUp(); pinNote(); const acts: [string, string, () => void][] = o.cars.map((_, i) => [TEXT.page.nth(i + 1), 'line', () => void workOn(o, i)] as [string, string, () => void]).filter((_, i) => o.cars[i] !== cur); pages.paper(o, [...acts, [TEXT.page.send, 'accent', () => void send(o)], [TEXT.page.stay, 'line', () => {}]]); }
   async function send(o: orders.Order) {
     if (busy) return; busy = true; const from = phase === 'bench' ? { ...bench.shot, at: bench.shot.at.clone() } : null, key = cur; if (phase === 'bench') bench.leave(); if (phase === 'booth') booth.leave(); writeUp(); onStand(); pages.pin(null, () => {}); ui.canLeave(false); phase = 'unbox'; while (job) if (job.next().done) job = null; shots = [photograph()];
     try { const goods = o.bare ? [] : await goodsOf(o); unbox.pack(o, goods, Math.max(0, o.cars.indexOf(key)), from, o.bare ? held() : null); } catch (e) { console.error(e); unbox.leave(); finishOrder(o); } finally { busy = false; }
   }
   let shots: HTMLCanvasElement[] = [];
   function finishOrder(o: orders.Order) {
-    const b = orders.settle(o), names = o.cars.map((k) => infoOf(k).name).join('、'), keys = [...o.cars]; onStand(); shownName = names; review = { grade: b.grade, score: b.score, quip: b.quip, sub: `${o.who} 付了 NT$ ${b.total}`, rows: b.rows, tip: b.tip, again: '下一張委託', other: '回首頁', go: true }; orders.deliver(o, b); save.room = null; commit(); for (const k of keys) void queue(() => dropFilm(k));
+    const b = orders.settle(o), names = o.cars.map((k) => infoOf(k).name).join(TEXT.ui.and), keys = [...o.cars]; onStand(); shownName = names; review = { grade: b.grade, score: b.score, quip: b.quip, sub: TEXT.bill.paid(o.who, b.total), rows: b.rows, tip: b.tip, again: TEXT.bill.again, other: TEXT.bill.home, go: true }; orders.deliver(o, b); save.room = null; commit(); for (const k of keys) void queue(() => dropFilm(k));
     phase = 'result'; panel = ui.result(review); control.pose(tuning.startYaw, tuning.startPitch); lens.d = 0; sound.ding(b.grade === 'C' ? [1, 0] : [0, 2, 3, 5]); const made = review; drawCard(shots[0], made, shownName).then((q) => { if (review === made) { card = q; ui.saveReady(); } }).catch((e) => console.error(e));
   }
 
@@ -219,7 +220,7 @@ async function boot() {
   let review: (Report & { score: number; grade: Grade }) | null = null, card: Blob | null = null, spin = 0, turn = 360, from = { yaw: 0, pitch: 0 }, shine = -1;
   function complete() {
     if (order()) { note(); return; } if (phase === 'bench') bench.leave(); writeUp(); void flushFilm(); onStand(); control.pose(-90, 14); const it = item(), r = gradeOf(it); it.tries++; shownName = infoOf(cur).name;
-    if (r.rows.length && (!it.best || it.best.score < r.score)) it.best = { grade: r.grade, score: r.score }; review = { ...r, sub: r.rows.length ? `${r.score} 分` : '', again: '再改一下', other: '回首頁' }; save.bench = null; save.room = null; commit(); pages.pin(null, () => {}); ui.canLeave(false);
+    if (r.rows.length && (!it.best || it.best.score < r.score)) it.best = { grade: r.grade, score: r.score }; review = { ...r, sub: r.rows.length ? TEXT.review.score(r.score) : '', again: TEXT.review.again, other: TEXT.review.home }; save.bench = null; save.room = null; commit(); pages.pin(null, () => {}); ui.canLeave(false);
     phase = 'spin'; spin = 0; shine = 0; from = { ...control.angles }; turn = 360 + ((((tuning.startYaw - from.yaw) % 360) + 540) % 360) - 180; sound.ding([0, 2, 3, 5]);
   }
   function spinFrame(dt: number) {
@@ -290,7 +291,7 @@ async function boot() {
   // 顯示核心被系統收走（手機切到背景常見）：進度都在存檔裡，重開頁面接著做
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault(); if (sick) return; sick = true; renderer.setAnimationLoop(null); if (phase === 'bench') bench.release(); commit(); let again = 0; try { again = Number(sessionStorage.getItem('spray64-lost')); sessionStorage.setItem('spray64-lost', String(Date.now())); } catch { /* 無痕模式 */ }
-    const reload = () => { if (!document.hidden) location.reload(); }; if (Date.now() - again < 15000) { home.show(true); fatal('畫面一直當掉，進度已經存好了。關掉其他分頁再重新整理。'); return; } if (document.hidden) document.addEventListener('visibilitychange', reload); else setTimeout(reload, 400);
+    const reload = () => { if (!document.hidden) location.reload(); }; if (Date.now() - again < 15000) { home.show(true); fatal(TEXT.fatal.lost); return; } if (document.hidden) document.addEventListener('visibilitychange', reload); else setTimeout(reload, 400);
   });
   const pause = () => { if (phase === 'bench') bench.release(); if (phase === 'booth' && painter.gun) { ui.dim(false); booth.up(); } if (dirtyAt) void flushFilm(); commit(); };
   addEventListener('pagehide', pause); addEventListener('beforeinstallprompt', (e) => e.preventDefault()); // 不要讓瀏覽器自己跳出「安裝」蓋住按鈕
@@ -298,7 +299,7 @@ async function boot() {
 
   if (debug) {
     const [{ openDebugPanel }, { checkUv }, { MeshBVH }] = await Promise.all([import('./debugPanel'), import('./uvCheck'), import('three-mesh-bvh')]), checked = new Map<CarModel, ReturnType<typeof checkUv>>(), uvOf = () => { let u = checked.get(car); if (!u) checked.set(car, (u = checkUv((car.body.userData.whole as THREE.BufferGeometry | undefined) ?? car.body.geometry))); return u; };
-    openDebugPanel(() => { stage.applyTuning(); syncPaintTuning(); resize(); stage.refreshShadow(); }, () => { const a = control.angles; return `${gov.fps.toFixed(0)} fps  畫質 ${gov.level}\nyaw ${a.yaw.toFixed(0)}  pitch ${a.pitch.toFixed(0)}`; });
+    openDebugPanel(() => { stage.applyTuning(); syncPaintTuning(); resize(); stage.refreshShadow(); }, () => { const a = control.angles; return `${gov.fps.toFixed(0)} fps  ${TEXT.settings.quality} ${gov.level}\nyaw ${a.yaw.toFixed(0)}  pitch ${a.pitch.toFixed(0)}`; });
     Object.assign(window, { __spray: { gov, size, remind, setQuality, THREE, rubs, can: (id: string) => CAN[id], canIndex, priceOf, buy, modOf_: (k: string) => modOf(k, car.mod!), stage, post, frame, drips, sound, tuning, painter, strips, decals, booth, bench, unbox, pages, orders, begin, goHome, back, save, commit, film, control, camera, renderer, uvOf, MeshBVH, gradeOf, give, has, item, bring, mountCar, flushFilm, portrait, boxart, packs, liveryOf, MAT_Y, CARS, newItem, freshKey, car: () => car, view: () => view, pick: (k: string) => pick(k), cam, state: () => ({ phase, level: gov.level, review, card, cur, moving: !!move, busy: !!job || need || busy, settled, shine, dirty: !!dirtyAt }) } });
   }
 }
@@ -314,4 +315,4 @@ function grooveMaps(renderer: THREE.WebGLRenderer) {
 }
 /** 跟 index.html 裡的同一個：把話寫在標題底下 */
 declare function fatal(text: string): void;
-boot().catch((e) => { console.error(e); fatal('載入失敗，重新整理試試。'); });
+boot().catch((e) => { console.error(e); fatal(TEXT.fatal.load); });
