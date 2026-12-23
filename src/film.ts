@@ -31,7 +31,7 @@ export const GATHER = 12;
 
 /** 出廠時的車色：沒噴到漆的地方就是這個。split 是上下雙色的分界高度（車身座標） */
 export interface Base { lo: THREE.Vector4; hi: THREE.Vector4; split: number; /** 1 = 沒上漆的素材，0 = 出廠就有烤漆 */ raw: number; /** 烤漆的亮面 1 .. 消光 0、金油 0..1，跟噴漆罐同一套 */ sheen: number; clear: number; /** 抓漆力 */ grip: number }
-export const MAX_KNOTS = 48;
+export const MAX_KNOTS = 64;
 /** 一條膠帶：沿著車殼表面的一串點，half 是半寬，cut 是撕到哪（長度，從頭開始） */
 export interface Strip { half: number; p: number[]; n: number[]; cut: number }
 
@@ -227,8 +227,8 @@ export class Film {
         for (int i = 0; i < uLen - 1; i++) {
           vec3 a = uP[i].xyz, ab = uP[i + 1].xyz - a, r = P.xyz - a; float L2 = max(dot(ab, ab), 1e-9), t = dot(r, ab) / L2;
           if ((i == 0 && t < 0.) || (i == uLen - 2 && t > 1.)) continue; t = clamp(t, 0., 1.); r -= ab * t; if (dot(r, r) > far) continue;
-          vec3 n = normalize(mix(uN[i], uN[i + 1], t)); if (dot(N, n) < .05 || mix(uP[i].w, uP[i + 1].w, t) < uCut) continue;
-          float up = dot(r, n); if (abs(up) > .12) continue; best = min(best, length(r - n * up));
+          vec3 n = normalize(mix(uN[i], uN[i + 1], t)); if (dot(N, n) < -.3 || mix(uP[i].w, uP[i + 1].w, t) < uCut) continue;
+          best = min(best, length(r));
         }
         float e = uHalf - best, on = clamp(.5 + e / uTexel, 0., 1.); if (on <= 0.) discard; o = vec4(on, clamp(e / .02, 0., 1.), 0., 1.); }`,
   });

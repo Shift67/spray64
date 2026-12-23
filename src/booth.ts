@@ -158,7 +158,7 @@ export class Booth {
   private at = -1; private cut = 0; private hand = new THREE.Vector3(); private lastAt = { x: 0, y: 0 }; private rest = 0; private auto = false;
   private grab(h: { p: THREE.Vector3; n: THREE.Vector3 } | null, x: number, y: number) {
     const { strips } = this.x; if (this.auto) return; this.lastAt = { x, y }; const i = h ? strips.under(h.p, h.n) : -1; if (i < 0) return;
-    const s = strips.list[i]; if (!s.cut) { const head = new THREE.Vector3(...s.p.slice(0, 3)), tail = new THREE.Vector3(...s.p.slice(-3)); if (h!.p.distanceTo(tail) < h!.p.distanceTo(head)) { const flip = (a: number[]) => { const o: number[] = []; for (let k = a.length - 3; k >= 0; k -= 3) o.push(a[k], a[k + 1], a[k + 2]); return o; }; s.p = flip(s.p); s.n = flip(s.n); } }
+    const s = strips.list[i]; if (!s.cut) { const head = new THREE.Vector3(...s.p.slice(0, 3)), tail = new THREE.Vector3(...s.p.slice(-3)); if (h!.p.distanceTo(tail) < h!.p.distanceTo(head)) strips.flip(s); }
     this.at = i; this.cut = s.cut; strips.tint(this.tone(s)); this.follow(x, y);
   }
   /** 膠帶外面是噴上去的顏色 */
@@ -203,6 +203,6 @@ export class Booth {
   /** 貼過膠帶的地方是故意留的，不算漏噴 */
   private mark(s: Strip) { const { drips } = this.x.painter, k = (this.keep ??= new Uint8Array(drips.n)); if (k.length !== drips.n) return; for (let i = 0; i < drips.n; i++) if (drips.film[i] < tuning.tooThin && this.x.strips.covers(s, i)) k[i] = 1; }
   /** 有膠帶就先撕，撕完自動回去 */
-  private finish() { if (this.x.painter.gun) return; if (this.tool === 'peel' && this.closing) { this.x.done(); return; } if (this.x.strips.list.length) { this.closing = true; this.use('peel'); const s = this.x.strips.list[0], v = s.n; this.x.look(Math.abs(v[2]) > 0.5 ? (v[2] > 0 ? 0 : 180) : -36, Math.abs(v[2]) > 0.5 ? 12 : 46, null, 1); this.x.hint('peel side'); return; } this.x.done(); }
+  private finish() { if (this.x.painter.gun) return; if (this.tool === 'peel' && this.closing) { this.x.done(); return; } if (this.x.strips.list.length) { this.closing = true; this.use('peel'); const s = this.x.strips.list[0], v = this.x.strips.at(s, Strips.length(s) / 2).n.toArray(); this.x.look(Math.abs(v[2]) > 0.5 ? (v[2] > 0 ? 0 : 180) : -36, Math.abs(v[2]) > 0.5 ? 12 : 46, null, 1); this.x.hint('peel side'); return; } this.x.done(); }
   coatOf(it: Item) { return it.used.filter((id) => CAN[id]?.kind === 'clear').pop() ?? ''; }
 }

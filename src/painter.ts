@@ -22,6 +22,8 @@ export class Painter {
   dist = 5; stale = true;
   /** 噴了 dt 秒，回傳這一格噴得出多少（0..1）。快用完時會斷斷續續 */
   use: (can: Can, dt: number) => number = () => 1;
+  /** 噴出去的這一格，膠帶也要沾到 */
+  sprayed: (spots: Spot[], cm: number, can: Can, size: number) => void = () => {};
   private ray = new THREE.Raycaster(); private p2 = new THREE.Vector2(); private toBody = new THREE.Matrix4(); private car!: CarModel; private color = new THREE.Color();
   constructor(renderer: THREE.WebGLRenderer, private x: { scene: THREE.Scene; camera: THREE.PerspectiveCamera; sound: Sound; mist: Mist; ring(x: number, y: number, r: number, hot?: boolean): void }) { this.drips = new Drips(() => x.sound.drip()); this.film = new Film(renderer, this.drips); }
 
@@ -69,7 +71,7 @@ export class Painter {
     }
     // 沒噴到車的那一筆不佔復原次數
     if (on && !g.saved) { film.save(); drips.save(); g.saved = true; }
-    if (g.saved) { film.spray(spots, this.can, cm, this.cone, dt); drips.spray(spots, cm, this.can, this.cone); this.hitAny = true; }
+    if (g.saved) { film.spray(spots, this.can, cm, this.cone, dt); drips.spray(spots, cm, this.can, this.cone); this.sprayed(spots, cm, this.can, this.cone); this.hitAny = true; }
     const speed = Math.min(1, went / dt / (Math.min(innerWidth, 560) * 1.2)); g.speed += (speed - g.speed) * (1 - Math.exp(-dt * 12)); this.x.sound.spray(flow > 0.3 || Math.random() < flow, cm, g.speed);
     g.px = g.x; g.py = g.y; return hit;
   }

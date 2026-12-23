@@ -17,8 +17,11 @@ export function toSlot(g: THREE.BufferGeometry, slot: Slot) {
   return g;
 }
 
+/** 架在車身外面的東西（尾翼、輪子）：膠帶從它底下過 */
+export function isLoose(o: THREE.Object3D) { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p.userData.loose) return true; return false; }
 /** 把所有會上漆的零件合成一份（車殼座標）：漆膜、取樣點、垂流都只認這一份 */
 export function skinOf(body: THREE.Mesh, root: THREE.Object3D) {
+  const loose: [number, number][] = [];
   root.updateWorldMatrix(true, true);
   const inv = body.matrixWorld.clone().invert(), m = new THREE.Matrix4(), nm = new THREE.Matrix3(), v = new THREE.Vector3(), list = [body];
   root.traverse((o) => { if (o !== body && (o as THREE.Mesh).isMesh && o.userData.coat) list.push(o as THREE.Mesh); });
@@ -29,9 +32,10 @@ export function skinOf(body: THREE.Mesh, root: THREE.Object3D) {
     const { position: P, normal: N, uv: U } = o.geometry.attributes, I = o.geometry.index; m.multiplyMatrices(inv, o.matrixWorld); nm.getNormalMatrix(m);
     for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m).toArray(pos, (at + i) * 3); v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize().toArray(nrm, (at + i) * 3); uv[(at + i) * 2] = U.getX(i); uv[(at + i) * 2 + 1] = U.getY(i); }
     if (I) for (let i = 0; i < I.count; i++) idx[k++] = at + I.getX(i); else for (let i = 0; i < P.count; i++) idx[k++] = at + i;
+    if (isLoose(o)) loose.push([at, at + P.count]);
     at += P.count;
   }
-  const g = new THREE.BufferGeometry();
+  const g = new THREE.BufferGeometry(); g.userData.loose = loose;
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
 }

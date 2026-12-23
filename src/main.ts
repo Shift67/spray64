@@ -46,7 +46,7 @@ async function boot() {
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: false, powerPreference: 'high-performance' }), stage = buildStage(renderer), post = new Post(renderer), camera = new THREE.PerspectiveCamera(26, 1, 0.5, 40), control = new CarControl(), calm = matchMedia('(prefers-reduced-motion: reduce)').matches, sound = new Sound(), mist = new Mist();
   stage.scene.add(mist.points);
   const ui = buildUi({ mute(v) { sound.setMuted(v); }, save() { if (card && review) void saveCard(card, review.grade, shownName); }, help: () => helpNow(), helped: () => { if (phase === 'bench') bench.again(); else if (phase === 'unbox') unbox.again(); }, again: () => goHome(true), other: () => goHome(false), back }, sound.muted);
-  const painter = new Painter(renderer, { scene: stage.scene, camera, sound, mist, ring: ui.ring }), { film, drips } = painter, grooves = grooveMaps(renderer), skins = makeSkins(film, grooves.maps), strips = new Strips(film, drips); stage.scene.add(strips.ribbon);
+  const painter = new Painter(renderer, { scene: stage.scene, camera, sound, mist, ring: ui.ring }), { film, drips } = painter, grooves = grooveMaps(renderer), skins = makeSkins(film, grooves.maps), strips = new Strips(film, drips); stage.scene.add(strips.ribbon); painter.sprayed = (s, cm, can, size) => strips.dust(s, cm, can, size);
   /** 噴漆會用掉罐子裡的漆；快沒了會斷斷續續 */
   painter.use = (can, dt) => { if (can === MIX) return 1; const n = has(can.id); if (n <= 0) return 0; give(can.id, -dt / ECONOMY.canSeconds); return n < 0.06 ? (Math.random() < 0.45 + n * 8 ? 1 : 0.05) : 1; };
 

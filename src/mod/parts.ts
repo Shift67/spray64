@@ -68,7 +68,7 @@ const cast = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { if ((c as
 const wheelCache = new Map<string, THREE.Group>();
 /** 一根輪軸，原點在軸心；children[0]、[1] 是兩顆輪子，繞 Z 轉。bent：軸彎掉了，轉起來會晃 */
 export function axle(car: ModCar, id: string, washers = false, bent = false) {
-  const w = sizeOf(car, id), out = new THREE.Group(), z = w.z + (washers ? tuning.washer : 0), key = `${id}${w.r.toFixed(3)}${w.w}`; out.name = 'wheels';
+  const w = sizeOf(car, id), out = new THREE.Group(), z = w.z + (washers ? tuning.washer : 0), key = `${id}${w.r.toFixed(3)}${w.w}`; out.name = 'wheels'; out.userData.loose = true;
   let one = wheelCache.get(key); if (!one) wheelCache.set(key, (one = merged(new Kit().tyre(w.r, w.w, w.rim, w.knobs, w.tint))));
   for (const s of [-1, 1]) { const g = new THREE.Group(), q = one.clone(); q.rotation.x = (s * Math.PI) / 2 + (bent ? 0.13 : 0); g.position.z = s * z; g.add(q); out.add(g); }
   out.add(new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, z * 2, 14).rotateX(Math.PI / 2), MAT.metal));
@@ -95,7 +95,7 @@ export function wing(id: string, skin: Skins) {
     const top = w.y - w.thick * 0.6, foot = new THREE.Shape([[-hx, -0.012], [hx, -0.012], [w.x + hx * 0.6, top], [w.x - hx * 1.1, top]].map(([x, y]) => new THREE.Vector2(x, y)));
     for (const s of [-1, 1]) g.add(new THREE.Mesh(new THREE.ExtrudeGeometry(foot, { depth: hz * 2, bevelEnabled: false }).translate(0, 0, s * FOOT_Z - hz), w.look === 'carbon' ? MAT.metal : w.look === 'resin' ? MAT.resin : MAT.plastic));
   }
-  return cast(g);
+  g.userData.loose = true; return cast(g);
 }
 
 /** 保桿下巴、後分流、側裙：沿著這台車的輪廓長出來，所以每台車都合身。座標是車身座標 */

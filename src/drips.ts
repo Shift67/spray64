@@ -3,6 +3,7 @@ import { MeshBVH } from 'three-mesh-bvh';
 import { CM, GATHER, MIST, NOOK, UNDO_STEPS, WRAP, grip, peelAt, type Spot } from './film';
 import { canAt, nearestCan, paletteOf, type Can } from './cans';
 import { opacity } from './coat';
+import { isLoose } from './skin';
 import { tuning } from './tuning';
 
 /** 鏡頭從水平往下看幾度 */
@@ -41,7 +42,7 @@ export class Drips {
   coat = new Float32Array(0);
   private seen = new Int32Array(0); private seenOk = new Float32Array(0);
   private epoch = 0; private eye = new THREE.Vector3(); private sight = new THREE.Ray();
-  private list: Drip[] = []; private anyWet = 0; private body!: THREE.Mesh; private skin!: THREE.BufferGeometry;
+  private list: Drip[] = []; private anyWet = 0; body!: THREE.Mesh; private skin!: THREE.BufferGeometry;
   /** 整台車合成一份外形，射線只打一次（車身座標）。漆面的頂點排在最前面 */
   solid!: MeshBVH;
   /** 流過的滴數，結算用 */
@@ -55,7 +56,7 @@ export class Drips {
 
   /** 換一台車。要算一陣子，所以切成小段：每次 yield 都可以先去畫一格。全部跑完才能噴 */
   *load(body: THREE.Mesh, skin: THREE.BufferGeometry, car: THREE.Object3D) {
-    this.body = body; this.skin = skin; this.n = 0; this.solid = mergeCar(body, skin, car); yield;
+    this.body = body; this.skin = skin; this.n = 0; this.free = [...(skin.userData.loose ?? [])]; this.solid = mergeCar(body, skin, car, this.free); yield;
     yield* this.scatter();
     const n = (this.n = this.uv.length / 2); for (const k of FIELDS) this[k] = new Float32Array(n);
     this.paint = new Uint8Array(n); this.mask = new Uint8Array(n); this.seen = new Int32Array(n).fill(-1); this.seenOk = new Float32Array(n);
@@ -70,6 +71,18 @@ export class Drips {
     const on = h.face!.a < this.skin.attributes.position.count, p = h.point.clone(), n = h.face!.normal.clone(); if (n.dot(this.probe.direction) > 0) n.negate();
     if (on) { const { a, b, c } = h.face!, P = this.skin.attributes.position, N = this.skin.attributes.normal, w = new THREE.Vector3(), v = [a, b, c].map((i) => new THREE.Vector3().fromBufferAttribute(P, i)); if (THREE.Triangle.getBarycoord(p, v[0], v[1], v[2], w)) { const q = THREE.Triangle.getInterpolatedAttribute(N as THREE.BufferAttribute, a, b, c, w, new THREE.Vector3()).normalize(); if (q.dot(n) > 0) n.copy(q); } }
     return { p, n, on };
+  }
+
+  /** 車殼的範圍（車身座標） */
+  get bounds() { const g = this.body.geometry; if (!g.boundingBox) g.computeBoundingBox(); return g.boundingBox!; }
+  private free: [number, number][] = [];
+  /** 貼膠帶走的那一面：車殼、車燈、水箱罩、車窗都算，尾翼和輪子不算。on 是漆面，under 是外面還架著別的東西 */
+  lay(from: THREE.Vector3, dir: THREE.Vector3, far = Infinity) {
+    let first: THREE.Intersection | null = null, skin: THREE.Intersection | null = null; const count = this.skin.attributes.position.count;
+    for (const q of this.solid.raycast(this.sight.set(from, dir), THREE.DoubleSide, 0, far)) { const h = q as THREE.Intersection, a = h.face!.a; if (h.face!.normal.dot(dir) > -0.02 || this.free.some(([i, j]) => a >= i && a < j)) continue; if (!first || h.distance < first.distance) first = h; if (a < count && (!skin || h.distance < skin.distance)) skin = h; }
+    // 架在車殼外面的東西（備胎、車頂燈）不算，膠帶從底下過；貼在車殼上的車燈、車窗才算
+    const best = first && skin && skin.distance - first.distance > 0.03 && skin.distance - first.distance < 0.5 ? skin : first;
+    return best && { p: best.point.clone(), n: best.face!.normal.clone(), on: best.face!.a < count, under: best !== first };
   }
 
   get active() { return this.list.length; }
@@ -314,10 +327,20 @@ export class Drips {
   }
 }
 
+/** 一個點接到多少漆：跟 spray 同一條公式，不管遮擋 */
+export function fall(p: ArrayLike<number>, n: ArrayLike<number>, i: number, spots: Spot[], cm: number, size: number) {
+  const cone = size / (13 * CM), reach2 = (cm * CM) ** 2, rate = tuning.flow * (13 / cm) ** tuning.nearDense; let raw = 0;
+  for (const s of spots) {
+    const x = p[i] - s.nozzle.x, y = p[i + 1] - s.nozzle.y, z = p[i + 2] - s.nozzle.z, along = x * s.dir.x + y * s.dir.y + z * s.dir.z; if (along <= 0.05) continue;
+    const r2 = x * x + y * y + z * z, q2 = (r2 - along * along) / (along * cone) ** 2; if (q2 > 13) continue; const cosv = -(x * n[i] + y * n[i + 1] + z * n[i + 2]) / Math.sqrt(r2); if (cosv <= 0) continue;
+    raw += (s.seconds * rate * Math.exp(-0.5 * q2) * Math.min(1, cosv * 2) * reach2) / (along * along);
+  }
+  return raw;
+}
 /** 車身座標的整車外形，車殼排第一個，頂點編號就跟車殼的幾何一樣 */
-function mergeCar(body: THREE.Mesh, skin: THREE.BufferGeometry, car: THREE.Object3D) {
+function mergeCar(body: THREE.Mesh, skin: THREE.BufferGeometry, car: THREE.Object3D, loose: [number, number][]) {
   const inv = body.matrixWorld.clone().invert(), first = new THREE.Mesh(skin), list: THREE.Mesh[] = [first], m = new THREE.Matrix4(), v = new THREE.Vector3(); first.matrixWorld.copy(body.matrixWorld);
-  car.traverse((o) => { if ((o as THREE.Mesh).isMesh && !o.userData.coat && !o.userData.ghost && o.visible) list.push(o as THREE.Mesh); });
+  car.traverse((o) => { if (o !== body && (o as THREE.Mesh).isMesh && !o.userData.coat && !o.userData.ghost && o.visible) list.push(o as THREE.Mesh); });
   const size = (g: THREE.BufferGeometry) => [g.attributes.position.count, g.index ? g.index.count : g.attributes.position.count];
   const [verts, corners] = list.map((o) => size(o.geometry)).reduce((a, b) => [a[0] + b[0], a[1] + b[1]]), pos = new Float32Array(verts * 3), idx = new Uint32Array(corners);
   let at = 0, k = 0;
@@ -325,6 +348,7 @@ function mergeCar(body: THREE.Mesh, skin: THREE.BufferGeometry, car: THREE.Objec
     const P = o.geometry.attributes.position, I = o.geometry.index; m.multiplyMatrices(inv, o.matrixWorld);
     for (let i = 0; i < P.count; i++) v.fromBufferAttribute(P, i).applyMatrix4(m).toArray(pos, (at + i) * 3);
     if (I) for (let i = 0; i < I.count; i++) idx[k++] = at + I.getX(i); else for (let i = 0; i < P.count; i++) idx[k++] = at + i;
+    if (isLoose(o)) loose.push([at, at + P.count]);
     at += P.count;
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));

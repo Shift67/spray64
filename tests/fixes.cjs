@@ -32,6 +32,29 @@ module.exports = ({ P, ok, info, arg, toBooth, spray, touchUp, face6 }) => {
         info[id] = r; for (const k in r) ok(r[k].every(([hid, on]) => !hid && on), `${id} ${k}：螺絲被擋住 ${r[k].map((q) => q[0] + '%').join('、')}`); await L.ev(async () => { __spray.bench.leave(); await __spray.goHome(); await calm(2); });
       }
     },
+    /** 車上每一個看得到的漆面位置，手貼膠帶、放水貼都要按得到。參數：車 */
+    async stick(L) {
+      await toBooth(L, arg); const r = await L.ev(() => { const s = __spray; let on = 0, n = 0; const body = s.car().body, T3 = s.THREE; for (let i = 0; i < s.drips.n; i += 7) { const p = new T3.Vector3().fromArray(s.drips.pos, i * 3), d = new T3.Vector3().fromArray(s.drips.nrm, i * 3), o = p.clone().addScaledVector(d, 0.02).applyMatrix4(body.matrixWorld); const h = s.drips.touch(new T3.Ray(o, d.clone().negate().transformDirection(body.matrixWorld))); n++; if (h?.on) on++; } return Math.round((on / n) * 100); });
+      info.on = r; ok(r >= 99, `漆面有 ${100 - r}% 的位置按了沒反應`);
+    },
+    /** 快速圖樣：直線從前保桿貼到後保桿，腰線左右在車頭車尾接起來，中間不能斷。參數：車,車 */
+    async tapes(L) {
+      await P.arm(L); for (const id of arg.split(',')) {
+        await P.car(L, id); const r = await L.ev(async () => {
+          const s = __spray, T3 = s.THREE, S = s.strips, D = s.drips, V = (x, y, z) => new T3.Vector3(x, y, z); s.begin(); await calm(3); mod.film(); const body = s.car().body, box = body.geometry.boundingBox ?? (body.geometry.computeBoundingBox(), body.geometry.boundingBox), { min, max } = box, out = {};
+          const BVH = D.solid, count = D.skin.attributes.position.count, bodyN = body.geometry.attributes.position.count, skin = (o, d) => { const q = BVH.raycast(new T3.Ray(o, d), T3.DoubleSide).filter((h) => h.face.normal.dot(d) < -0.05 && !D.free?.some(([i, j]) => h.face.a >= i && h.face.a < j)).sort((a, b) => a.distance - b.distance)[0]; return q && q.face.a < bodyN ? q : null; }; // 看得到的漆面：前面沒有黑下巴、牌照架擋著
+          /** 這條線上，車頭（或車尾）那一面漆最低到哪裡 */
+          const low = (z, e) => { let y = 9; for (let h = min.y + 0.01; h < max.y; h += 0.006) { const q = skin(V(e * 2, h, z), V(-e, 0, 0)); if (q && q.point.x * e > 0.72 && q.face.normal.y > -0.35) { y = q.point.y; break; } } return y; };
+          const ends = (t) => { const n = t.p.length; return [t.p.slice(0, 3), t.p.slice(n - 3)]; }, roof = s.booth.x.roof();
+          /** 沿著膠帶每 2 公分的一小步，底下要嘛是漆面，要嘛有另外畫的那一片 */
+          const holes = (t) => { let bad = 0, n = 0, l = 0; const all = S.constructor.length(t), g = S.made?.get(t)?.mesh?.geometry, P = g?.attributes.position, tri = []; if (g) for (let i = 0; i < g.index.count; i += 3) tri.push([0, 1, 2].map((k) => new T3.Vector3().fromBufferAttribute(P, g.index.getX(i + k)))); for (let d = 0.01; d < all; d += 0.02) { const f = S.at(t, d), h = BVH.raycast(new T3.Ray(f.p.clone().addScaledVector(f.n, 0.05), f.n.clone().negate()), T3.DoubleSide, 0, 0.09).filter((q) => q.face.normal.dot(f.n) > 0).sort((a, b) => a.distance - b.distance)[0]; n++; if (h && h.face.a < count) continue; const c = V(0, 0, 0); if (!tri.some((q) => new T3.Triangle(...q).closestPointToPoint(f.p, c).distanceTo(f.p) < 0.03)) bad++; } return Math.round((bad / n) * 100); };
+          for (const id of ['twin', 'centre', 'offset']) { S.set([]); for (const t of S.pattern(id, roof)) S.add(t); const lines = {}; for (const t of S.list) { const z = Math.round((t.p.reduce((a, v, i) => a + (i % 3 === 2 ? v : 0), 0) / (t.p.length / 3)) * 50) / 50; (lines[z] ??= []).push(t); }
+            out[id] = Object.entries(lines).map(([z, l]) => { const e = l.flatMap(ends), f = e.reduce((a, b) => (b[0] > a[0] ? b : a)), r = e.reduce((a, b) => (b[0] < a[0] ? b : a)); return { front: +(f[1] - low(f[2], 1)).toFixed(3), rear: +(r[1] - low(r[2], -1)).toFixed(3), hole: Math.max(...l.map(holes)) }; }); }
+          for (const id of ['belt', 'pin']) { S.set([]); for (const t of S.pattern(id, roof)) S.add(t); const L = S.list.filter((t) => t.p[Math.floor(t.p.length / 6) * 3 + 2] > 0), R = S.list.filter((t) => !L.includes(t)); out[id] = L.map((a, i) => { const b = R[i], gap = (k) => Math.min(...ends(b).map((q) => Math.hypot(q[0] - ends(a)[k][0], q[1] - ends(a)[k][1], q[2] - ends(a)[k][2]))); return { front: +gap(0).toFixed(3), rear: +gap(1).toFixed(3), hole: Math.max(holes(a), holes(b)) }; }); }
+          S.set([]); return out; });
+        info[id] = r; for (const k in r) r[k].forEach((q) => ok(q.front < 0.045 && q.rear < 0.045 && q.hole <= 5, `${id} ${k}：車頭差 ${q.front}、車尾差 ${q.rear}、斷掉 ${q.hole}%`)); await L.ev(async () => { __spray.bench.leave(); await __spray.goHome(); await calm(2); });
+      }
+    },
     /** 工作桌第一罐是照旁邊車漆調的，整片蓋過去也看不出來。參數：車,塗裝,先上的金油 */
     async tint(L) {
       const [car, tint, coat] = arg.split(','), booth = () => L.ev(async () => { mod.tap('噴漆'); await calm(); T.face(0, 20); }); await P.arm(L); await P.car(L, car, tint); await L.ev(async () => { const m = __spray.item().mod; if (!m.wing) m.wing = 'gt'; __spray.begin(); await calm(3); mod.film(); mod.calm(); });
