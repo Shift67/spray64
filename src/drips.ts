@@ -132,7 +132,8 @@ export class Drips {
   /** 改用貼圖上真正的漆膜（Film.gather），畫面跟計分就是同一份資料 */
   /** 車上有多少是這個顏色（0..1）。金油看有沒有蓋到。keep 是貼膠帶故意留的 */
   shareOf(can: number, clear: boolean, keep: Uint8Array | null) { let n = 0, on = 0; for (let i = 0; i < this.n; i++) { if (this.mask[i] || keep?.[i]) continue; n++; if (clear ? this.clear[i] > 0.12 : this.paint[i] === can && this.film[i] > tuning.tooThin) on++; } return n ? on / n : 0; }
-  sync(d: Float32Array) { for (let i = 0; i < this.n; i++) { const o = i * GATHER; this.film[i] = d[o]; this.wet[i] = d[o + 1]; this.peel[i] = d[o + 2]; this.primer[i] = d[o + 8]; this.clear[i] = d[o + 10] * 2; } }
+  /** 取樣點換成真正的漆膜。wet：濕度也換（噴到一半只校正厚度，乾燥照原本的倒數） */
+  sync(d: Float32Array, wet = true) { for (let i = 0; i < this.n; i++) { const o = i * GATHER; this.film[i] = d[o]; if (wet) this.wet[i] = d[o + 1]; this.peel[i] = d[o + 2]; this.primer[i] = d[o + 8]; this.clear[i] = d[o + 10] * 2; } }
   /** 讀檔之後：從貼圖上的顏色認出每一點是哪一罐 */
   recolor(d: Float32Array) { for (let i = 0; i < this.n; i++) if (d[i * GATHER] > 0.05) { const o = i * GATHER, q = nearestCan(d[o + 4], d[o + 5], d[o + 6]); this.paint[i] = Math.max(0, q.can); } }
   /** 垂直往車身看的那些點平均多厚：太薄、太厚各佔多少 */

@@ -33,14 +33,14 @@ export function buildKagami() {
   });
   const cab = (f: Face) => (a: number, b: number): V3 => k.at('cabin', f)(a * (f === 'front' || f === 'rear' ? CZ : CX), b);
   // 整個座艙前半是黑的（像戰鬥機座艙罩），只有後柱是車色
-  k.pane('trim', MAT.ink, cab('front'), [[-1, 0.02], [1, 0.02], [1, 1], [-1, 1]], [1, 0.6, 0], 60, 0.5, 40);
-  k.pane('trim', MAT.ink, k.at('cabin', 'top'), [[-0.5, -CZ], [CX, -CZ], [CX, CZ], [-0.5, CZ]], [0, 1, 0], 60, 0.5, 40);
-  for (const s of [-1, 1]) { const c = k.at('cabin', 'top')(CX, s * CZ); k.box(MAT.ink, [0.024, 0.024, 0.024], [c[0] - 0.0052, c[1] - 0.0052, c[2] - s * 0.0052], 0.0119); } // 三片黑漆在角落接不滿，補一顆圓角
+  k.pane('trim', MAT.ink, cab('front'), [[-1, 0.02], [1, 0.02], [1, 1], [-1, 1]], [1, 0.6, 0], 2000, 0.5, 40);
+  k.pane('trim', MAT.ink, k.at('cabin', 'top'), [[-0.516, -CZ], [CX, -CZ], [CX, CZ], [-0.516, CZ]], [0, 1, 0], 2000, 0.5, 40);
+  for (const s of [-1, 1]) { const c = k.at('cabin', 'top')(CX, s * CZ); k.skin(MAT.ink, 'cabin', (p) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) < 0.045, 0.3); } // 三片黑漆在角落交會，底下墊一塊
   k.pane('glass', MAT.glass, cab('front'), [[-0.9, 0.2], [0.9, 0.2], [0.86, 0.95], [-0.86, 0.95]], [1, 0.6, 0], 22, 1.5, 40);
   k.win(cab('rear'), [[-0.8, 0.36], [0.8, 0.36], [0.76, 0.95], [-0.76, 0.95]], [-1, 0.6, 0], 0.06, 20, 36);
   for (const f of ['left', 'right'] as Face[]) {
     const o: V3 = [0, 0.3, f === 'left' ? 1 : -1];
-    k.pane('trim', MAT.ink, cab(f), [[-0.36, 0.17], [1, 0.02], [1, 1], [-0.86, 1]], o, 60, 0.5, 40);
+    k.pane('trim', MAT.ink, cab(f), [[-0.36, 0.17], [1, 0.02], [1, 1], [-0.86, 1]], o, 2000, 0.5, 40);
     k.pane('glass', MAT.glass, cab(f), [[-0.02, 0.2], [0.9, 0.18], [0.86, 0.9], [-0.22, 0.9]], o, 26, 1.5, 30); k.pane('glass', MAT.glass, cab(f), [[-0.3, 0.22], [-0.05, 0.21], [-0.26, 0.9], [-0.72, 0.9]], o, 22, 1.5, 24);
   }
 

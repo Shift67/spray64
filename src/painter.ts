@@ -31,7 +31,7 @@ export class Painter {
   /** 換車、換零件之後重算貼圖座標。切成小段，全部跑完才能噴 */
   /** 要噴的面積，估要用幾罐 */
   area = 0;
-  *load(car: CarModel, bare: boolean) { this.car = car; const skin = skinOf(car.body, car.root); this.area = areaOf(skin); this.drips.grip = bare ? 0.62 : 1; yield* this.drips.load(car.body, skin, car.root); yield* this.film.load(car.body, skin, car.root, texelOf(skin)); this.stale = true; }
+  *load(car: CarModel, bare: boolean) { this.car = car; this.due = 0; const skin = skinOf(car.body, car.root); this.area = areaOf(skin); this.drips.grip = bare ? 0.62 : 1; yield* this.drips.load(car.body, skin, car.root); yield* this.film.load(car.body, skin, car.root, texelOf(skin)); this.stale = true; }
   aim(x: number, y: number) { this.ray.setFromCamera(this.p2.set((x / size.w) * 2 - 1, 1 - (y / size.h) * 2), this.x.camera); return this.ray.ray; }
   /** 這個螢幕點底下是車嗎 */
   over(x: number, y: number) { return this.drips.hit(this.aim(x, y)) !== null; }
@@ -42,15 +42,17 @@ export class Painter {
 
   down(x: number, y: number, lift: number) { this.gun = { x, y, px: x, py: y, lift, depth: this.dist, speed: 0, t: 0, v: 0, saved: false, last: null }; this.hitAny = false; this.stale = true; this.x.sound.click(true); }
   move(x: number, y: number) { if (this.gun) { this.gun.x = x; this.gun.y = y; } }
-  up() { if (!this.gun) return; this.gun = null; this.x.sound.spray(false, this.cm, 0); this.x.sound.click(false); }
-  undo() { if (this.gun || !this.drips.undoable) return false; this.film.undo(); this.drips.undo(); return true; }
+  /** 停手一下子之後，照真正的漆膜校正取樣點：畫面上寫的太薄、太厚才會跟成績一樣 */
+  private due = 0;
+  up() { if (!this.gun) return; this.gun = null; this.due = 0.4; this.x.sound.spray(false, this.cm, 0); this.x.sound.click(false); }
+  undo() { if (this.gun || !this.drips.undoable) return false; this.due = 0; this.film.undo(); this.drips.undo(); return true; }
   /** 現在噴的地方已經太厚，或濕漆快掛不住了 */
   hot = false; get runs() { return this.drips.fresh > tuning.sagWarn; }
   forget() { this.film.forget(); this.drips.forget(); }
 
   /** 每格呼叫一次：流漆、乾燥、噴 */
   frame(real: number, camDir: THREE.Vector3) {
-    const { film, drips } = this; if (!film.ready) return; film.drawDrips(drips.update(real)); const at = this.fire(Math.max(real, 1e-3)); if (!at) film.dry(real);
+    const { film, drips } = this; if (!film.ready) return; if (this.gun) this.due = 0; else if (this.due > 0 && (this.due -= real) <= 0) drips.sync(film.gather(), false); film.drawDrips(drips.update(real)); const at = this.fire(Math.max(real, 1e-3)); if (!at) film.dry(real);
     const unit = 1 / 2 / Math.tan((this.x.camera.fov * D) / 2); this.x.mist.update(real, unit * size.h * Math.min(2, devicePixelRatio), at, camDir, (this.cone * this.cm) / 13, this.color.copy(colorOf(this.can)));
     const g = this.gun; this.hot = !!at && (this.runs || (this.can.kind !== 'clear' && drips.under > tuning.tooThick)); if (g) this.x.ring(g.x, g.y - g.lift, this.radius, this.hot);
   }

@@ -67,6 +67,7 @@ export function buildKuma() {
   k.box(MAT.black, [1.7, 0.09, 0.42], [0.03, 0.24, 0], 0.01);
   for (const x of [W.xf, W.xr]) { k.add('trim', MAT.gun, new THREE.CylinderGeometry(0.022, 0.022, 0.8, 12).rotateX(Math.PI / 2).translate(x, W.y, 0), new THREE.SphereGeometry(0.062, 20, 14).translate(x, W.y, 0.09)); }
   });
+  k.pipe([-0.925, 0.238, 0.29], 0.022, 0.1);
   // 背後備胎
   for (const [m, g] of k.tyre(0.185, 0.05, 'dish', true)) k.add('trim', m, g.clone().rotateZ(Math.PI / 2).translate(-0.945, 0.64, -0.06));
   k.box(MAT.black, [0.06, 0.1, 0.1], [-0.89, 0.64, -0.06], 0.01);

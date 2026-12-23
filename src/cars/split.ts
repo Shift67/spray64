@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { MeshBVH } from 'three-mesh-bvh';
-import { HOLE, Kit, MAT, type Insert, type Rim, type V3, type Wheels } from './kit';
+import { HOLE, Kit, MAT, lerp, type Insert, type Rim, type V3, type Wheels } from './kit';
 import { Prism, bite, geoOf, openEdges, soupOf, thicken, welded } from './cut';
 import type { CarModel } from '../carModel';
 import type { KitSlot, ModCar } from '../mod/car';
@@ -57,10 +57,16 @@ export function moddable(k: Kit, w: Wheels, o: Split): CarModel {
   c.box(MAT.base, [0.6, 0.05, side * 1.8], [(w.xf + w.xr) / 2, y + 0.014, 0], 0.01);
   if (!o.open) { for (const s of [-1, 1]) { c.box(MAT.seat, [0.16, 0.05, 0.14], [-0.03, y + 0.06, s * 0.12], 0.018); c.box(MAT.seat, [0.05, 0.17, 0.14], [-0.12, y + 0.14, s * 0.12], 0.02, [0, 0, 0.2]); } }
   for (const x of [w.xf, w.xr]) for (const s of [-1, 1]) for (const d of [-1, 1]) c.box(MAT.base, [0.026, 0.07, 0.03], [x + d * 0.027, w.y - 0.004, s * (side - 0.055)], 0.004);
-  // 底面：排氣管、傳動軸，翻過來才有東西看
+  // 底面：傳動軸、排氣管。消音器跟尾管在同一邊、接在一起，翻過來才有東西看
   const b = Math.min(y - 0.03, k.has('under') ? o.sill + 0.001 : 9);
-  c.box(MAT.gun, [0.46, 0.018, 0.09], [0.02, b, 0], 0.006); c.box(MAT.dull, [0.18, 0.03, 0.12], [-0.8, b, 0.15], 0.012);
-  c.tube(MAT.dull, [[0.42, b, 0.1], [0.15, b - 0.002, 0.11], [-0.35, b - 0.002, 0.11], [-0.6, b, 0.15], [-0.74, b, 0.15]], 0.012);
+  c.box(MAT.gun, [0.46, 0.018, 0.09], [0.02, b, 0], 0.006); const rear = k.tips.filter((t) => !t.turn), zs = rear.map((t) => t.at[2]);
+  if (rear.length) {
+    const z0 = Math.min(...zs), z1 = Math.max(...zs), mid = (z0 + z1) / 2, s = mid < 0 ? -1 : 1, X = rear[0].at[0] + 0.165;
+    c.box(MAT.dull, [0.15, 0.034, z1 - z0 + 0.11], [X, b, mid], 0.015);
+    c.tube(MAT.dull, [[0.42, b, s * 0.1], [0.15, b - 0.002, s * 0.11], [-0.35, b - 0.002, s * 0.11], [X + 0.14, b, lerp(s * 0.11, mid, 0.85)], [X + 0.05, b, mid]], 0.012);
+    for (const { at: [x, h, z], r, len } of rear) { c.tube(MAT.dull, [[X - 0.05, b, z], [X - 0.095, lerp(b, h, 0.4), z], [x + len * 0.2, h, z]], r * 0.66); c.tip([x, h, z], r, len); }
+  }
+  for (const { at: [x, , z] } of k.tips.filter((t) => t.turn)) { const s = Math.sign(z); c.tube(MAT.dull, [[0.42, b, s * 0.1], [0.14, b - 0.002, s * 0.11], [x + 0.13, b, s * 0.24], [x + 0.02, b + 0.004, z - s * 0.03]], 0.013); }
   // 螺絲柱：一圈凸起來的邊，中間是凹洞，螺絲頭沉在裡面
   c.bitsInto(chassis); chassis.updateMatrixWorld(true);
   const p = new Kit(), rc = new THREE.Raycaster(), up = new THREE.Vector3(0, 1, 0), screws: V3[] = [];
@@ -86,7 +92,7 @@ export function moddable(k: Kit, w: Wheels, o: Split): CarModel {
   const [x0, x1, z, mx] = o.deck; let last = 0; const at = (x: number, q: number): V3 => { const p = cast([x, 2, q], [0, -1, 0]); if (p) last = p[1]; return [x, p?.[1] ?? last, q]; };
   // 車尾在這個寬度往前縮了多少：圓屁股的車，尾翼兩端要跟著往前收
   const back = (q: number) => { const y = cast([mx, 2, 0], [0, -1, 0])![1], edge = (s: number) => { for (let x = mx - 0.13; x < mx + 0.05; x += 0.004) { const p = cast([x, 2, s], [0, -1, 0]); if (p && p[1] > y - 0.055) return x; } return mx + 0.05; }; return Math.max(0, edge(q) - edge(0)); };
-  const mod: ModCar = { shell, chassis, lamps: null, lampUp: 0, screws, wheels: { ...w, y: w.y - 0.3 }, stock: { rim: o.rim, w: o.tyre, knobs: !!o.knobs }, side, deck: { x0, x1, z, at, mount: at(mx, 0), back }, wing: o.wing ?? null, pieces, ray: cast, top, sill: o.sill - 0.3, low, inserts, clamp, soft: [whole, made.cut, made.lining, made.rim], linings: [lining, rim] };
+  const mod: ModCar = { shell, chassis, lamps: null, lampUp: 0, screws, wheels: { ...w, y: w.y - 0.3 }, stock: { rim: o.rim, w: o.tyre, knobs: !!o.knobs }, side, deck: { x0, x1, z, at, mount: at(mx, 0), back }, wing: o.wing ?? null, tips: rear, pieces, ray: cast, top, sill: o.sill - 0.3, low, inserts, clamp, soft: [whole, made.cut, made.lining, made.rim], linings: [lining, rim] };
   return { ...model, mod };
 }
 

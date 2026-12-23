@@ -31,7 +31,7 @@ export function buildR9() {
       return [x, lerp(0.33, 0.578 - 0.016 * (u - 0.1) ** 2 - 0.016 * v * v, h), v * lerp(0.392, 0.292, Math.pow(h, 1.1)) * lerp(0.9, 1, smooth(-1.1, -0.2, u))];
     },
   });
-  flares(k, W, side);
+  flares(k, W, side, 0.0855);
 
   const cab = (f: Face) => (a: number, b: number): V3 => k.at('cabin', f)(a * (f === 'front' || f === 'rear' ? CZ : CX), b);
   k.patch('glass', MAT.glass, cab('front'), [-0.88, 0.88], [0.3, 0.9], [1, 0.5, 0], 18);

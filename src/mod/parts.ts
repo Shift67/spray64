@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Kit, MAT, type Rim, type V3 } from '../cars/kit';
+import { Kit, MAT, lerp, type Rim, type V3 } from '../cars/kit';
 import type { KitSlot, ModCar } from './car';
 import type { ModSave } from '../save';
 import { markCoat, toSlot } from '../skin';
@@ -108,30 +108,77 @@ export function wing(id: string, skin: Skins, deck?: ModCar['deck']) {
   g.userData.loose = true; return cast(g);
 }
 
+/** 每一格跟左右各兩格一起算（中位數、最大值、抹平） */
+const near = (v: number[], f: (five: number[]) => number) => v.map((_, r) => f([-2, -1, 0, 1, 2].map((q) => v[Math.min(v.length - 1, Math.max(0, r + q))])));
+const blur = (v: number[]) => (v[0] + 2 * v[1] + 3 * v[2] + 2 * v[3] + v[4]) / 9;
+
+const vertices = (g: THREE.Object3D | undefined, f: (v: THREE.Vector3) => void) => g?.traverse((o) => { const q = (o as THREE.Mesh).geometry?.attributes.position as THREE.BufferAttribute | undefined, v = new THREE.Vector3(); for (let i = 0; q && i < q.count; i++) f(v.fromBufferAttribute(q, i)); });
+
+/** 車頭兩側的小鰭：貼著保桿轉角，前端尖、往後變寬、外緣往上翹。at：沿著保桿 0（輪拱旁）.. 1 的位置和朝外方向 */
+function canard(car: ModCar, base: number, at: (t: number) => { p: V3; n: [number, number] }) {
+  const N = 14, ring: V3[][] = [], pos: number[] = []; let tip = 0.03, lamp = 9;
+  vertices(car.inserts.head?.group, (v) => { if (Math.abs(v.y - base - 0.055) < 0.022) lamp = Math.min(lamp, v.x - 0.012); }); // 同樣高度的車燈從哪裡開始
+  for (let len = 0; tip < 0.2 && len < 0.2; tip += 0.004) { const a = at(tip), b = at(tip + 0.004); if ((len > 0.1 && b.n[0] > 0.6) || (len > 0.06 && b.p[0] > lamp)) break; len += Math.hypot(b.p[0] - a.p[0], b.p[2] - a.p[2]); } // 走到轉向正面就停，不要繞到車燈上
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, { p, n } = at(lerp(tip, 0.03, u)), y = base + lerp(0.05, 0.094, u ** 1.3), w = lerp(0.004, 0.046, Math.sin((u * Math.PI) / 2)), hit = car.ray([p[0] + n[0] * 0.2, y, p[2] + n[1] * 0.2], [-n[0], 0, -n[1]]) ?? p;
+    const thin = Math.min(1, 0.15 + u * 3), q = (o: number, h: number): V3 => [hit[0] + n[0] * o, y + 0.3 + h * thin, hit[2] + n[1] * o]; ring.push([q(-0.012, 0.003), q(w * 0.7, 0.004), q(w, 0.013 * u + 0.004), q(w + 0.003, 0.013 * u + 0.001), q(w * 0.7, -0.002), q(-0.012, -0.003)]);
+  }
+  const quad = (a: V3, b: V3, c: V3, d: V3) => pos.push(...a, ...b, ...c, ...a, ...c, ...d), M = ring[0].length;
+  for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const k = (j + 1) % M; quad(ring[i][j], ring[i][k], ring[i + 1][k], ring[i + 1][j]); }
+  for (const r of [ring[0], ring[N]]) { quad(r[0], r[1], r[4], r[5]); quad(r[1], r[2], r[3], r[4]); }
+  // 左右兩片的繞向相反：體積是負的就整個翻面
+  let vol = 0; for (let i = 0; i < pos.length; i += 9) vol += pos[i] * (pos[i + 4] * pos[i + 8] - pos[i + 5] * pos[i + 7]) - pos[i + 1] * (pos[i + 3] * pos[i + 8] - pos[i + 5] * pos[i + 6]) + pos[i + 2] * (pos[i + 3] * pos[i + 7] - pos[i + 4] * pos[i + 6]);
+  if (vol < 0) for (let i = 0; i < pos.length; i += 9) for (let j = 0; j < 3; j++) [pos[i + 3 + j], pos[i + 6 + j]] = [pos[i + 6 + j], pos[i + 3 + j]];
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); return g;
+}
+
 /** 保桿下巴、後分流、側裙：沿著這台車的輪廓長出來，所以每台車都合身。座標是車身座標 */
 export function aero(car: ModCar, id: string, skin: Skins) {
-  const o = KITS[id], k = new Kit(), g0 = car.sill, w = car.wheels, line: { p: V3; n: [number, number] }[][] = [];
-  const probe = (from: V3, dir: V3) => { for (const h of [0.03, 0.05, 0.075, 0.1, 0.13]) { const p = car.ray([from[0], g0 + h, from[2]], dir); if (p) return p; } return null; };
+  const o = KITS[id], k = new Kit(), g0 = car.sill, w = car.wheels;
+  /** 沿著車身排一排視線：從 c 往 dir 看出去，車身表面在多遠的地方 */
+  type Eye = { c: [number, number]; dir: [number, number]; far: number };
+  const see = (e: Omit<Eye, 'far'>, y: number) => { const p = car.ray([e.c[0] + e.dir[0] * 1.2, y, e.c[1] + e.dir[1] * 1.2], [-e.dir[0], 0, -e.dir[1]]), r = p ? (p[0] - e.c[0]) * e.dir[0] + (p[2] - e.c[1]) * e.dir[1] : 0; return r > 0 ? r : NaN; }; // 從車底穿過去打到另一頭的不算
+  const first = (e: Omit<Eye, 'far'>) => { for (const h of [0.03, 0.05, 0.075, 0.1, 0.13]) { const r = see(e, g0 + h); if (!Number.isNaN(r)) return r; } return NaN; }, lines: Eye[][] = [];
   if (o.slot === 'skirt') for (const s of [1, -1]) {
-    const a = w.xr + w.arch + 0.02, b = w.xf - w.arch - 0.02, row: typeof line[0] = [];
-    for (let i = 0; i <= 24; i++) { const x = a + ((b - a) * i) / 24, p = probe([x, 0, s * 0.8], [0, 0, -s]); row.push({ p: [x, 0, p ? p[2] : s * (w.z + 0.03)], n: [0, s] }); } line.push(row);
+    const a = w.xr + w.arch + 0.02, b = w.xf - w.arch - 0.02;
+    lines.push(Array.from({ length: 49 }, (_, i) => { const e = { c: [a + ((b - a) * i) / 48, 0], dir: [0, s] } as Eye, r = first(e); e.far = Number.isNaN(r) ? w.z + 0.03 : r; return e; }));
   } else {
-    const d = o.slot === 'front' ? 1 : -1, wx = d > 0 ? w.xf + w.arch : w.xr - w.arch, cx = wx - d * 0.05, row: typeof line[0] = [], edge = wx + d * 0.03;
-    for (let i = 0; i <= 44; i++) { const a = ((i / 44) * 2 - 1) * 1.5, dx = d * Math.cos(a), dz = Math.sin(a), p = probe([cx + dx * 1.2, 0, dz * 1.2], [-dx, 0, -dz]); if (p && (p[0] - edge) * d > 0) row.push({ p, n: [0, 0] }); }
-    row.forEach((q, i) => { const a = row[Math.max(0, i - 2)].p, b = row[Math.min(row.length - 1, i + 2)].p; let nx = b[2] - a[2], nz = a[0] - b[0]; const l = Math.hypot(nx, nz) || 1; if ((nx * d + nz * Math.sign(q.p[2]) * 0.2) < 0) { nx = -nx; nz = -nz; } q.n = [nx / l, nz / l]; }); line.push(row);
+    const d = o.slot === 'front' ? 1 : -1, wx = d > 0 ? w.xf + w.arch : w.xr - w.arch, cx = wx - d * 0.05, edge = wx + d * 0.03, row: Eye[] = [];
+    for (let i = 0; i <= 132; i++) { const a = ((i / 132) * 2 - 1) * 1.5, e = { c: [cx, 0], dir: [d * Math.cos(a), Math.sin(a)] } as Eye; e.far = first(e); if ((cx + e.dir[0] * e.far - edge) * d > 0) row.push(e); } lines.push(row);
   }
   // 剖面：[往外, 高度]，從車身貼著往外往下，再從底下收回來
-  const D = o.deep, O = o.out, prof: [number, number][] = o.look === 'carbon' ? [[-0.012, 0.034], [0.006, 0.03], [0.012, 0.012], [O, 0.004], [O + 0.004, 0], [O, -0.006], [0, -D * 0.6], [-0.03, -D * 0.6]] : [[-0.012, 0.052], [0.006, 0.048], [O * 0.55, 0.03], [O, 0.004], [O, -D * 0.7], [O - 0.008, -D], [0, -D], [-0.03, -D]];
-  line.forEach((row, q) => {
-    if (row.length < 3) return; const n = row.length - 1, P = prof.length - 1;
-    k.sheet(`k${q}`, 26, 49, (u, t) => {
-      const i = Math.min(n - 1, Math.floor(t * n)), f = t * n - i, a = row[i], b = row[i + 1], x = a.p[0] + (b.p[0] - a.p[0]) * f, z = a.p[2] + (b.p[2] - a.p[2]) * f, nx = a.n[0] + (b.n[0] - a.n[0]) * f, nz = a.n[1] + (b.n[1] - a.n[1]) * f;
-      const j = Math.min(P - 1, Math.floor(u * P)), e = u * P - j, thin = 1 - 0.75 * Math.abs(t * 2 - 1) ** 8, out = (prof[j][0] + (prof[j + 1][0] - prof[j][0]) * e), y = prof[j][1] + (prof[j + 1][1] - prof[j][1]) * e;
-      return [x + nx * (out > 0 ? out * thin : out), g0 + 0.3 + 0.018 + y, z + nz * (out > 0 ? out * thin : out)];
-    }, [row[n >> 1].n[0], 0.6, row[n >> 1].n[1]], 0.3);
+  const D = o.deep, O = o.out, full: [number, number][] = o.look === 'carbon' ? [[-0.012, 0.034], [0.006, 0.03], [0.012, 0.012], [O, 0.004], [O + 0.004, 0], [O, -0.006], [0, -D * 0.6], [-0.03, -D * 0.6]] : [[-0.012, 0.052], [0.006, 0.048], [O * 0.55, 0.03], [O, 0.004], [O, -D * 0.7], [O - 0.008, -D], [0, -D], [-0.03, -D]];
+  // 前下巴的底要比車頭下緣低一點，不然車身會從下巴底下露出來
+  let base = g0 + 0.3 + 0.018, prof = full;
+  if (o.slot === 'front') for (const e of lines[0].filter((_, i) => i % 3 === 0)) { let h = 0.03; while (h > -0.04 && Math.abs(see(e, g0 + h - 0.002) - e.far) < 0.12) h -= 0.002; base = Math.min(base, g0 + 0.3 + h - Math.min(...full.map((v) => v[1])) - 0.004); }
+  if (o.slot === 'front') { // 前下巴的上緣要留在車燈和進氣口下面
+    let lamp = base + 0.038; vertices(car.inserts.head?.group, (v) => { if (v.x > w.xf + w.arch) lamp = Math.min(lamp, v.y + 0.3); });
+    const rise = Math.max(0.35, (lamp - base - 0.004) / full[0][1]); prof = full.map(([a, y]) => [a, y > 0 ? y * rise : y]);
+  }
+  lines.forEach((eyes, q) => {
+    if (eyes.length < 3) return; const n = eyes.length - 1, P = prof.length - 1, H = P - 1, last = 1 / 96;
+    // 剖面每個高度的車身表面在多遠。看不到（低於車身下緣、看進輪拱裡）就用上面那個高度的
+    const raw = prof.slice(0, H).map(([, y]) => eyes.map((e) => see(e, base - 0.3 + y))), most = eyes.map((e, i) => Math.max(...raw.map((r) => (Number.isNaN(r[i]) ? -1 : r[i])), raw.every((r) => Number.isNaN(r[i])) ? e.far : -1));
+    raw.forEach((r, j) => r.forEach((v, i) => { if (!(v > most[i] - 0.06)) r[i] = j ? raw[j - 1][i] : most[i]; }));
+    // 外側取附近最凸的再抹平，一定蓋得住車身；最上緣取最凹的再抹平，一定插在車身裡，交界才會是一條順的線
+    const out5 = (r: number[]) => near(near(r, (v) => Math.max(...v)), blur), hull = out5(most), row = eyes.map((e, i) => ({ p: [e.c[0] + e.dir[0] * hull[i], 0, e.c[1] + e.dir[1] * hull[i]] as V3, n: [...e.dir] as [number, number] }));
+    if (o.slot !== 'skirt') row.forEach((r, i) => { const a = row[Math.max(0, i - 6)].p, b = row[Math.min(n, i + 6)].p, e = eyes[i].dir; let nx = b[2] - a[2], nz = a[0] - b[0]; const l = Math.hypot(nx, nz) || 1; if (nx * e[0] + nz * e[1] < 0) { nx = -nx; nz = -nz; } r.n = [nx / l, nz / l]; });
+    const skinAt = raw.map((r, j) => (j ? out5(r) : near(near(r, (v) => Math.min(...v)), blur)).map((v, i) => (v - hull[i]) * (eyes[i].dir[0] * row[i].n[0] + eyes[i].dir[1] * row[i].n[1])));
+    const at = (u: number, end: number, fit = false): V3 => {
+      const t = fit ? Math.min(1 - last, Math.max(last, end)) : end, i = Math.min(n - 1, Math.floor(t * n)), f = t * n - i, a = row[i], b = row[i + 1], mix = (v: number[]) => lerp(v[i], v[i + 1], f), nx = lerp(a.n[0], b.n[0], f), nz = lerp(a.n[1], b.n[1], f);
+      const j = Math.min(P - 1, Math.floor(u * P)), e = u * P - j, thin = 1 - 0.75 * Math.abs(t * 2 - 1) ** 8;
+      const out = (g: number) => { const v = prof[g][0] > 0 ? prof[g][0] * thin : prof[g][0]; return !fit || g >= H ? v : g ? Math.max(v, mix(skinAt[g]) + 0.005) : mix(skinAt[0]) + v; };
+      // 最外面那一圈跟隔壁圈同一個位置、往車身裡收：兩端是垂直的平面
+      const c = fit && (end === 0 || end === 1) ? Math.min(...skinAt.map(mix)) - 0.03 : lerp(out(j), out(j + 1), e); return [lerp(a.p[0], b.p[0], f) + nx * c, base + lerp(prof[j][1], prof[j + 1][1], e), lerp(a.p[2], b.p[2], f) + nz * c];
+    };
+    k.sheet(`k${q}`, 26, 97, at, [row[n >> 1].n[0], 0.6, row[n >> 1].n[1]], 0.3, (u, t) => at(u, t, true));
+    if (o.slot === 'rear') for (const { at: [x, y, z], r, len } of car.tips) {
+      let back = 9; for (let i = 0; i <= 25; i++) for (let j = 0; j <= 96; j++) { const p = at(i / 25, j / 96, true); if (Math.abs(p[2] - z) < r + 0.012 && Math.abs(p[1] - y) < r + 0.008) back = Math.min(back, p[0]); }
+      const from = x - len / 2 + 0.03, to = back - 0.016; if (back < 9 && to < x - len / 2) k.tip([(from + to) / 2, y, z], r * 1.03, from - to); // 尾管被後下巴蓋住了，接長一點穿出來
+    }
     const mid = row[n >> 1].p;
     if (o.fins) for (let i = 0; i < o.fins; i++) k.box(MAT.black, [0.11, 0.055, 0.006], [mid[0] + 0.02, g0 + 0.3 + 0.012, (i / (o.fins - 1) - 0.5) * 0.42], 0.002);
-    if (o.canard) for (const s of [-1, 1]) { const e = row[s < 0 ? 5 : n - 5].p; k.box(MAT.black, [0.09, 0.006, 0.05], [e[0] - 0.005, g0 + 0.3 + 0.085, e[2] + s * 0.012], 0.002, [0, s * 0.35, 0.14]); }
+    if (o.canard) for (const s of [-1, 1]) k.add('trim', MAT.black, canard(car, base - 0.3, (t) => { const v = (s < 0 ? t : 1 - t) * n, i = Math.min(n - 1, Math.floor(v)), f = v - i, a = row[i], b = row[i + 1]; return { p: a.p.map((c, j) => lerp(c, b.p[j], f)) as V3, n: [lerp(a.n[0], b.n[0], f), lerp(a.n[1], b.n[1], f)] }; }));
   });
   const m = k.finish({}, 1, 0.07); toSlot(m.body.geometry, o.slot); m.body.material = skin(o.look); markCoat(m.body); m.body.name = 'trim'; return cast(m.root);
 }

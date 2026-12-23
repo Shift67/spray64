@@ -59,7 +59,7 @@ export function buildHachi(): CarModel {
     k.patch('lights', MAT.amber, R, [s * 0.196, s * 0.16], [0.31, 0.38], ro, 14, 2.2);
     k.patch('lights', MAT.lens, R, [s * 0.152, s * 0.12], [0.31, 0.38], ro, 14, 2.2);
   }
-  k.mirror(0.3, 0.462, 0.396, [0.03, 0.022, 0.034]); k.as('under', () => k.floor('body', h.low));
+  k.pipe([-0.955, 0.1, 0.2], 0.018, 0.08); k.mirror(0.3, 0.462, 0.396, [0.03, 0.022, 0.034]); k.as('under', () => k.floor('body', h.low));
 
   // 縫線：車門、引擎蓋、掀背門、跳燈蓋
   for (const s of ['body-left', 'body-right']) k.line(s, [[0.32, 0.99], [0.335, 0.5], [0.31, 0.1], [-0.24, 0.1], [-0.25, 0.4], [-0.235, 0.99]]);

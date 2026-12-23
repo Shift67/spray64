@@ -324,8 +324,8 @@ export class Kit {
     return (a, y) => at(a, side ? o.h!(a, 1, y) : o.h!(f === 'front' ? o.lx : -o.lx, a / o.lz, y));
   }
 
-  /** 任意參數曲面 → 單一圖塊，跟車殼一起上漆。out：第 test 比例那一點應該朝外的方向 */
-  sheet(key: string, na: number, nb: number, at: (i: number, j: number) => V3, out: V3, test = 0.5) {
+  /** 任意參數曲面 → 單一圖塊，跟車殼一起上漆。out：第 test 比例那一點應該朝外的方向；real：真正的形狀。貼圖大小還是照 at 量，改了形狀舊存檔的漆也不會跑位 */
+  sheet(key: string, na: number, nb: number, at: (i: number, j: number) => V3, out: V3, test = 0.5, real?: (i: number, j: number) => V3) {
     const verts: V3[] = [];
     for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) verts.push(at(i / (na - 1), j / (nb - 1)));
     const len = (p: V3, q: V3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
@@ -342,6 +342,7 @@ export class Kit {
       const a = j * na + i, b = a + 1, c = a + na, d = c + 1;
       if (flip) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c);
     }
+    if (real) for (let j = 0; j < nb; j++) for (let i = 0; i < na; i++) verts[j * na + i] = real(i / (na - 1), j / (nb - 1));
     this.charts.push({ verts, uv, idx, w: U[na - 1], h: V[nb - 1], key, A: [], B: [] });
   }
   /** 尾翼／鴨尾：一片跟車殼一起上漆的翼剖面。tilt：後緣翹起幾弧度；sweep、droop：兩端往後、往下彎多少 */
@@ -358,6 +359,17 @@ export class Kit {
 
   // ---------- 不上漆的零件 ----------
   add(part: Trim, m: Mat, ...geos: THREE.BufferGeometry[]) { if (this.tag) for (const g of geos) g.userData.ins = this.tag; const l = this.bits[part].get(m); if (l) l.push(...geos); else this.bits[part].set(m, geos); }
+  /** 直接拿車殼上的一小塊面抬高一點點：好幾片黑漆交會的角落，墊在底下才不會露出車色 */
+  skin(m: Mat, key: string, take: (p: V3) => boolean, lift: number) {
+    const pos: number[] = [], idx: number[] = [];
+    for (const c of this.charts) {
+      if (!c.key.startsWith(`${key}-`)) continue; const at = new Map<number, number>(), v = (i: number) => { let q = at.get(i); if (q === undefined) { at.set(i, (q = pos.length / 3)); pos.push(...c.verts[i]); } return q; };
+      for (let i = 0; i < c.idx.length; i += 3) { const t = [c.idx[i], c.idx[i + 1], c.idx[i + 2]]; if (t.every((q) => take(c.verts[q]))) idx.push(...t.map(v)); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); weldNormals(g);
+    const p = g.attributes.position, n = g.attributes.normal; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + n.getX(i) * LIFT * lift, p.getY(i) + n.getY(i) * LIFT * lift, p.getZ(i) + n.getZ(i) * LIFT * lift);
+    g.userData.flat = true; this.add('trim', m, g);
+  }
   /** 貼在殼上的薄片。a、b 的意義由 at 決定 */
   patch(part: Trim, m: Mat, at: At, a: [number, number], b: [number, number], out: V3, n = 9, lift = 1, cuts = 24) {
     const g = patchGeo(at, a[0], a[1], b[0], b[1], LIFT * lift, out, n, cuts); if (part === 'trim' && !this.tag) g.userData.flat = true; const ins = this.plug(part, m, g, cuts, out);
@@ -397,7 +409,10 @@ export class Kit {
     if (this.fixed || this.tag) { this.add('lights', m, all[0], all[1]); this.add('trim', ring, all[2]); return; }
     const loop = Array.from({ length: 28 }, (_, i) => { const a = (i / 28) * Math.PI * 2; return new THREE.Vector3(x, y + Math.sin(a) * r, z + Math.cos(a) * r); }), ins = this.opening('lights', m, loop, loop, [dir, 0, 0]); for (const g of all) g.userData.ins = ins; this.add('lights', m, all[0], all[1]); this.add('lights', ring, all[2]);
   }
-  pipe([x, y, z]: V3, r: number, len = 0.09, turn = 0) {
+  /** 尾管。往後出的裝在底盤上，跟消音器接在一起（split.ts）；turn：從車側斜出去的，留在車殼上 */
+  readonly tips: { at: V3; r: number; len: number; turn: number }[] = [];
+  pipe(at: V3, r: number, len = 0.09, turn = 0) { this.tips.push({ at, r, len, turn }); if (turn) this.tip(at, r, len, turn); }
+  tip([x, y, z]: V3, r: number, len: number, turn = 0) {
     const s = x < 0 ? -1 : 1, put = (m: Mat, g: THREE.BufferGeometry) => this.add('trim', m, g.rotateZ(Math.PI / 2).rotateY(turn).translate(x, y, z));
     put(PIPE, new THREE.CylinderGeometry(r, r, len, 28, 1, true)); put(MAT.dark, new THREE.CylinderGeometry(r * 0.84, r * 0.84, len * 0.9, 24)); put(MAT.steel, new THREE.TorusGeometry(r * 0.92, r * 0.1, 8, 28).rotateX(Math.PI / 2).translate(0, -s * (len / 2), 0));
   }
@@ -576,17 +591,24 @@ function weldNormals(g: THREE.BufferGeometry) {
   g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
 }
 
-/** 鎖上去的寬體輪拱（跟車殼一起上漆）：剖面 [半徑, 外凸量]，從鎖點法蘭到輪拱內緣 */
-export function flares(k: Kit, w: Wheels, side: (x: number, y: number) => number) {
+/** 鎖上去的寬體輪拱（跟車殼一起上漆）：剖面 [半徑, 外凸量]，從鎖點法蘭到輪拱內緣。輪軸以下直直往下，在 foot 的高度切平 */
+export function flares(k: Kit, w: Wheels, side: (x: number, y: number) => number, foot: number) {
   const FLARE: [number, number][] = [[0.219, -0.05], [0.219, 0.006], [0.217, 0.009], [0.2, 0.011], [0.197, 0.014], [0.192, 0.028], [0.186, 0.037], [0.179, 0.041], [0.173, 0.039], [0.17, 0.033], [0.169, -0.03]], A0 = -20;
   const point = (cx: number, s: number, deg: number, rho: number, off: number): V3 => {
     const x = cx + rho * Math.cos(deg * D2R), y = w.y + rho * Math.sin(deg * D2R);
     const end = Math.min(smooth(A0, A0 + 9, deg), smooth(180 - A0, 171 - A0, deg));
     return [x, y, s * (side(clamp(x, -0.8, 0.8), Math.min(y, 0.3)) + lerp(-0.03, off, end))];
   };
+  const N = 73, real = (cx: number, s: number, i: number, rho: number, off: number): V3 => {
+    const c = Math.round(i * (N - 1)), cap = c === 0 || c === N - 1, deg = lerp(A0, 180 - A0, i), under = Math.max(0, -deg, deg - 180), last = 20 - 220 / (N - 1);
+    const x = cx + rho * (under ? (deg < 90 ? 1 : -1) : Math.cos(deg * D2R)), y = under ? lerp(w.y, foot, Math.min(1, under / last)) : w.y + rho * Math.sin(deg * D2R);
+    if (rho > 0.218 && off < 0) off = lerp(off, -0.006, Math.min(1, under / last)); // 法蘭外側那道牆，越往下插得越淺，才不會從車底露出來
+    return [x, y, s * (side(clamp(x, -0.8, 0.8), Math.min(y, 0.3)) + (cap ? Math.min(off, -0.006) : off))]; // 頭尾各一排往車身裡收，把切口封起來
+  };
   const rivet = new THREE.SphereGeometry(0.0052, 10, 6);
   for (const [n, x] of [['f', w.xf], ['r', w.xr]] as [string, number][]) for (const s of [-1, 1]) {
-    k.sheet(`flare-${n}${s}`, 73, FLARE.length, (i, j) => { const [rho, off] = FLARE[Math.round(j * (FLARE.length - 1))]; return point(x, s, lerp(A0, 180 - A0, i), rho, off); }, [0, 0, s]);
+    const row = (j: number) => FLARE[Math.round(j * (FLARE.length - 1))];
+    k.sheet(`flare-${n}${s}`, N, FLARE.length, (i, j) => point(x, s, lerp(A0, 180 - A0, i), ...row(j)), [0, 0, s], 0.5, (i, j) => real(x, s, i, ...row(j)));
     for (let d = 0; d <= 180; d += 18) k.add('trim', MAT.steel, rivet.clone().translate(...point(x, s, d, 0.2085, 0.0105)));
   }
 }

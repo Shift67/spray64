@@ -51,6 +51,26 @@ module.exports = ({ P, ok, info, arg, toBooth, spray, touchUp, face6 }) => {
         info[id] = r; for (const k in r) ok(r[k].every(([hid, on]) => !hid && on), `${id} ${k}：螺絲被擋住 ${r[k].map((q) => q[0] + '%').join('、')}`); await L.ev(async () => { __spray.bench.leave(); await __spray.goHome(); await calm(2); });
       }
     },
+    /** 噴漆時顯示的太薄、太厚，要跟成績用的漆膜一樣。參數：車 */
+    async same(L) {
+      await P.arm(L); await P.car(L, arg || 'mikan', 'zinc'); await L.ev(() => { const s = __spray, m = s.item().mod; m.kits = { front: 'frontS', rear: 'rearS', skirt: 'skirtS' }; s.view().sync(m); }); await toBooth(L);
+      await L.ev(() => { for (const [y, q] of [[-32, 12], [32, 12], [148, 12], [212, 12], [0, 70], [-90, 8], [90, 8], [0, 8], [180, 8]]) { T.face(y, q); T.fill(0, 1, 0.8, 500 * (Math.min(T.W, 560) / 390)); T.f(30); } T.f(20); });
+      const r = await L.ev(() => { const s = __spray, a = s.drips.spread(), d = s.film.gather(), G = d.length / s.drips.n; let n = 0, thin = 0, thick = 0; for (let i = 0; i < s.drips.n; i++) if (!s.drips.mask[i]) { n++; if (d[i * G] < s.tuning.tooThin) thin++; else if (d[i * G] > s.tuning.tooThick) thick++; } return { show: [a.thin, a.thick], real: [thin / n, thick / n] }; }); info.r = r; ok(Math.abs(r.show[0] - r.real[0]) < 0.01 && Math.abs(r.show[1] - r.real[1]) < 0.01, `顯示的跟成績不一樣：${JSON.stringify(r)}`);
+    },
+    /** 套件合不合身：不能蓋住車燈和尾管，車身下緣不能從前下巴底下露出來。參數：車 */
+    async kits(L) {
+      await P.arm(L); for (const id of arg.split(',')) {
+        await P.car(L, id); const r = await L.ev(() => {
+          const s = __spray, T3 = s.THREE, car = s.car(), mod = car.mod, view = s.view(), m = s.item().mod, out = {}, w = mod.wheels, up = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+          const wear = (f) => { m.kits = f ? { front: 'front' + f, rear: 'rear' + f, skirt: 'skirt' + f } : { front: null, rear: null, skirt: null }; view.sync(m); mod.shell.updateWorldMatrix(true, true); mod.chassis.updateWorldMatrix(true, true); };
+          const see = (x, y, z, d) => { const M = car.body.matrixWorld, rc = new T3.Raycaster(new T3.Vector3(x, y, z).applyMatrix4(M), new T3.Vector3(d, 0, 0).transformDirection(M)); return rc.intersectObjects([mod.shell, mod.chassis], true).find((h) => h.object.isMesh && !h.object.userData.ghost && up(h.object))?.object; }, kit = (o) => !!o && o !== car.body && !!o.userData.coat;
+          wear(null); const lamps = [], under = (o) => { for (; o; o = o.parent) if (o === mod.inserts.head?.group) return true; return false; }; mod.inserts.head?.group.traverse((o) => { const p = o.geometry?.attributes.position; for (let i = 0; p && i < p.count; i += 5) { const v = [p.getX(i), p.getY(i), p.getZ(i)]; if (v[0] > w.xf + w.arch && under(see(2, v[1], v[2] * 0.995, -1))) lamps.push(v); } });
+          const edge = []; for (let z = -0.3; z <= 0.301; z += 0.05) { let y = mod.sill + 0.09; while (y > mod.sill - 0.08 && (mod.ray([2, y - 0.002, z], [-1, 0, 0])?.[0] ?? -9) > w.xf + w.arch) y -= 0.002; edge.push([y + 0.003, z]); }
+          for (const f of ['S', 'R']) { wear(f); out[f] = { lamp: Math.round((100 * lamps.filter((v) => kit(see(2, v[1], v[2] * 0.995, -1))).length) / Math.max(1, lamps.length)), edge: edge.filter(([y, z]) => see(2, y, z, -1) === car.body).length, tips: mod.tips.map(({ at: [, y, z], r }) => [[0, 0], [0.85, 0], [-0.85, 0], [0, 0.85], [0, -0.85]].filter(([a, b]) => !kit(see(-2, y - 0.3 + a * r, z + b * r, 1))).length) }; }
+          wear(null); return out; });
+        info[id] = r; for (const k in r) { ok(r[k].lamp <= 5, `${id} ${k}：前下巴蓋住車燈 ${r[k].lamp}%`); ok(!r[k].edge, `${id} ${k}：車身下緣從前下巴底下露出來 ${r[k].edge} 處`); ok(r[k].tips.every((n) => n === 5), `${id} ${k}：後下巴蓋住尾管 ${r[k].tips}`); }
+      }
+    },
     /** 車上每一個看得到的漆面位置，手貼膠帶、放水貼都要按得到。參數：車 */
     async stick(L) {
       await P.arm(L); await P.car(L, arg || 'r9'); await toBooth(L); const r = await L.ev(() => { const s = __spray; let on = 0, n = 0; const body = s.car().body, T3 = s.THREE; for (let i = 0; i < s.drips.n; i += 7) { const p = new T3.Vector3().fromArray(s.drips.pos, i * 3), d = new T3.Vector3().fromArray(s.drips.nrm, i * 3), o = p.clone().addScaledVector(d, 0.02).applyMatrix4(body.matrixWorld); const h = s.drips.touch(new T3.Ray(o, d.clone().negate().transformDirection(body.matrixWorld))); n++; if (h?.on) on++; } return Math.round((on / n) * 100); });
