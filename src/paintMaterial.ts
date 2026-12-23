@@ -22,12 +22,12 @@ export function plainBase(hex: number, metal = 0, gloss = 0, grip = 0.85): BaseU
  * 所以同一個顏色、同樣有上金油，出廠的跟自己噴的看起來一模一樣。
  * work：車尾黏尾翼那塊的工作面，頂點多帶 aLook（補土、磨掉的漆、白霧），沒動過的地方整片透明。
  */
-export function paintMaterial(film: Film, more: THREE.MeshPhysicalMaterialParameters = {}, base: BaseUniforms = film.base, work = false) {
+export function paintMaterial(film: Film, more: THREE.MeshPhysicalMaterialParameters = {}, base: BaseUniforms = film.base, work = false, shared: typeof glow = glow) {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.1, side: THREE.DoubleSide, ...more });
   if (work) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4; }
   m.customProgramCacheKey = () => (work ? 'work' : 'coat');
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, film.uniforms, uniforms, base, glow);
+    Object.assign(s.uniforms, film.uniforms, uniforms, base, shared);
     const put = (chunk: string, code: string) => {
       if (!s.fragmentShader.includes(`#include <${chunk}>`)) throw new Error(`著色器片段不見了：${chunk}`);
       s.fragmentShader = s.fragmentShader.replace(`#include <${chunk}>`, `#include <${chunk}>\n${code}`);

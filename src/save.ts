@@ -58,7 +58,7 @@ export interface Item {
 export interface Save {
   v: 1; rev: number; at: number;
   /** 上次選的車；重新整理時要不要直接回到工作桌 */
-  car: string; bench: string | null; room: 'bench' | 'booth' | null;
+  car: string; bench: string | null; room: 'bench' | 'booth' | 'unbox' | null;
   /** 舊版：最佳成績、改裝進度。搬進 items 之後就不用了 */
   best: Record<string, unknown>; mods: Record<string, ModSave>;
   /** 倉庫：輪框、尾翼、套件、水貼 → 幾份；漆罐 → 還剩幾罐（可以是小數） */

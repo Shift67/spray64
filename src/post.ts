@@ -74,7 +74,8 @@ export class Post {
     this.down.uniforms.uPx.value.set(1 / w, 1 / h);
   }
 
-  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, focus: number) {
+  /** to：畫到哪（沒給就是螢幕） */
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, focus: number, to: THREE.WebGLRenderTarget | null = null) {
     const r = this.renderer;
     this.shared.uFocus.value = focus; this.shared.uRange.value = tuning.focusRange; this.shared.uBlur.value = Math.min(1, tuning.blur * 1.5);
     const rad = 0.03 * tuning.blur; // 佔畫面高度的比例
@@ -84,7 +85,12 @@ export class Post {
     this.blit(this.down, this.small); 
     this.disc.uniforms.tSmall.value = this.small.texture; this.blit(this.disc, this.blur);
     px.multiplyScalar(0.4); this.disc.uniforms.tSmall.value = this.blur.texture; this.blit(this.disc, this.small); // 第二次抹掉取樣顆粒
-    this.blit(this.out, null);
+    this.blit(this.out, to);
+  }
+  /** 拍一張照：畫到別的地方再讀回來，螢幕上的畫面不會閃 */
+  snap(scene: THREE.Scene, camera: THREE.PerspectiveCamera, focus: number, w: number, h: number) {
+    const { width: W, height: H } = this.main, to = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }), px = new Uint8Array(w * h * 4), c = document.createElement('canvas'), img = new ImageData(w, h); this.setSize(w, h); this.render(scene, camera, focus, to); this.renderer.readRenderTargetPixels(to, 0, 0, w, h, px); this.renderer.setRenderTarget(null); to.dispose(); this.setSize(W, H);
+    for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); c.width = w; c.height = h; c.getContext('2d')!.putImageData(img, 0, 0); return c;
   }
 
   private blit(m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) {

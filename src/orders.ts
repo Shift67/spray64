@@ -20,6 +20,8 @@ export interface Order {
   pack: 'bubble' | 'news' | 'mag'; card: ('box' | 'blister')[]; no: number[];
   /** 美工刀劃太深，刮到盒子 */
   nick: boolean; oldBack: boolean;
+  /** 新手的第一張：沒有盒子，車殼已經拆好了，割開膠帶拿出來就能噴 */
+  bare?: boolean;
 }
 const WHO = ['阿凱', '陳太太', '小吳', '修車廠老闆', '阿嬤', '匿名收藏家', '隔壁班導', '物流阿德', '樓下鄰居', '小學同學'];
 let last = ''; const rnd = <T>(l: T[]) => l[Math.floor(Math.random() * l.length)];

@@ -69,6 +69,10 @@ export class Sound {
   slip() { for (let i = 0; i < 4; i++) this.knock(i * 0.035, 2600 - i * 260, 5, 0.6 - i * 0.1, 0.03); this.buzz([12, 20, 12]); }
   /** 零件卡進定位、螺絲鎖到底 */
   clunk(v = 1) { this.knock(0, 420, 1.6, 0.9 * v, 0.07); this.knock(0.012, 1500, 4, 0.5 * v, 0.04); this.buzz(18); }
+  /** 塑膠彈開、扣上：短而脆 */
+  snap(v = 1) { this.knock(0, 3400, 2, 0.95 * v, 0.016); this.knock(0.006, 1900, 5, 0.7 * v, 0.04); this.knock(0.032, 4400, 6, 0.28 * v, 0.03); this.buzz(14); }
+  /** 紙板彈開、插回去：悶一點 */
+  card(v = 1) { this.knock(0, 1100, 1, 0.8 * v, 0.035); this.knock(0.012, 420, 1.4, 0.55 * v, 0.08); this.buzz(10); }
   /** 膠擠出來、零件拔開的小聲音 */
   pop(freq = 700, v = 0.4) { this.knock(0, freq, 7, v, 0.06); }
   private buzz(p: number | number[]) { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(p); }

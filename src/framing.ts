@@ -49,3 +49,16 @@ export function reachOf({ hull, mid }: Shape, dir: THREE.Vector3, up: THREE.Vect
   for (let i = 0; i < hull.length; i += 3) { v.set(hull[i], hull[i + 1] - mid, hull[i + 2]).applyMatrix4(rot); const k = d / (d - v.dot(dir)), x = v.x * k, y = v.dot(up) * k; e.l = Math.min(e.l, x); e.r = Math.max(e.r, x); e.b = Math.min(e.b, y); e.t = Math.max(e.t, y); }
   return e;
 }
+
+/** 鏡頭要看的範圍：看著 at、寬 w、高 h，從上方 el 度往下看 */
+export interface Look { at: THREE.Vector3; w: number; h: number; el: number }
+/** 鏡頭現在的位置。sx、sy：畫面中心偏多少，讓出工具列的空間 */
+export interface Shot { at: THREE.Vector3; d: number; el: number; sx: number; sy: number }
+export const newShot = (): Shot => ({ at: new THREE.Vector3(), d: 0, el: 30, sx: 0, sy: 0 });
+/** 往想看的範圍靠過去。k = 1 直接到位；room：畫面上可以用的範圍。回傳「到了沒」 */
+export function aim(c: THREE.PerspectiveCamera, q: Shot, v: Look, r: { x: number; y: number; w: number; h: number }, k: number) {
+  const W = innerWidth, H = innerHeight, th = Math.tan((c.fov * D) / 2), d = Math.max(v.w / 2 / ((th * W) / H) / (r.w / W), v.h / 2 / th / (r.h / H)); if (!q.d) k = 1;
+  q.at.lerp(v.at, k); q.d += (d - q.d) * k; q.el += (v.el - q.el) * k; q.sx += (0.5 - (r.x + r.w / 2) / W - q.sx) * k; q.sy += (0.5 - (r.y + r.h / 2) / H - q.sy) * k;
+  c.aspect = W / H; c.setViewOffset(W, H, W * q.sx, H * q.sy, W, H); c.position.set(0, Math.sin(q.el * D), Math.cos(q.el * D)).multiplyScalar(q.d).add(q.at); c.lookAt(q.at); c.updateMatrixWorld();
+  return Math.abs(d - q.d) < 0.04 * d && q.at.distanceTo(v.at) < 0.03 * d;
+}

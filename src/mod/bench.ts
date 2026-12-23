@@ -21,6 +21,7 @@ import { glow } from '../paintMaterial';
 import { Dust, buildTools, type ToolName } from './tools';
 import { buildTray, type HintKind, type TrayItem } from './tray';
 import type { KitSlot, ModCar } from './car';
+import { aim, newShot, type Look, type Shot } from '../framing';
 
 const D = Math.PI / 180, V = THREE.Vector3, FLIP = new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), Math.PI);
 const clamp = THREE.MathUtils.clamp, ease = THREE.MathUtils.smoothstep;
@@ -30,11 +31,10 @@ interface Pose { p: THREE.Vector3; q: THREE.Quaternion }
 const PLUGS: Insert[] = ['front', 'head', 'left', 'cabin', 'rear', 'tail', 'right'], FACE: Record<Insert, number> = { front: -58, head: -62, left: -16, cabin: -30, rear: 58, tail: 62, right: 162 };
 const CELL: Record<Insert, [number, number]> = { left: [-1, 0], front: [0, 0], right: [1, 0], head: [-1, 1], rear: [0, 1], tail: [1, 1], cabin: [0, 0.5] }, ASIDE: Record<Insert, [number, number]> = { left: [0, 0], right: [1, 0], front: [0, 1], rear: [1, 1], head: [0, 2], tail: [1, 2], cabin: [0.5, 0.5] }; // 橫的畫面：放在車子右邊
 const PLUG_NAME: Record<Insert, string> = { front: '前擋玻璃', rear: '後擋玻璃', left: '左邊車窗', right: '右邊車窗', head: '頭燈', tail: '尾燈', cabin: '座艙' };
-interface View { at: THREE.Vector3; w: number; h: number; el: number }
 interface Touch { x: number; y: number; x0: number; y0: number; lift: number; far: number }
 /** 每一步各自管：鏡頭看哪、下面放什麼、手指按下拖曳放開、每一格 */
 interface Act {
-  view(): View; tray?(): TrayItem[]; hint?(): [HintKind, THREE.Vector3] | null;
+  view(): Look; tray?(): TrayItem[]; hint?(): [HintKind, THREE.Vector3] | null;
   enter?(): void; down?(t: Touch): void; drag?(t: Touch, dx: number, dy: number, dt: number): void; up?(t: Touch): void; frame?(dt: number, t: Touch | null): void;
 }
 
@@ -43,6 +43,10 @@ const have = (id: string, n: number) => { save.parts[id] = Math.max(0, (save.par
 const PLAIN = { car: new THREE.MeshStandardMaterial({ color: 0xb9b7b2, roughness: 0.4, side: THREE.DoubleSide }), resin: new THREE.MeshStandardMaterial({ color: 0x8b8d8c, roughness: 0.65, side: THREE.DoubleSide }), carbon: new THREE.MeshStandardMaterial({ color: 0x26272a, roughness: 0.35, side: THREE.DoubleSide }) };
 const plain: Skins = (k) => PLAIN[k];
 type Why = 'arch' | 'side' | 'bent' | 'fluff';
+/** 輪胎踩在桌墊上時，車的原點離桌墊多高 */
+export function standOf(car: ModCar, m: ModSave) { const r = Math.max(...m.axles.map((a) => (a ? sizeOf(car, a).r : 0))); return r ? r - car.wheels.y : -car.low; }
+/** 停在工作桌上等玩家決定改哪裡的樣子：車轉幾度、鏡頭看哪裡。roof 是車頂多高 */
+export const HUB = { yaw: -36, look: (roof: number): Look => ({ at: new V(0, MAT_Y + 0.13 + roof * 0.5, 0), w: 2.2, h: 1.11 + roof, el: 24 }) };
 export class Bench {
   m!: ModSave; view!: ModView; on = false;
   /** 鏡頭離焦點多遠，景深用 */
@@ -50,7 +54,7 @@ export class Bench {
   private model!: CarModel;
   private dry: DryMark; private tray = buildTray(); private tools = buildTools(); private dust = new Dust(); private extra = new THREE.Group();
   private t: Touch | null = null; private quiet = 0; private hinted = false; private roof = 0.34; key = ''; private pose: { shell: Pose; chassis: Pose } = { shell: { p: new V(), q: new THREE.Quaternion() }, chassis: { p: new V(), q: new THREE.Quaternion() } };
-  private cam = { at: new V(), d: 0, el: 30, sx: 0, sy: 0 }; private ray = new THREE.Raycaster(); private yaw = -36; private spinV = 0;
+  /** 鏡頭現在的位置。交件、開箱時接著用，畫面才不會跳 */ readonly shot = newShot(); private ray = new THREE.Raycaster(); private yaw = -36; private spinV = 0;
   private flying: { o: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; keep?: () => void }[] = [];
   private acts: Record<Step, Act>;
 
@@ -60,8 +64,9 @@ export class Bench {
   }
 
   // ---------- 進出 ----------
-  enter(id: string, model: CarModel, view: ModView, roof: number) {
-    this.key = id; this.roof = roof; this.model = model; this.view = view; this.m = modOf(id, view.car); this.look(); this.on = true; this.t = null; this.cam.d = 0; this.yaw = -36; this.spinV = 0;
+  /** from：鏡頭從哪裡接過來；沒給就直接到位 */
+  enter(id: string, model: CarModel, view: ModView, roof: number, from: Shot | null = null) {
+    this.key = id; this.roof = roof; this.model = model; this.view = view; this.m = modOf(id, view.car); this.look(); this.on = true; this.t = null; this.shot.d = 0; if (from) Object.assign(this.shot, from, { at: from.at.clone() }); this.yaw = -36; this.spinV = 0;
     save.bench = id; this.x.stage.bench(true); this.extra.visible = true; view.where = 'bench'; this.script = []; this.spinTo = null; this.slide = -1; this.tweens = [];
     this.x.stage.scene.add(model.root); model.root.position.set(0, 0, 0); model.root.rotation.set(0, 0, 0);
     view.deck.load(this.m.field); this.check(); view.sync(this.m); this.tray.show(true); this.go(this.m.step); this.settle(1); this.shelve(1);
@@ -118,13 +123,12 @@ export class Bench {
   /** 手指底下那點，換成車殼座標 */
   private onDeck(t: Touch) { const { deck } = this.view.car, tip = this.tip(t); return this.view.car.shell.worldToLocal(this.onPlane(tip.x, tip.y, this.world('shell', deck.mount), new V(0, 1, 0))); }
   private size(id: string) { return sizeOf(this.view.car, id); }
-  private get wheelR() { return Math.max(...this.m.axles.map((a) => (a ? this.size(a).r : 0))); }
   /** 這台車多高（輪胎踩地算起） */
   private get tall() { return this.roof + 0.3; }
 
   // ---------- 擺放 ----------
   private place() {
-    const m = this.m, s = m.step, { shell, chassis } = this.pose, w = this.view.car.wheels, r = this.wheelR, stand = r ? r - w.y : -this.view.car.low, kit = s === 'kitoff' || s === 'clay' || s === 'kiton' ? m.kit!.slot : null;
+    const m = this.m, s = m.step, { shell, chassis } = this.pose, stand = standOf(this.view.car, m), kit = s === 'kitoff' || s === 'clay' || s === 'kiton' ? m.kit!.slot : null;
     if (m.open) {
       if (s === 'glass' || s === 'refit') { shell.p.set(0, MAT_Y - this.view.car.sill, -0.16); shell.q.copy(turned(this.face)); chassis.p.set(0, MAT_Y + stand, -1.42); chassis.q.identity(); return; }
       chassis.p.set(0, MAT_Y + stand, 0.42); chassis.q.identity(); shell.p.set(0, MAT_Y - this.view.car.sill, -0.62); shell.q.identity(); return;
@@ -141,14 +145,9 @@ export class Bench {
     this.model.root.updateMatrixWorld(true);
   }
   private camera(dt: number) {
-    const c = this.x.camera, v = this.acts[this.m.step].view(), r = this.tray.room(), W = innerWidth, H = innerHeight, th = Math.tan((c.fov * D) / 2), k = this.cam.d ? 1 - Math.exp(-dt * 5.5) : 1, q = this.cam;
-    const d = Math.max(v.w / 2 / ((th * W) / H) / (r.w / W), v.h / 2 / th / (r.h / H));
-    q.at.lerp(v.at, k); q.d += (d - q.d) * k; q.el += (v.el - q.el) * k; q.sx += (0.5 - (r.x + r.w / 2) / W - q.sx) * k; q.sy += (0.5 - (r.y + r.h / 2) / H - q.sy) * k;
-    c.aspect = W / H; c.setViewOffset(W, H, W * q.sx, H * q.sy, W, H);
-    c.position.set(0, Math.sin(q.el * D), Math.cos(q.el * D)).multiplyScalar(q.d).add(q.at); c.lookAt(q.at); c.updateMatrixWorld(); this.dist = q.d;
-    return Math.abs(d - q.d) < 0.04 * d && q.at.distanceTo(v.at) < 0.03 * d;
+    const there = aim(this.x.camera, this.shot, this.acts[this.m.step].view(), this.tray.room(), 1 - Math.exp(-dt * 5.5)); this.dist = this.shot.d; return there;
   }
-  resize() { this.cam.d = 0; }
+  resize() { this.shot.d = 0; }
   /** 零件自己飛走（收進零件盒、掉下去） */
   private fly(o: THREE.Object3D, by: THREE.Vector3) { this.x.stage.scene.attach(o); this.flying.push({ o, from: o.position.clone(), to: o.position.clone().add(by), t: 0 }); }
 
@@ -310,10 +309,10 @@ export class Bench {
 
     // ----- 往上拉開：拉一點會黏住，過頭就「啵」一聲 -----
     const pullUp = (t: Touch, share: number) => { const u = clamp((t.y0 - t.y) / (innerHeight * share), 0, 1); return { u, lift: u < 0.7 ? u * 0.05 : 0.035 + (u - 0.7) * 0.9 }; };
-    const chassisView = (): View => ({ at: at(0, 0.1, 0.5), w: 2.25, h: 1.35, el: 52 });
+    const chassisView = (): Look => ({ at: at(0, 0.1, 0.5), w: 2.25, h: 1.35, el: 52 });
 
     // ----- 玻璃、車燈 -----
-    let grabbed: Insert | null = null, holding: Insert | null = null, told = -1; const nextOut = () => this.plugs.find((k) => !m().pop.includes(k)), nextBack = () => this.plugs.find((k) => m().pop.includes(k)), glassView = (): View => (this.sideways ? { at: at(0.74, 0.12 + T() * 0.3, -0.14), w: 3.5, h: 1.62 + T() * 0.7, el: 43 } : { at: at(0, 0.1 + T() * 0.3, 0.16), w: 2.24, h: 1.86 + T() * 0.7, el: 43 });
+    let grabbed: Insert | null = null, holding: Insert | null = null, told = -1; const nextOut = () => this.plugs.find((k) => !m().pop.includes(k)), nextBack = () => this.plugs.find((k) => m().pop.includes(k)), glassView = (): Look => (this.sideways ? { at: at(0.74, 0.12 + T() * 0.3, -0.14), w: 3.5, h: 1.62 + T() * 0.7, el: 43 } : { at: at(0, 0.1 + T() * 0.3, 0.16), w: 2.24, h: 1.86 + T() * 0.7, el: 43 });
 
     // ----- 裝輪軸 -----
     let loose: (THREE.Group | null)[] = [null, null], held = -1;
@@ -355,7 +354,7 @@ export class Bench {
         if (using === 'putty') this.view.deck.fill(p.x, p.z, 0.036, tuning.puttyRate * dt); else sound.rub(0);
       },
     };
-    const deckView = (width: number, el: number, up = 0.02): View => ({ at: this.poseAt(car().deck.mount, up), w: width, h: 0.56, el });
+    const deckView = (width: number, el: number, up = 0.02): Look => ({ at: this.poseAt(car().deck.mount, up), w: width, h: 0.56, el });
 
     // ----- 膠、壓尾翼 -----
     let ghost: THREE.Group | null = null, blobs: THREE.Mesh[] = [], hang = { x: 0, z: 0 }, grab = new V(), press = 0, still = new THREE.Vector2();
@@ -386,7 +385,7 @@ export class Bench {
     let clays: THREE.Mesh[] = [], hold = 0, push = 0, fresh: THREE.Group | null = null;
     /** 三個黏土點：保桿沿著左右、側裙沿著前後 */
     const kitAt = (i: number) => { const q = m().kit!.slot, c = car(), y = c.sill + 0.045, k = (Math.min(2, i) - 1) * 0.24, p = q === 'skirt' ? c.ray([k * 1.2, y, 0.8], [0, 0, -1]) : c.ray([q === 'front' ? 1.6 : -1.6, y + 0.03, k], [q === 'front' ? -1 : 1, 0, 0]); return this.world('shell', p ?? [q === 'front' ? 0.95 : q === 'rear' ? -0.95 : k, y, q === 'skirt' ? c.wheels.z : k]); };
-    const kitView = (): View => { const q = m().kit!.slot; return { at: at(0, 0.12, q === 'skirt' ? 0.4 : 0.9), w: q === 'skirt' ? 1.7 : 1.15, h: 0.75, el: 14 }; };
+    const kitView = (): Look => { const q = m().kit!.slot; return { at: at(0, 0.12, q === 'skirt' ? 0.4 : 0.9), w: q === 'skirt' ? 1.7 : 1.15, h: 0.75, el: 14 }; };
 
     // ----- 線鋸 -----
     let wob = 0, side = 0, ref = 0, dir = 0;
@@ -394,7 +393,7 @@ export class Bench {
 
     return {
       hub: {
-        view: () => ({ at: at(0, 0.3 + T() * 0.5, 0), w: 2.2, h: 1.45 + T(), el: 24 }),
+        view: () => HUB.look(this.roof),
         enter: () => { this.spinV = 0; this.x.prep(); const w = this.x.todo(); this.tray.say(w ? w.text : '想改哪裡，就點哪裡'); this.tray.note(w ? w.title : '', w ? w.tip : '改好按「完成」看分數'); },
         tray: () => {
           const it = save.items[this.key], out: TrayItem[] = [{ text: '輪框', kind: 'line', run: () => { m().goal = ''; this.go('unscrew'); } }, { text: '撥輪子', kind: 'line', run: () => this.go('flick') }];
