@@ -33,7 +33,7 @@ import { Unbox, type Goods } from './unbox';
 import { Doll } from './doll';
 import type { Held } from './inhand';
 import type { Shot } from './framing';
-import type { Label } from './boxart';
+import { HERO, type Label } from './boxart';
 import * as boxart from './boxart';
 import * as packs from './packs';
 import { Studio, bounds } from './portrait';
@@ -193,7 +193,7 @@ async function boot() {
       stock?.list.forEach((q) => q.doll.free()); stock = { id: o.id, list: [] }; const temp = '~';
       o.cars.forEach((key, i) => { // 中間不能停下來等：暫時的車不可以被存進進度裡
         const { model } = got.get(key)!, c = infoOf(key), t = liveryOf(o.tints[i]); save.items[temp] = newItem(save.items[key].model, o.tints[i], String(o.id)); mountCar(temp, { model, paint: null }); job = null; const [maker, ...name] = c.name.split(' ');
-        stock!.list.push({ label: { maker, name: name.join(' '), livery: t.name, color: t.hex, no: o.no[i], side: portrait(180, 4, 1300, 640), hero: portrait(214, 6, 1300, 800) }, doll: new Doll(car, skins.car, film, baseOf(o.tints[i])) }); delete save.items[temp];
+        stock!.list.push({ label: { maker, name: name.join(' '), livery: t.name, color: t.hex, no: o.no[i], side: portrait(180, 4, 1300, 640), hero: portrait(HERO.yaw, HERO.pitch, 1300, 800, HERO.fov) }, doll: new Doll(car, skins.car, film, baseOf(o.tints[i])) }); delete save.items[temp];
       });
     }
     const lend = (key: string): Held => { if (key !== cur) mountCar(key, got.get(key)!); if (item().painted || item().decals.length) while (job) if (job.next().done) job = null; return held(); };
@@ -237,7 +237,7 @@ async function boot() {
     stage.lamp.visible = lamp; control.pose(pose.yaw, pose.pitch); control.update(0, stage.mount); stage.refreshShadow(); camera.aspect = size.w / size.h; return out;
   }
   /** 去背的車，印在盒子上 */
-  const studio = new Studio(renderer, () => stage.scene.environment), portrait = (yaw: number, pitch: number, w: number, h: number) => studio.take(car.root, yaw, pitch, w, h, () => glow.uToBody.value.copy(car.body.matrixWorld).invert());
+  const studio = new Studio(renderer, () => stage.scene.environment), portrait = (yaw: number, pitch: number, w: number, h: number, fov?: number) => studio.take(car.root, yaw, pitch, w, h, () => glow.uToBody.value.copy(car.body.matrixWorld).invert(), fov);
   /** 幫零件拍一張小圖，給按鈕用 */
   function snapshot(o: THREE.Object3D) {
     const w = 176, h = 132, s = new THREE.Scene(), c = new THREE.PerspectiveCamera(20, w / h, 0.5, 20), lamp = new THREE.DirectionalLight(0xffe2c0, 3.2), out = document.createElement('canvas'); out.width = w; out.height = h; s.background = new THREE.Color(0x1c1a19); s.environment = stage.scene.environment; s.environmentIntensity = 1.5; lamp.position.set(-2, 3, 3); s.add(o, lamp); c.position.set(0, 0.7, 3.6); c.lookAt(0, 0, 0);
@@ -279,7 +279,7 @@ async function boot() {
     const real = raw > 0 && raw < 0.4 ? raw : dt; if (phase === 'booth') boothFrame(dt); camera.getWorldDirection(viewDir).negate(); if (!job) painter.frame(real, viewDir);
     if (phase === 'booth' && hoverAt && !painter.gun && booth.tool === 'gun') ui.ring(hoverAt.x, hoverAt.y, painter.radius);
     if (dirtyAt && now > dirtyAt && !painter.gun && !job) void flushFilm();
-    if (phase !== 'unbox' || unbox.on) post.render(stage.scene, camera, painter.dist);
+    if (phase !== 'unbox' || unbox.on) post.render(stage.scene, camera, painter.dist, null, phase === 'unbox');
   }
 
   // ---------- 開場 ----------

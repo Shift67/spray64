@@ -23,6 +23,8 @@ const pass = (frag: string, uniforms: Record<string, THREE.IUniform>) => new THR
   fragmentShader: `precision highp float; in vec2 vUv; out vec4 o;\n${frag}`,
 });
 
+/** 透明塑膠放這一層，不進景深：後面的東西先模糊好，再把清楚的塑膠疊上去。直接一起模糊的話，塑膠會糊掉，外面還會多一圈光暈 */
+export const GLASS = 2;
 /** 半透明的東西只疊顏色，不動 alpha 裡的距離，景深才不會把它後面的東西弄糊 */
 export function seeThrough<M extends THREE.Material>(m: M) {
   m.transparent = true; m.blending = THREE.CustomBlending; m.blendSrc = THREE.SrcAlphaFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneFactor; return m;
@@ -31,6 +33,8 @@ export class Post {
   private main = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   private small = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   private blur = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  private glass = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  private none = new THREE.DataTexture(new Uint8Array(4), 1, 1); private solid = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
   private tri = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
   private quad = new THREE.Scene().add(this.tri);
   private cam = new THREE.Camera();
@@ -50,26 +54,26 @@ export class Post {
         s += texture(tSmall, vUv + vec2(cos(a), sin(a)) * r * uPx); }
       o = s / 28.; }`, { tSmall: { value: this.small.texture }, uPx: { value: new THREE.Vector2() } });
 
-  private out = pass(/* glsl */ `uniform sampler2D tMain, tBlur; uniform float uExposure; ${COC}
+  private out = pass(/* glsl */ `uniform sampler2D tMain, tBlur, tGlass; uniform float uExposure; ${COC}
     vec3 aces(vec3 c){
       c = mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777) * c;
       c = (c * (c + .0245786) - .000090537) / (c * (.983729 * c + .4329510) + .238081);
       return clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602) * c, 0., 1.); }
     void main(){
       vec4 m = texture(tMain, vUv), b = texture(tBlur, vUv);
-      vec3 c = mix(m.rgb, b.rgb / max(b.a, 1e-4), smoothstep(.0, .3, coc(m.a)));
+      vec3 c = mix(m.rgb, b.rgb / max(b.a, 1e-4), smoothstep(.0, .3, coc(m.a))); vec4 g = texture(tGlass, vUv); c = c * (1. - g.a) + g.rgb;
       c = aces(c * uExposure / .6);
       c = mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c));
       c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; // 避免暗部色階
-      o = vec4(c, 1.); }`, { tMain: { value: this.main.texture }, tBlur: { value: this.small.texture }, uExposure: { value: 1 }, ...this.shared });
+      o = vec4(c, 1.); }`, { tMain: { value: this.main.texture }, tBlur: { value: this.small.texture }, tGlass: { value: this.none as THREE.Texture }, uExposure: { value: 1 }, ...this.shared });
 
   constructor(private renderer: THREE.WebGLRenderer) {
-    this.tri.frustumCulled = false;
+    this.tri.frustumCulled = false; this.none.needsUpdate = true;
     renderer.toneMapping = THREE.NoToneMapping;
   }
 
   /** 邊緣平滑取幾點。換了要重建畫布 */
-  smooth(n: number) { if (this.main.samples === n) return; this.main.samples = n; this.main.dispose(); }
+  smooth(n: number) { if (this.main.samples === n) return; for (const t of [this.main, this.glass]) { t.samples = n; t.dispose(); } }
 
   setSize(w: number, h: number) {
     const sw = Math.ceil(w / 4), sh = Math.ceil(h / 4);
@@ -77,14 +81,22 @@ export class Post {
     this.down.uniforms.uPx.value.set(1 / w, 1 / h);
   }
 
-  /** to：畫到哪（沒給就是螢幕） */
-  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, focus: number, to: THREE.WebGLRenderTarget | null = null) {
+  /** 塑膠自己畫一張。先畫一次其他東西、只記遠近，擋在前面的紙盒和車才蓋得住它 */
+  private drawGlass(scene: THREE.Scene, camera: THREE.PerspectiveCamera, on: boolean) {
+    const { renderer: r, glass: g, main: { width, height } } = this, soft: THREE.Object3D[] = []; if (on) { on = false; scene.traverseVisible((o) => { if ([(o as THREE.Mesh).material ?? []].flat().some((m) => m.transparent)) soft.push(o); on ||= o.layers.isEnabled(GLASS) && (o as THREE.Mesh).isMesh; }); } this.out.uniforms.tGlass.value = on ? g.texture : this.none; if (!on) { if (g.width > 1) g.setSize(1, 1); return; }
+    if (g.width !== width || g.height !== height) g.setSize(width, height); const bg = scene.background, auto = r.autoClear;
+    for (const o of soft) o.visible = false; scene.background = null; r.autoClear = false; r.setRenderTarget(g); r.setClearColor(0, 0); r.clear(); scene.overrideMaterial = this.solid; r.render(scene, camera);
+    for (const o of soft) o.visible = true; scene.overrideMaterial = null; camera.layers.set(GLASS); r.render(scene, camera); camera.layers.set(0); scene.background = bg; r.autoClear = auto;
+  }
+
+  /** to：畫到哪（沒給就是螢幕）。glass：場景裡有透明塑膠 */
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, focus: number, to: THREE.WebGLRenderTarget | null = null, glass = false) {
     const r = this.renderer;
     this.shared.uFocus.value = focus; this.shared.uRange.value = tuning.focusRange; this.shared.uBlur.value = Math.min(1, tuning.blur * 1.5);
     const rad = 0.03 * tuning.blur; // 佔畫面高度的比例
     const px = this.disc.uniforms.uPx.value.set((rad * this.main.height) / this.main.width, rad);
     this.out.uniforms.uExposure.value = tuning.exposure;
-    r.setRenderTarget(this.main); r.render(scene, camera);
+    r.setRenderTarget(this.main); r.render(scene, camera); this.drawGlass(scene, camera, glass);
     this.blit(this.down, this.small); 
     this.disc.uniforms.tSmall.value = this.small.texture; this.blit(this.disc, this.blur);
     px.multiplyScalar(0.4); this.disc.uniforms.tSmall.value = this.blur.texture; this.blit(this.disc, this.small); // 第二次抹掉取樣顆粒

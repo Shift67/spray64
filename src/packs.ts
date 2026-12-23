@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FACE, SHELL, TAB, backCard, cardBack, boxBack, boxBottom, boxEnd, boxFace, boxTop, greyOf, hookOf, kindOf, texture, type Label } from './boxart';
+import { GLASS } from './post';
 
 /** 模型車的包裝：紙盒（紙套、盒舌、透明內襯）和吊卡（背卡、泡殼、小紙盒）。只管長相和「開到哪」，怎麼操作在 inhand.ts */
 const { clamp, lerp, smoothstep } = THREE.MathUtils, PI = Math.PI, D = PI / 180;
@@ -18,17 +19,11 @@ const print = (c: HTMLCanvasElement) => new THREE.MeshPhysicalMaterial({ map: te
 /** 透明塑膠：平的地方幾乎看不見，斜著看、彎角和邊緣會反光。map 的透明度是塑膠多厚，0 的地方是洞 */
 export function plastic(thick = 0.05, map: THREE.Texture | null = null) {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xdfe8ec, map, roughness: 0.08, envMapIntensity: 1.5, side: THREE.DoubleSide, depthWrite: false, transparent: true, forceSinglePass: true });
-  m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneFactor; // 不動 alpha 裡的距離，景深才不會弄糊後面的車
+  m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.OneFactor; m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
   m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `float thick = ${map ? 'diffuseColor.a' : thick.toFixed(3)}, there = smoothstep(.0, .02, thick), slant = pow(1. - saturate(abs(dot(normal, normalize(vViewPosition)))), 2.5), cover = min(1., thick + slant * .32) * there;
-    gl_FragColor = vec4(totalSpecular / (1. + dot(totalSpecular, vec3(.5))) * there + totalDiffuse * cover, cover);`); };
+    vec3 shine = reflectedLight.directSpecular + reflectedLight.indirectSpecular * mix(.3, 1., smoothstep(0., .35, slant)); // 正對著看幾乎沒有反光，才看得清楚裡面
+    gl_FragColor = vec4(shine / (1. + dot(shine, vec3(.5))) * there + totalDiffuse * cover, cover);`); };
   m.customProgramCacheKey = () => `plastic${map ? 'map' : thick}`; return m;
-}
-/** 景深看的是「後面那個東西多遠」，塑膠看得見的地方（亮邊、彎角）要另外把自己的距離寫進 alpha，才不會跟著背景糊掉。map：照貼圖的透明度；all：整個都算；都沒有的話照斜的程度 */
-function sharp(map: THREE.Texture | null = null, all = false) {
-  const m = new THREE.ShaderMaterial({ uniforms: { t: { value: map } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.ZeroFactor,
-    vertexShader: 'varying vec3 n, p; varying vec2 q; void main(){ vec4 v = modelViewMatrix * vec4(position, 1.); n = normalMatrix * normal; p = v.xyz; q = uv; gl_Position = projectionMatrix * v; }',
-    fragmentShader: `varying vec3 n, p; varying vec2 q; uniform sampler2D t; void main(){ ${all ? '' : map ? 'if (texture2D(t, q).a < .12) discard;' : 'if (abs(dot(normalize(n), normalize(p))) > .55) discard;'} gl_FragColor = vec4(0., 0., 0., 1. / gl_FragCoord.w); }` });
-  return m;
 }
 // ---------- 形狀 ----------
 /** 圓角矩形的一圈點，逆時針 */
@@ -75,7 +70,7 @@ export type Tug = 'flap' | 'slide' | 'lid' | 'peel' | 'take';
 export interface Pack { readonly kind: 'box' | 'blister'; readonly tugs: Tug[]; root: THREE.Group; seat: THREE.Group; w: number; h: number; pose(): void; fit(size: THREE.Vector3): number; grip(t: Tug): THREE.Vector3; free(): void }
 /** 用完把貼圖和形狀還給顯示卡 */
 function free(root: THREE.Object3D) { root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh || m.userData.lent) return; m.geometry.dispose(); for (const k of [m.material].flat() as THREE.MeshStandardMaterial[]) { k.map?.dispose(); k.dispose(); } }); root.removeFromParent(); }
-const add = (g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material | THREE.Material[], x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = !(m as THREE.Material).transparent; g.add(o); return o; };
+const add = (g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material | THREE.Material[], x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); if ((m as THREE.Material).transparent) o.layers.set(GLASS); else o.castShadow = o.receiveShadow = true; g.add(o); return o; };
 
 // ---------- 紙盒 ----------
 const TONGUE = 0.13, GAP = 0.004;
@@ -94,8 +89,7 @@ export class PaperBox implements Pack {
     for (const up of [1, -1]) { const q = new THREE.Group(), a = d / 2 - t - 0.012, s = new THREE.Shape([[-a, 0], [a, 0], [a * 0.84, -0.2], [-a * 0.84, -0.2]].map(([x, y]) => new THREE.Vector2(x, y * up))); add(q, new THREE.ExtrudeGeometry(s, { depth: t * 0.8, bevelEnabled: false }).rotateY(-PI / 2), B); q.position.set(w / 2 - t - GAP, up * (h / 2 - t), 0); S.add(q); this.dust.push(q); }
     // 透明內襯：下盤裝車，上蓋從後緣掀開
     const { lip, w: tw, h: th, d: td } = TRAY, low = th * 0.4, up = th - low - 0.003, clear = plastic(0.045), rim = plastic(0.42), at = -th / 2 + low, o = { w: tw - lip * 2, h: td - lip * 2, lip, r: 0.05 }, edge = hoop(tw / 2, td / 2, 0.06);
-    const slant = sharp(), line = sharp(null, true), solid = (g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, y: number, z: number) => { add(g, geo, m, 0, y, z); add(g, geo, m === rim ? line : slant, 0, y, z); };
-    solid(this.tray, cup({ ...o, d: low }).rotateX(PI / 2), clear, at, 0); solid(this.tray, wire(edge, 0.0035).rotateX(PI / 2), rim, at, 0); solid(this.lid, cup({ ...o, d: up }).rotateX(-PI / 2), clear, 0, td / 2); solid(this.lid, wire(edge, 0.0035).rotateX(-PI / 2), rim, 0, td / 2); this.lid.position.set(0, at + 0.004, -td / 2); this.tray.position.z = -TRAY.back; this.tray.add(this.lid, this.seat);
+    add(this.tray, cup({ ...o, d: low }).rotateX(PI / 2), clear, 0, at, 0); add(this.tray, wire(edge, 0.0035).rotateX(PI / 2), rim, 0, at, 0); add(this.lid, cup({ ...o, d: up }).rotateX(-PI / 2), clear, 0, 0, td / 2); add(this.lid, wire(edge, 0.0035).rotateX(-PI / 2), rim, 0, 0, td / 2); this.lid.position.set(0, at + 0.004, -td / 2); this.tray.position.z = -TRAY.back; this.tray.add(this.lid, this.seat);
     this.seat.position.set(0, -th / 2 + 0.006, 0); this.seat.rotation.y = PI; this.pose();
   }
   fit(s: THREE.Vector3) { return Math.min(CAR_LONG / s.x, (TRAY.d - TRAY.lip * 2 - 0.045) / s.z, (TRAY.h - 0.035) / s.y); }
@@ -119,21 +113,21 @@ export class PaperBox implements Pack {
 }
 
 // ---------- 吊卡 ----------
-const DEEP = 0.42;
+const DEEP = 0.48;
 /** 塑膠殼平的那一片：透明度就是塑膠多厚。外框、掛孔、壓線亮一點，泡殼和小紙盒的位置挖空 */
-function plate(kind: keyof typeof SHELL, hook: boolean, back: boolean) {
+function plate(kind: keyof typeof SHELL, hook: boolean, back: boolean, bubble: number[] = []) {
   const s = SHELL[kind], W = 760, H = W * s.ratio, T = H * (TAB[2] / 100), c = document.createElement('canvas'); c.width = W; c.height = Math.round(H + T); const g = c.getContext('2d')!, X = (p: number) => (p * W) / 100, Y = (p: number) => (p * H) / 100;
   const round = (x0: number, y0: number, x1: number, y1: number, r: number) => { g.moveTo(x0 + r, y0); g.arcTo(x1, y0, x1, y1, r); g.arcTo(x1, y1, x0, y1, r); g.arcTo(x0, y1, x0, y0, r); g.arcTo(x0, y0, x1, y0, r); g.closePath(); }, [h0, h1, h2, h3] = s.hole, m = (h0 + h1) / 2;
   const outline = (q: number) => { const r = 34, a = q, b = W - q, y = H - q; g.beginPath(); g.moveTo(a + r, q); if (hook) { g.lineTo(X(m - 4), q); g.lineTo(X(m - 4), Y(h2 + 2.2)); g.lineTo(X(h0 + 2), Y(h2 + 2.2)); g.lineTo(X(h0 + 2), Y(h3) + q * 0.4); g.lineTo(X(h1 - 2), Y(h3) + q * 0.4); g.lineTo(X(h1 - 2), Y(h2 + 2.2)); g.lineTo(X(m + 4), Y(h2 + 2.2)); g.lineTo(X(m + 4), q); } g.arcTo(b, q, b, y, r); g.arcTo(b, y, a, y, r); if (!back) { g.lineTo(X(TAB[1]), y); g.lineTo(X(TAB[1] - 4), y + T - 4); g.lineTo(X(TAB[0] + 4), y + T - 4); g.lineTo(X(TAB[0]), y); } g.arcTo(a, y, a, q, r); g.arcTo(a, q, b, q, r); g.closePath(); }, hole = () => { g.beginPath(); g.moveTo(X(m), Y(h2)); g.lineTo(X(h1), Y(h3) - 14); g.lineTo(X(h1) - 14, Y(h3)); g.lineTo(X(h0) + 14, Y(h3)); g.lineTo(X(h0), Y(h3) - 14); g.closePath(); };
-  g.lineJoin = 'round'; outline(2); g.fillStyle = `rgba(255,255,255,${back ? 0.03 : 0.055})`; g.fill(); g.strokeStyle = 'rgba(255,255,255,.62)'; g.lineWidth = 5; g.stroke(); if (!back) { outline(13); g.strokeStyle = 'rgba(255,255,255,.17)'; g.lineWidth = 2.5; g.stroke(); if (kind === 'clear') { g.beginPath(); g.moveTo(16, Y(12.6)); g.lineTo(W - 16, Y(12.6)); g.stroke(); } }
+  g.lineJoin = 'round'; outline(2); g.fillStyle = `rgba(255,255,255,${back ? 0.03 : 0.035})`; g.fill(); g.strokeStyle = 'rgba(255,255,255,.62)'; g.lineWidth = 5; g.stroke(); if (!back) { outline(13); g.strokeStyle = 'rgba(255,255,255,.17)'; g.lineWidth = 2.5; g.stroke(); if (kind === 'clear') { g.beginPath(); g.moveTo(16, Y(12.6)); g.lineTo(W - 16, Y(12.6)); g.stroke(); } }
   if (!hook) { hole(); g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; g.fill(); g.globalCompositeOperation = 'source-over'; g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 5; g.stroke(); }
-  if (!back) { g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; for (const [x0, x1, y0, y1] of [s.bubble, s.box]) { g.beginPath(); round(X(x0) + 3, Y(y0) + 3, X(x1) - 3, Math.min(Y(y1), H - 6) - 3, 22); g.fill(); } }
+  if (!back) { g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; for (const [x0, x1, y0, y1] of [bubble, s.box]) { g.beginPath(); round(X(x0) + 3, Y(y0) + 3, X(x1) - 3, Math.min(Y(y1), H - 6) - 3, 22); g.fill(); } }
   return texture(c);
 }
 export class Blister implements Pack {
   readonly kind = 'blister'; readonly tugs: Tug[] = ['peel', 'take']; root = new THREE.Group(); seat = new THREE.Group(); w = CARD_W; h: number; readonly type; readonly front = new THREE.Group(); readonly card = new THREE.Group(); readonly small = new THREE.Group(); private skins: Flex[] = []; readonly box: THREE.Mesh; readonly board: THREE.Mesh;
   /** 塑膠殼：0..1 是掀凸耳，殼先彎；1..2 是整片往前彈開、往上翻。鬆開後背卡和小紙盒往前倒多少（0..1） */
-  peeled = 0; loose = 0; /** 翻過去的速度，殼會甩一下 */ whip = 0; /** 整片殼飛走多少 */ away = 0; private was = ''; private rest: { card: THREE.Vector3; small: THREE.Vector3 };
+  private bubble: number[]; peeled = 0; loose = 0; /** 翻過去的速度，殼會甩一下 */ whip = 0; /** 整片殼飛走多少 */ away = 0; private was = ''; private rest: { card: THREE.Vector3; small: THREE.Vector3 };
   constructor(l: Label) {
     const kind = (this.type = kindOf(l.no)), hook = hookOf(l.no), s = SHELL[kind], W = CARD_W, H = (this.h = W * s.ratio), X = (p: number) => (p / 100 - 0.5) * W, Y = (p: number) => (0.5 - p / 100) * H, B = board(), T = (H * TAB[2]) / 100; this.root.add(this.card, this.small, this.front);
     // 背卡：有厚度的紙，滿版的那種掛孔打穿
@@ -145,14 +139,15 @@ export class Blister implements Pack {
     const clear = plastic(0.05), rim = plastic(0.4), [k0, k1, floor] = s.car, seatY = Y(floor) - Y(c3), sx = (X(k0) + X(k1)) / 2 - cx, pw = X(k1) - X(k0) + 0.16; add(this.card, new THREE.BoxGeometry(pw, 0.008, DEEP - 0.02), clear, sx, seatY - 0.007, DEEP / 2 + 0.008); add(this.card, new THREE.BoxGeometry(pw, 0.004, 0.006), rim, sx, seatY - 0.004, DEEP - 0.004); this.seat.position.set(sx, seatY, DEEP / 2 + 0.006); this.seat.rotation.y = PI; this.card.add(this.seat);
     // 小紙盒：就是同一個紙盒，正面整張縮小
     const [b0, b1, b2, b3] = s.box, bw = X(b1) - X(b0), bh = bw / FACE.ratio, grey = new THREE.MeshPhysicalMaterial({ color: greyOf(l.color), roughness: 0.5, clearcoat: 0.7 }), tint = new THREE.MeshPhysicalMaterial({ color: l.color, roughness: 0.5, clearcoat: 0.7 }); this.box = add(this.small, new THREE.BoxGeometry(bw, bh, DEEP - 0.012), [grey, tint, print(boxTop(l, DEEP / bw)), print(boxBottom(l, DEEP / bw)), print(boxFace(l, 1340)), grey], 0, bh / 2, -(DEEP - 0.012) / 2); this.small.position.set((X(b0) + X(b1)) / 2, (Y(b2) + Y(b3)) / 2 - bh / 2, DEEP - 0.004);
-    // 塑膠殼：平片、車的泡殼、小紙盒那格、外框亮邊，一起彎
-    const tex = plate(kind, hook, false), flat = new THREE.PlaneGeometry(W, H + T, 2, 72).translate(0, -T / 2, 0), slant = sharp(), line = sharp(null, true), skin = (geo: THREE.BufferGeometry, m: THREE.Material, near: THREE.Material = m === rim ? line : slant) => { this.skins.push(new Flex(geo, H + T, (x, y, z) => [x, H / 2 - y, z], (u, q, n) => [u, H / 2 - q, n])); for (const k of [m, near]) add(this.front, geo, k).frustumCulled = false; };
-    skin(flat, plastic(0, tex), sharp(tex)); const pocket = (x0: number, x1: number, y0: number, y1: number, d: number, m: number, r = 0.05, e = 0.04) => { const w = X(x1) - X(x0) + m * 2, h = Y(y0) - Y(y1) + m * 2, x = (X(x0) + X(x1)) / 2, y = (Y(y0) + Y(y1)) / 2; skin(cup({ w, h, d, r, e, draft: 0.006 }).translate(x, y, 0), clear); skin(wire(hoop(w / 2 - e - 0.006, h / 2 - e - 0.006, r * 0.6), 0.0028, d - 0.0005).translate(x, y, 0), rim); };
-    pocket(s.bubble[0], s.bubble[1], s.bubble[2], s.bubble[3], DEEP + 0.03, 0); const my = (b2 + b3) / 2, half = ((bh / H) * 100) / 2; pocket(b0, b1, my - half, my + half, DEEP + 0.016, 0.018, 0.018, 0.022);
+    // 塑膠殼：平片、車的泡殼、小紙盒那格、外框亮邊，一起彎。高的車泡殼往上長，車才不會縮得太小，最高長到大車的下緣
+    const tall = l.side.size, need = tall ? ((CAR_LONG / tall.x) * tall.y + 0.032) / H : 0; this.bubble = [s.bubble[0], s.bubble[1], Math.max(s.hero[3] + 1.5, Math.min(s.bubble[2], floor - need * 100)), s.bubble[3]];
+    const tex = plate(kind, hook, false, this.bubble), flat = new THREE.PlaneGeometry(W, H + T, 2, 72).translate(0, -T / 2, 0), skin = (geo: THREE.BufferGeometry, m: THREE.Material) => { this.skins.push(new Flex(geo, H + T, (x, y, z) => [x, H / 2 - y, z], (u, q, n) => [u, H / 2 - q, n])); add(this.front, geo, m).frustumCulled = false; };
+    skin(flat, plastic(0, tex)); const pocket = (x0: number, x1: number, y0: number, y1: number, d: number, m: number, r = 0.05, e = 0.04) => { const w = X(x1) - X(x0) + m * 2, h = Y(y0) - Y(y1) + m * 2, x = (X(x0) + X(x1)) / 2, y = (Y(y0) + Y(y1)) / 2; skin(cup({ w, h, d, r, e, draft: 0.006 }).translate(x, y, 0), clear); skin(wire(hoop(w / 2 - e - 0.006, h / 2 - e - 0.006, r * 0.6), 0.0028, d - 0.0005).translate(x, y, 0), rim); };
+    pocket(this.bubble[0], this.bubble[1], this.bubble[2], this.bubble[3], DEEP + 0.03, 0); const my = (b2 + b3) / 2, half = ((bh / H) * 100) / 2; pocket(b0, b1, my - half, my + half, DEEP + 0.016, 0.018, 0.018, 0.022);
     const o = hoop(W / 2 - 0.004, H / 2 - 0.004, 0.066); skin(wire(o, 0.0045), rim); const bk = add(this.root, new THREE.PlaneGeometry(W, H + T).translate(0, -T / 2, 0), plastic(0, plate(kind, hook, true)), 0, 0, -0.03); bk.renderOrder = -1;
     this.rest = { card: this.card.position.clone(), small: this.small.position.clone() }; this.pose();
   }
-  fit(s: THREE.Vector3) { const t = SHELL[this.type], room = ((t.car[2] - t.bubble[2]) / 100) * this.h; return Math.min(CAR_LONG / s.x, (DEEP - 0.03) / s.z, (room - 0.03) / s.y); }
+  fit(s: THREE.Vector3) { const room = ((SHELL[this.type].car[2] - this.bubble[2]) / 100) * this.h; return Math.min(CAR_LONG / s.x, (DEEP - 0.03) / s.z, (room - 0.03) / s.y); }
   pose() {
     const key = [this.peeled, this.loose, this.whip, this.away].map((v) => v.toFixed(4)).join(); if (key === this.was) return; const old = this.was.split(','); this.was = key; const { h } = this, L = h * (1 + TAB[2] / 100), p = clamp(this.peeled, 0, 1), f = clamp(this.peeled - 1, 0, 1), pop = smoothstep(f, 0, 0.3), flip = smoothstep(f, 0.2, 1);
     if (old[0] !== this.peeled.toFixed(4) || old[2] !== this.whip.toFixed(4) || old[3] !== this.away.toFixed(4)) { const tilt = 158 * flip * D, tab = 62 * p * (1 - pop) * D, out = 0.15 * p * (1 - pop); for (const s of this.skins) s.bend((q) => tilt - this.whip * (q / L) ** 2 * 1.6 + tab * smoothstep(q, h, L), (q) => out * (q / L) ** 2); this.front.position.set(0, flip * 0.12 + this.away * this.away * 2.6, pop * 0.5 - this.away * 0.8); this.front.visible = this.away < 1; }

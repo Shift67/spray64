@@ -10,6 +10,8 @@ export interface Label { maker: string; name: string; livery: string; color: str
 /** 紙盒正面，寬：高 = 2.23：1。數字是佔盒面寬、高的百分比：[左, 右, 上, 下] */
 export const FACE = { ratio: 2.23, split: 64, last: [2, 54, 9, 35], one: [8, 47, 38.5, 65], right: 97.5, name: [14.5, 20], livery: 27.5, line: [70, 97.5, 26], car: [28, 96.5, 95.5], tall: 56 } as const;
 /** 吊卡兩種：clear 上方透明、full 背卡滿版。百分比以塑膠殼外框為準，不含下面的凸耳 */
+/** 背卡上的情境大車怎麼拍：轉幾度（180 是正側面）、俯視幾度、鏡頭多廣。越廣車頭越大、越有氣勢 */
+export const HERO = { yaw: 229, pitch: 7, fov: 29 };
 export const SHELL = {
   clear: { ratio: 1.58, card: [3, 96, 14, 97], hole: [35, 62, 3, 10.5], logo: [9, 34, 17, 25], hero: [9, 89, 26, 47], bubble: [5, 89, 54, 71.5], car: [16, 78, 70], box: [3, 91, 72, 97] },
   full: { ratio: 1.41, card: [3, 96, 2, 97], hole: [37, 63, 4.5, 14.5], logo: [9, 34, 5, 14], hero: [9, 89, 17.5, 42], bubble: [5, 89, 48.5, 70], car: [16, 78, 68], box: [3, 91, 71, 99] },
@@ -93,24 +95,24 @@ export function boxEnd(l: Label, w: number, h: number, tongue = 0) {
   mark(g, x + W * 0.2, x + W * 0.82, h * 0.1, h * 0.42, grey); g.fillStyle = '#f4f4f2'; line(g, l.maker, x + W / 2, h * 0.6, h * 0.07, 'center', 400, W * 0.88); line(g, l.name, x + W / 2, h * 0.69, h * 0.07, 'center', 600, W * 0.88); line(g, `${TEXT.box.no}${String(l.no).padStart(4, '0')}`, x + W / 2, h * 0.85, h * 0.055, 'center', 400, W * 0.88); return c;
 }
 
-/** 背卡的情境：晚上的街、雪山公路、車庫、海邊傍晚。平塗，自己畫的 */
-function scene(g: CanvasRenderingContext2D, w: number, h: number, hz: number, kind: number) {
+/** 背卡的情境：晚上的街、雪山公路、車庫、海邊傍晚。平塗，自己畫的。logo：標誌的範圍，後面不放亮的東西 */
+function scene(g: CanvasRenderingContext2D, w: number, h: number, hz: number, kind: number, logo: number[]) {
   const box = (c: string, x: number, y: number, a: number, b: number) => { g.fillStyle = c; g.fillRect(x, y, a, b); }, poly = (c: string, ...p: number[]) => { g.fillStyle = c; g.beginPath(); for (let i = 0; i < p.length; i += 2) if (i) g.lineTo(p[i], p[i + 1]); else g.moveTo(p[0], p[1]); g.closePath(); g.fill(); };
   if (kind === 0) {
     box('#0f141c', 0, 0, w, hz); box('#19212d', 0, hz - w * 0.12, w, w * 0.12);
     for (let i = 0; i < 12; i++) { const a = i * w * 0.088 - w * 0.02, t = hz - w * (0.16 + ((i * 37) % 23) / 100); box('#161e29', a, t, w * 0.075, hz - t); }
-    for (let i = 0; i < 8; i++) { const a = i * w * 0.135 - w * 0.03, t = hz - w * (0.09 + ((i * 53) % 19) / 100), q = w * 0.112; box('#0b0f15', a, t, q, hz - t); for (let y = t + w * 0.018, r = 0; y < hz - w * 0.025; y += w * 0.03, r++) for (let k = 0; k < 4; k++) if ((i * 7 + r * 5 + k * 11) % 5 < 2) box((i + r + k) % 6 ? '#e2ab4e' : '#9fc0d0', a + q * (0.14 + k * 0.2), y, q * 0.1, w * 0.014); }
+    for (let i = 0; i < 8; i++) { const a = i * w * 0.135 - w * 0.03, t = hz - w * (0.09 + ((i * 53) % 19) / 100), q = w * 0.112; box('#0b0f15', a, t, q, hz - t); for (let y = t + w * 0.018, r = 0; y < hz - w * 0.025; y += w * 0.03, r++) for (let k = 0; k < 4; k++) { const x = a + q * (0.14 + k * 0.2); if ((i * 7 + r * 5 + k * 11) % 5 < 2 && (x < logo[0] - w * 0.03 || x > logo[1] + w * 0.015 || y > logo[3] + w * 0.01)) box((i + r + k) % 6 ? '#e2ab4e' : '#9fc0d0', x, y, q * 0.1, w * 0.014); } }
     box('#1b1a1e', 0, hz, w, h); for (let i = 0; i < 26; i++) { g.globalAlpha = 0.07 + ((i * 3) % 5) * 0.02; box(i % 4 ? '#e2ab4e' : '#9fc0d0', ((i * 211) % 100) * w * 0.01, hz + w * 0.004, w * 0.01, w * (0.03 + ((i * 7) % 6) * 0.018)); } g.globalAlpha = 1;
     poly('#d8d2c2', w * 0.46, h, w * 0.495, hz + w * 0.12, w * 0.505, hz + w * 0.12, w * 0.54, h); for (const x of [0.1, 0.93]) { box('#07090c', w * x, hz - w * 0.42, w * 0.008, w * 0.42); box('#07090c', w * x - (x < 0.5 ? 0 : w * 0.06), hz - w * 0.42, w * 0.068, w * 0.007); g.globalAlpha = 0.16; g.fillStyle = '#ffdf9a'; const cx = w * x + (x < 0.5 ? w * 0.064 : -w * 0.056); for (const r of [0.055, 0.034, 0.018]) { g.beginPath(); g.arc(cx, hz - w * 0.408, w * r, 0, 7); g.fill(); } g.globalAlpha = 1; }
   } else if (kind === 1) {
     box('#6d9bc0', 0, 0, w, hz); for (const [x, y, a] of [[0.02, 0.62, 0.4], [0.52, 0.5, 0.46], [0.2, 0.78, 0.5], [0.7, 0.83, 0.34]]) { g.globalAlpha = 0.55; box('#dbe7ee', x * w, hz * y, a * w, w * 0.012); box('#dbe7ee', (x + 0.06) * w, hz * y - w * 0.013, a * 0.55 * w, w * 0.014); g.globalAlpha = 1; }
-    const px = w * 0.66, py = hz - w * 0.36; poly('#5a7286', w * 0.12, hz, px - w * 0.05, py, px + w * 0.05, py, w * 1.16, hz); poly('#eef3f6', px - w * 0.05, py, px + w * 0.05, py, px + w * 0.17, py + w * 0.115, px + w * 0.115, py + w * 0.095, px + w * 0.085, py + w * 0.145, px + w * 0.03, py + w * 0.1, px - w * 0.02, py + w * 0.155, px - w * 0.075, py + w * 0.095, px - w * 0.13, py + w * 0.135, px - w * 0.165, py + w * 0.1);
+    const t = Math.min(w * 0.36, hz * 0.8) / 0.36, px = w * 0.72, py = hz - t * 0.36; poly('#5a7286', px - w * 0.05 - t * 0.49, hz, px - w * 0.05, py, px + w * 0.05, py, px + w * 0.05 + t * 0.45, hz); poly('#eef3f6', px - w * 0.05, py, px + w * 0.05, py, px + w * 0.05 + t * 0.12, py + t * 0.096, px + w * 0.05 + t * 0.07, py + t * 0.08, px + w * 0.05 + t * 0.04, py + t * 0.125, px + w * 0.03, py + t * 0.085, px - w * 0.02, py + t * 0.14, px - w * 0.05 - t * 0.02, py + t * 0.085, px - w * 0.05 - t * 0.07, py + t * 0.12, px - w * 0.05 - t * 0.11, py + t * 0.081);
     poly('#435a4c', 0, hz - w * 0.05, w * 0.2, hz - w * 0.1, w * 0.4, hz - w * 0.035, w * 0.66, hz - w * 0.075, w, hz - w * 0.03, w, hz, 0, hz); for (let i = 0; i < 17; i++) { const x = ((i * 61) % 100) * w * 0.01, s = w * (0.02 + ((i * 7) % 4) * 0.005); poly('#2f4438', x, hz - s * 2.4, x + s, hz, x - s, hz); }
     box('#6f6455', 0, hz, w, h); poly('#494642', -w * 0.1, h, w * 0.3, hz, w * 0.62, hz, w * 1.4, h); for (let i = 0; i < 6; i++) { const a = hz + (h - hz) * (i / 6) ** 1.5, b = hz + (h - hz) * ((i + 0.5) / 6) ** 1.5; box('#d7c9a0', w * (0.46 + 0.02 * i), a, w * (0.006 + i * 0.004), b - a); }
   } else if (kind === 2) {
     box('#3b3f41', 0, 0, w, hz); for (let y = 0; y < hz; y += w * 0.032) box('#343839', w * 0.12, y, w * 0.62, w * 0.005); box('#2b2e30', w * 0.105, 0, w * 0.016, hz); box('#2b2e30', w * 0.74, 0, w * 0.016, hz);
     box('#a32a17', w * 0.8, hz - w * 0.2, w * 0.17, w * 0.2); for (let i = 1; i < 5; i++) box('#7d1f10', w * 0.81, hz - w * 0.2 + i * w * 0.038, w * 0.15, w * 0.006); for (let i = 0; i < 3; i++) { g.fillStyle = '#17181a'; g.beginPath(); g.arc(w * 0.05, hz - w * (0.045 + i * 0.075), w * 0.055, 0, 7); g.fill(); g.fillStyle = '#3b3f41'; g.beginPath(); g.arc(w * 0.05, hz - w * (0.045 + i * 0.075), w * 0.024, 0, 7); g.fill(); }
-    for (const x of [0.28, 0.62]) { g.globalAlpha = 0.13; poly('#ffe3ad', w * x - w * 0.03, hz * 0.4, w * x + w * 0.03, hz * 0.4, w * x + w * 0.24, hz + w * 0.2, w * x - w * 0.24, hz + w * 0.2); g.globalAlpha = 1; box('#111213', w * x - 1, 0, 3, hz * 0.34); poly('#1b1c1e', w * x - w * 0.018, hz * 0.33, w * x + w * 0.018, hz * 0.33, w * x + w * 0.05, hz * 0.4, w * x - w * 0.05, hz * 0.4); box('#ffe9bd', w * x - w * 0.034, hz * 0.4, w * 0.068, w * 0.008); }
+    for (const x of [0.71]) { g.globalAlpha = 0.13; poly('#ffe3ad', w * x - w * 0.03, hz * 0.4, w * x + w * 0.03, hz * 0.4, w * x + w * 0.24, hz + w * 0.2, w * x - w * 0.24, hz + w * 0.2); g.globalAlpha = 1; box('#111213', w * x - 1, 0, 3, hz * 0.34); poly('#1b1c1e', w * x - w * 0.018, hz * 0.33, w * x + w * 0.018, hz * 0.33, w * x + w * 0.05, hz * 0.4, w * x - w * 0.05, hz * 0.4); box('#ffe9bd', w * x - w * 0.034, hz * 0.4, w * 0.068, w * 0.008); }
     box('#57524b', 0, hz, w, h); for (let i = -7; i < 15; i++) poly('#4a463f', w * (i / 8), hz, w * (i / 8) + w * 0.004, hz, w * (0.5 + (i / 8 - 0.5) * 2.6) + w * 0.01, h, w * (0.5 + (i / 8 - 0.5) * 2.6), h); for (let i = 1; i < 7; i++) box('#4a463f', 0, hz + (h - hz) * (i / 7) ** 1.7, w, w * 0.003 + i);
   } else {
     ['#2b2944', '#4a3150', '#7a3d50', '#b0563f', '#dd8a40', '#efb45c'].forEach((c, i) => box(c, 0, (hz * i) / 6, w, hz / 6 + 1)); g.fillStyle = '#fbe3a0'; g.beginPath(); g.arc(w * 0.7, hz - w * 0.075, w * 0.085, 0, 7); g.fill();
@@ -123,7 +125,7 @@ function scene(g: CanvasRenderingContext2D, w: number, h: number, hz: number, ki
 export function backCard(l: Label, kind: ShellKind, W = 1024) {
   const s = SHELL[kind], [x0, x1, y0, y1] = s.card, k = W / (x1 - x0), v = (k * s.ratio), H = Math.round((y1 - y0) * v), [c, g] = page(W, H), X = (p: number) => (p - x0) * k, Y = (p: number) => (p - y0) * v;
   const [a, b, t, u] = s.hero, q = Math.min((X(b) - X(a)) / l.hero.width, (Y(u) - Y(t)) / l.hero.height), w = l.hero.width * q, h = l.hero.height * q, mid = (X(a) + X(b)) / 2;
-  scene(g, W, H, Math.max(H * 0.1, Y(u) - h + l.hero.level * q), l.no % 4); ground(g, l.hero, mid - w / 2, Y(u) - h, q); g.imageSmoothingQuality = 'high'; g.drawImage(l.hero, mid - w / 2, Y(u) - h, w, h); mark(g, X(s.logo[0]), X(s.logo[1]), Y(s.logo[2]), Y(s.logo[3]), '#ffffff'); return c;
+  scene(g, W, H, Math.max(H * 0.1, Y(u) - h + l.hero.level * q), l.no % 4, [X(s.logo[0]), X(s.logo[1]), Y(s.logo[2]), Y(s.logo[3])]); ground(g, l.hero, mid - w / 2, Y(u) - h, q); g.imageSmoothingQuality = 'high'; g.drawImage(l.hero, mid - w / 2, Y(u) - h, w, h); mark(g, X(s.logo[0]), X(s.logo[1]), Y(s.logo[2]), Y(s.logo[3]), '#ffffff'); return c;
 }
 /** 像條碼的線和編號（不是真的條碼，掃不出東西） */
 function bars(g: CanvasRenderingContext2D, l: Label, x: number, y: number, w: number, h: number) {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PIVOT_Y } from './carModel';
+import { GLASS } from './post';
 import { tuning } from './tuning';
 
 /** 工作桌、握把、檯燈、環境反射。車子以外的一切。 */
@@ -93,7 +94,7 @@ export function buildStage(renderer: THREE.WebGLRenderer): Stage {
   const prop = new THREE.Group(); prop.add(head); scene.add(prop);
   const spill = new THREE.PointLight(0xffb46e, 2, 9, 1.6); // 燈罩在牆上的餘光
   spill.position.set(-0.8, 1.15, -2.6);
-  scene.add(spill);
+  scene.add(spill); for (const l of [lamp, fill, spill]) l.layers.enable(GLASS); // 透明塑膠分開畫，燈也要照得到
   const rod = (a: THREE.Vector3, b: THREE.Vector3) => {
     const o = put(new THREE.CylinderGeometry(0.03, 0.03, a.distanceTo(b), 12), shadeMat);
     o.position.copy(a).lerp(b, 0.5); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); o.castShadow = false; prop.add(o);
