@@ -88,5 +88,5 @@ export function buildKuma() {
   k.line('body-top', [[0.33, -0.27], [0.84, -0.27], [0.86, -0.25], [0.86, 0.25], [0.84, 0.27], [0.33, 0.27]]);
   k.line('body-rear', [[-0.31, 0.99], [-0.31, 0.1], [0.31, 0.1], [0.31, 0.99]]);
   for (const s of [-1, 1]) k.patch('trim', MAT.black, k.at('body', 'top'), [0.42, 0.52], [s * 0.09, s * 0.21], [0, 1, 0], 10, 1.2, 12);
-  return moddable(k, W, { sill: 0.25, half: 0.41, rim: 'dish', tyre: 0.066, knobs: true, deck: [-0.77, -0.6, 0.3, -0.69] });
+  return moddable(k, W, { sill: 0.25, half: 0.41, posts: [0.4, -0.34], rim: 'dish', tyre: 0.066, knobs: true, deck: [-0.77, -0.6, 0.3, -0.69] });
 }

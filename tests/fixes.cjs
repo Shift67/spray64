@@ -20,6 +20,18 @@ module.exports = ({ P, ok, info, arg, toBooth, spray, touchUp, face6 }) => {
       info.r = r; ok(JSON.stringify(r.seen) === '["還濕","快乾了","乾了"]', `乾燥的字不對：${r.seen}`); ok(Math.abs(r.left - r.t) < 0.4, `秒數不準：說 ${r.left}，其實 ${r.t}`);
       for (const [act, word2] of [['亮光金油', '上金油'], ['膠帶', '貼膠帶'], ['水貼', '貼水貼']]) { await L.ev(() => { T.press('噴漆'); }); await use(L, '正紅'); await L.ev(() => { T.fill(0.2, 0.8, 1.2); T.f(12); }); if (act === '亮光金油') await use(L, act); else await L.ev((t) => T.press(t), act); await wait(L, 0.3); const s = await tip(L), n = await L.ev(() => Math.ceil(__spray.drips.left)); ok(s === `底下還濕，再等 ${n} 秒` || s === `底下還濕，再等 ${n + 1} 秒`, `${act}：沒說要等幾秒：${s}`); await wait(L, n + 0.4); const e = await tip(L); ok(e === `乾了，可以${word2}了`, `${act}：乾了沒說：${e}`); }
     },
+    /** 前後螺絲：原廠和每一種套件，在轉螺絲的鏡頭下都要整顆看得到。參數：車,車 */
+    async screws(L) {
+      await P.arm(L); for (const id of arg.split(',')) {
+        await P.car(L, id); const r = await L.ev(async () => {
+          const s = __spray, T3 = s.THREE, b = s.bench, out = {}; s.begin(); await calm(3); mod.film(); const v = b.view, look = (i) => {
+            for (let n = 0; n < 60; n++) step(0.05, 0.05, false); s.stage.scene.updateMatrixWorld(true); const g = v.screws[i], at = (x, y, z) => new T3.Vector3(x, y, z).applyMatrix4(g.matrixWorld); let hid = 0;
+            for (let a = 0; a < 7; a++) { const p = at(a ? Math.cos(a * 1.047) * 0.029 : 0, -0.0075, a ? Math.sin(a * 1.047) * 0.029 : 0), d = p.clone().sub(s.camera.position), l = d.length(), rc = new T3.Raycaster(s.camera.position, d.normalize(), 0, l - 0.008); if (rc.intersectObjects([v.car.shell, v.car.chassis], true).some((h) => { for (let o = h.object; o; o = o.parent) if (!o.visible || o === g) return false; return true; })) hid++; }
+            const q = at(0, -0.0075, 0).project(s.camera); return [Math.round((hid / 7) * 100), Math.abs(q.x) < 0.9 && Math.abs(q.y) < 0.9]; };
+          for (const [f, r] of [[null, null], ['frontS', 'rearS'], ['frontR', 'rearR']]) { Object.assign(b.m.kits, { front: f, rear: r, skirt: f && f.replace('front', 'skirt') }); b.m.screws = [0, 0]; b.go('unscrew'); const a = look(0); b.m.screws = [1, 0]; b.go('unscrew'); out[f ?? 'stock'] = [a, look(1)]; } b.m.screws = [0, 0]; b.go('hub'); return out; });
+        info[id] = r; for (const k in r) ok(r[k].every(([hid, on]) => !hid && on), `${id} ${k}：螺絲被擋住 ${r[k].map((q) => q[0] + '%').join('、')}`); await L.ev(async () => { __spray.bench.leave(); await __spray.goHome(); await calm(2); });
+      }
+    },
     /** 工作桌第一罐是照旁邊車漆調的，整片蓋過去也看不出來。參數：車,塗裝,先上的金油 */
     async tint(L) {
       const [car, tint, coat] = arg.split(','), booth = () => L.ev(async () => { mod.tap('噴漆'); await calm(); T.face(0, 20); }); await P.arm(L); await P.car(L, car, tint); await L.ev(async () => { const m = __spray.item().mod; if (!m.wing) m.wing = 'gt'; __spray.begin(); await calm(3); mod.film(); mod.calm(); });

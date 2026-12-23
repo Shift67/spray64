@@ -121,7 +121,7 @@ export class Bench {
 
   // ---------- 擺放 ----------
   private place() {
-    const m = this.m, s = m.step, { shell, chassis } = this.pose, w = this.view.car.wheels, r = this.wheelR, stand = r ? r - w.y : -this.view.car.screws[0][1] - 0.007, kit = s === 'kitoff' || s === 'clay' || s === 'kiton' ? m.kit!.slot : null;
+    const m = this.m, s = m.step, { shell, chassis } = this.pose, w = this.view.car.wheels, r = this.wheelR, stand = r ? r - w.y : -this.view.car.low, kit = s === 'kitoff' || s === 'clay' || s === 'kiton' ? m.kit!.slot : null;
     if (m.open) {
       chassis.p.set(0, MAT_Y + stand, 0.42); chassis.q.identity(); shell.p.set(0, MAT_Y - this.view.car.sill, -0.62); shell.q.identity(); return;
     }

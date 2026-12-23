@@ -13,6 +13,8 @@ export interface Split {
   deck: [number, number, number, number]; wing?: string;
   /** 敞篷車的內裝自己做，不用再放一份 */
   open?: boolean;
+  /** 前後螺絲的 x。沒寫就在兩個輪軸內側：那裡不會被前下巴和套件蓋住 */
+  posts?: [number, number];
 }
 /** 把一台車拆成車殼和底盤，補上底板、輪軸座、螺絲。每台車共用同一套拆法 */
 export function moddable(k: Kit, w: Wheels, o: Split): CarModel {
@@ -23,17 +25,25 @@ export function moddable(k: Kit, w: Wheels, o: Split): CarModel {
 
   const c = new Kit(), side = w.z - 0.074, y = Math.max(o.sill + 0.026, w.y - 0.028), G = w.arch + 0.006, half = Math.min(o.half - 0.06, w.z), wide = o.half - 0.045;
   const plan = ([[0.9, half - 0.06], [w.xf + G, half - 0.01], [w.xf + G, side], [w.xf - G, side], [w.xf - G, wide], [w.xr + G, wide], [w.xr + G, side], [w.xr - G, side], [w.xr - G, half - 0.01], [-0.9, half - 0.05]] as [number, number][]);
-  c.plate(MAT.plastic, 'plan', [...plan, ...plan.map(([x, z]) => [x, -z] as [number, number]).reverse()], 0.024, [0, y, 0], 0.003);
-  c.box(MAT.plastic, [0.6, 0.05, side * 1.8], [(w.xf + w.xr) / 2, y + 0.014, 0], 0.01);
+  c.plate(MAT.base, 'plan', [...plan, ...plan.map(([x, z]) => [x, -z] as [number, number]).reverse()], 0.024, [0, y, 0], 0.003);
+  c.box(MAT.base, [0.6, 0.05, side * 1.8], [(w.xf + w.xr) / 2, y + 0.014, 0], 0.01);
   if (!o.open) { for (const s of [-1, 1]) { c.box(MAT.seat, [0.16, 0.05, 0.14], [-0.03, y + 0.06, s * 0.12], 0.018); c.box(MAT.seat, [0.05, 0.17, 0.14], [-0.12, y + 0.14, s * 0.12], 0.02, [0, 0, 0.2]); } }
-  for (const x of [w.xf, w.xr]) for (const s of [-1, 1]) for (const d of [-1, 1]) c.box(MAT.plastic, [0.026, 0.07, 0.03], [x + d * 0.027, w.y - 0.004, s * (side - 0.055)], 0.004);
+  for (const x of [w.xf, w.xr]) for (const s of [-1, 1]) for (const d of [-1, 1]) c.box(MAT.base, [0.026, 0.07, 0.03], [x + d * 0.027, w.y - 0.004, s * (side - 0.055)], 0.004);
   // 底面：排氣管、傳動軸，翻過來才有東西看
   const b = y - 0.03;
   c.box(MAT.gun, [0.46, 0.018, 0.09], [0.02, b, 0], 0.006); c.box(MAT.dull, [0.18, 0.03, 0.12], [-0.8, b, 0.15], 0.012);
   c.tube(MAT.dull, [[0.42, b, 0.1], [0.15, b - 0.002, 0.11], [-0.35, b - 0.002, 0.11], [-0.6, b, 0.15], [-0.74, b, 0.15]], 0.012);
-  const posts: [number, number][] = [[Math.min(0.88, w.xf + w.arch + 0.075), 0], [Math.max(-0.88, w.xr - w.arch - 0.075), -0.05]], screws: V3[] = posts.map(([x, z]) => [x, b - 0.016 - 0.3, z]);
-  for (const [x, z] of posts) c.add('trim', MAT.plastic, new THREE.CylinderGeometry(0.058, 0.05, 0.034, 32).translate(x, b + 0.006, z));
-  c.bitsInto(chassis);
+  // 螺絲柱：一圈凸起來的邊，中間是凹洞，螺絲頭沉在裡面
+  c.bitsInto(chassis); chassis.updateMatrixWorld(true);
+  const p = new Kit(), rc = new THREE.Raycaster(), up = new THREE.Vector3(0, 1, 0), screws: V3[] = [];
+  /** 這一帶底盤最外面那層有多低：底板外面可能還有一片護板或大梁 */
+  const under = (x: number) => { let lo = 9; for (let a = 0; a < 7; a++) { rc.set(new THREE.Vector3(x + (a ? Math.cos(a) * 0.06 : 0), -1, a ? Math.sin(a) * 0.06 : 0), up); const h = rc.intersectObject(chassis, true)[0]; if (h) lo = Math.min(lo, h.point.y); } return (lo < 9 ? lo : y - 0.312) + 0.3; };
+  for (const x of o.posts ?? [w.xf - 0.235, w.xr + 0.235]) {
+    const face = under(x); screws.push([x, face - 0.0025 - 0.3, 0]);
+    p.add('trim', MAT.post, new THREE.LatheGeometry([[0.0535, -0.003], [0.0535, -0.0185], [0.056, -0.0205], [0.063, -0.0205], [0.0655, -0.018], [0.069, 0.003]].map(([r, h]) => new THREE.Vector2(r, h)), 48).translate(x, face, 0));
+    p.add('trim', MAT.dark, new THREE.CircleGeometry(0.0545, 40).rotateX(Math.PI / 2).translate(x, face - 0.0035, 0));
+  }
+  p.bitsInto(chassis); const low = new THREE.Box3().setFromObject(chassis).min.y;
 
   const bvh = new MeshBVH(body.geometry, { indirect: true }), ray = new THREE.Ray();
   const cast = (from: V3, dir: V3): V3 | null => { ray.origin.set(...from); ray.direction.set(...dir).normalize(); const h = bvh.raycastFirst(ray, THREE.DoubleSide); return h ? [h.point.x, h.point.y, h.point.z] : null; };
@@ -43,7 +53,7 @@ export function moddable(k: Kit, w: Wheels, o: Split): CarModel {
     const n = THREE.Triangle.getInterpolatedAttribute(N as THREE.BufferAttribute, a, e, f, w3, new THREE.Vector3()).normalize(), t = THREE.Triangle.getInterpolatedAttribute(U as THREE.BufferAttribute, a, e, f, w3, new THREE.Vector2()); return { p: [h.point.x, h.point.y, h.point.z], n: [n.x, n.y, n.z], uv: [t.x, t.y] };
   };
   const [x0, x1, z, mx] = o.deck; let last = 0; const at = (x: number, q: number): V3 => { const p = cast([x, 2, q], [0, -1, 0]); if (p) last = p[1]; return [x, p?.[1] ?? last, q]; };
-  const mod: ModCar = { shell, chassis, lamps: null, lampUp: 0, screws, wheels: { ...w, y: w.y - 0.3 }, stock: { rim: o.rim, w: o.tyre, knobs: !!o.knobs }, side, deck: { x0, x1, z, at, mount: at(mx, 0) }, wing: o.wing ?? null, pieces, ray: cast, top, sill: o.sill - 0.3 };
+  const mod: ModCar = { shell, chassis, lamps: null, lampUp: 0, screws, wheels: { ...w, y: w.y - 0.3 }, stock: { rim: o.rim, w: o.tyre, knobs: !!o.knobs }, side, deck: { x0, x1, z, at, mount: at(mx, 0) }, wing: o.wing ?? null, pieces, ray: cast, top, sill: o.sill - 0.3, low };
   return { ...model, mod };
 }
 

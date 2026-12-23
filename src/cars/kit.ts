@@ -257,7 +257,7 @@ const lit = (color: number, roughness: number, more: THREE.MeshPhysicalMaterialP
 export const MAT = {
   glass: lit(0x06080a, 0.08), black: std(0x0d0d0e, 0.62), steel: std(0x9a9894, 0.3, 1),
   lens: lit(0xcfd0cd, 0.16, { metalness: 0.55 }), red: lit(0x7a0507, 0.2, { emissive: 0x2a0000 }), amber: lit(0xb85a08, 0.22, { emissive: 0x2a0e00 }),
-  rubber: std(0x111111, 0.82), dull: std(0x8f8d88, 0.62, 0.35), gold: std(0xb98d3a, 0.32, 1), seat: std(0x5a1512, 0.85), plastic: std(0x17181a, 0.58), resin: std(0x8b8d8c, 0.7), metal: std(0xb9b7b2, 0.28, 1), dark: std(0x0a0a0a, 0.7), gun: std(0x3c3d40, 0.36, 1), cream: std(0xcfc8b6, 0.42), bronze: std(0x7a5230, 0.36, 0.9), white: std(0xd9d7d0, 0.4), ink: std(0x141416, 0.34, 0.5), wine: std(0x7c1016, 0.32, 0.6),
+  rubber: std(0x111111, 0.82), dull: std(0x8f8d88, 0.62, 0.35), gold: std(0xb98d3a, 0.32, 1), seat: std(0x5a1512, 0.85), plastic: std(0x17181a, 0.58), base: std(0x34363a, 0.6), post: std(0x54575c, 0.55), resin: std(0x8b8d8c, 0.7), metal: std(0xb9b7b2, 0.28, 1), dark: std(0x0a0a0a, 0.7), gun: std(0x3c3d40, 0.36, 1), cream: std(0xcfc8b6, 0.42), bronze: std(0x7a5230, 0.36, 0.9), white: std(0xd9d7d0, 0.4), ink: std(0x141416, 0.34, 0.5), wine: std(0x7c1016, 0.32, 0.6),
 };
 const GLASS = MAT.glass.clone(); // 自己有框的玻璃，不用再加膠條
 const DOUBLE = std(0x0d0d0e, 0.62); DOUBLE.side = THREE.DoubleSide;

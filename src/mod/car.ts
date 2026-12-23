@@ -22,4 +22,6 @@ export interface ModCar {
   top(x: number, z: number): { p: V3; n: V3; uv: [number, number] } | null;
   /** 車身的外輪廓：從 from 往 dir 打一條線 */
   ray(from: V3, dir: V3): V3 | null; sill: number;
+  /** 底盤最低的地方（不算輪子） */
+  low: number;
 }
