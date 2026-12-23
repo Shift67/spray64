@@ -1,0 +1,40 @@
+// 上架以後才會遇到的事：別的 App 裡打開、存不了檔、網址列伸縮、畫質
+const IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ', DROID = 'Mozilla/5.0 (Linux; Android 16; Pixel 9 Build/BP3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/143.0.0.0 Mobile Safari/537.36 ';
+module.exports = ({ P, ok, info, arg, toBooth, spray }) => ({
+  /** 剛打開時該講什麼。arg：只跑其中幾種 */
+  async notices(L) {
+    const url = process.env.URL || 'http://localhost:4180/', KINDS = {
+      line: [DROID + 'Line/15.18.1', null, 'Safari 或 Chrome', true], threads: [IOS + 'Mobile/23B85 Barcelona 412.0.0', null, 'Safari 或 Chrome', true], insta: [IOS + 'Mobile/23B85 Instagram 410.0.0', null, 'Safari 或 Chrome', true],
+      safari: [IOS + 'Version/26.1 Mobile/15E148 Safari/604.1', null, '', true], chrome: [DROID.replace('; wv', '').replace('Version/4.0 ', ''), null, '', true],
+      blocked: [DROID.replace('; wv', ''), () => { Storage.prototype.setItem = () => { throw new DOMException('no', 'QuotaExceededError'); }; }, '存不了進度', false], none: [IOS + 'Version/26.1 Mobile/15E148 Safari/604.1', () => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('no', 'SecurityError'); } }); }, '存不了進度', false],
+      home: [IOS + 'Mobile/15E148', () => Object.defineProperty(navigator, 'standalone', { value: true }), '主畫面版', true],
+    };
+    const one = async (k) => {
+      const [ua, init, want, once] = KINDS[k], c = await L.b.newContext({ viewport: { width: 390, height: 664 }, userAgent: ua, hasTouch: true, isMobile: true }), p = await c.newPage(); p.on('pageerror', (e) => ok(false, `${k} 出錯：${e.message}`)); if (init) await p.addInitScript(init);
+      const see = async () => { await p.goto(url); await p.waitForFunction(() => document.getElementById('view').classList.contains('on'), null, { timeout: 60000 }); await p.waitForTimeout(200); return p.evaluate(() => { const t = document.getElementById('tell'); return t.open ? t.textContent + (t.querySelector('.url')?.value ?? '') : ''; }); };
+      const a = await see(); ok(want ? a.includes(want) : !a, `${k}：${a ? '跳出「' + a.slice(0, 40) + '」' : '沒有提醒'}`); if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}-${k}.png` });
+      if (want) { if (want !== '主畫面版') ok(a.includes(url), `${k} 沒有給網址`); await p.locator('#tell button').last().tap(); ok(!(await p.evaluate(() => document.getElementById('tell').open)), `${k} 按了沒有收起來`); const b = await see(); ok(once ? !b : b.includes(want), `${k} 第二次打開：${once ? '又跳一次' : '沒有再講'}`); }
+      await c.close();
+    };
+    await L.b.contexts()[0].close(); const all = arg ? arg.split(',') : Object.keys(KINDS); await Promise.all(all.map(one));
+  },
+  /** 網址列伸縮：畫面、按鈕、鏡頭都不能動 */
+  async bar(L) {
+    const { p, ev } = L, { width: w, height: h } = p.viewportSize(), low = h - (w > h && h < 600 ? 50 : 96); await ev((low) => { const r = document.documentElement.style; r.setProperty('--h', low + 'px'); r.setProperty('--full', innerHeight + 'px'); dispatchEvent(new Event('resize')); step(0.1); }, low); // 假裝網址列伸出來會吃掉 96px，橫放是 50px
+    const near = (x, y) => (typeof x === 'number' && typeof y === 'number' ? Math.abs(x - y) <= Math.max(0.012, Math.abs(x) * 0.004) : Array.isArray(x) && Array.isArray(y) ? x.length === y.length && x.every((q, i) => near(q, y[i])) : x === y), look = () => ev(() => { step(0.05); const v = document.getElementById('view').getBoundingClientRect(), c = __spray.camera; return JSON.stringify([v.width, v.height, __spray.renderer.domElement.height, c.position.toArray().map((x) => +x.toFixed(3)), c.projectionMatrix.elements.map((x) => +x.toFixed(4)), [...document.querySelectorAll('button')].filter((b) => b.offsetParent && b.getClientRects().length && !b.closest('[inert]')).map((b) => { const r = b.getBoundingClientRect(); return [b.textContent.slice(0, 6), Math.round(r.x), Math.round(r.y), Math.round(r.bottom)]; })]); });
+    const test = async (n) => { const a = await look(); for (const y of [low, h, low + 40]) { await p.setViewportSize({ width: w, height: y }); await p.waitForTimeout(80); const A = JSON.parse(a), B = JSON.parse(await look()); if (!near(A, B)) { ok(false, `${n}：網址列伸縮時畫面跳了 ${A.map((x, i) => (near(x, B[i]) ? '' : JSON.stringify([x, B[i]]).slice(0, 200))).join(' ')}`); } } await p.setViewportSize({ width: w, height: h }); const under = JSON.parse(a)[5].filter((b) => b[3] > low); ok(!under.length, `${n}：按鈕會被瀏覽器的工具列蓋住 ${JSON.stringify(under)}`); };
+    await P.arm(L); await ev(() => { __spray.tuning.homeSpin = 0; __spray.control.halt(); step(2); }); await test('首頁'); await P.car(L, 'r9', 'zinc'); await toBooth(L); await ev(() => T.f(30)); await test('噴漆間'); await ev(() => { T.press('噴好了'); T.f(20); }); await ev(() => calm()); await test('工作桌');
+    await p.setViewportSize({ width: h, height: w }); await ev(() => { const r = document.documentElement.style; r.removeProperty('--h'); r.removeProperty('--full'); dispatchEvent(new Event('resize')); step(0.3); }); const t = await ev(() => { const v = document.getElementById('view').getBoundingClientRect(); return [v.width, v.height, __spray.size.w, __spray.size.h]; }); ok(t[0] === h && t[2] === h && t[3] === w, `轉手機方向後尺寸不對：${t}`);
+  },
+  /** 畫質：自動升降的規則、選了會記住、噴出來的漆一模一樣 */
+  async quality(L) {
+    const { p, ev } = L; await P.arm(L);
+    info.rule = await ev(() => { const G = __spray.gov.constructor, run = (fps, secs) => { const g = new G(), seen = [g.level]; for (let t = 0; t < secs; ) { const f = fps(g.level, t), d = 1 / f; t += d; if (g.tick(d, Math.min(d, 0.05))) seen.push(g.level); } return seen.join(''); }; return { fast: run(() => 60, 60), gpu: run((l) => (l >= 2 ? 60 : 30), 90), cpu: run(() => 30, 90), brief: run((l, t) => (t < 6 ? 30 : 60), 120), one: run((l, t) => (t > 5 && t < 5.4 ? 20 : 60), 30) }; });
+    ok(info.rule.fast === '0', `順的時候不該降：${info.rule.fast}`); ok(/^012(1?2)?$/.test(info.rule.gpu), `顯示卡慢：應該降到第 2 級停住：${info.rule.gpu}`); ok(info.rule.cpu.endsWith('0') && info.rule.cpu.length < 6, `降了沒用就要回到原本的：${info.rule.cpu}`); ok(info.rule.brief.endsWith('0'), `順了以後要升回來：${info.rule.brief}`); ok(info.rule.one === '0', `偶爾卡一下不該降：${info.rule.one}`);
+    await P.car(L, 'r9', 'zinc'); await toBooth(L); const paint = async (q) => { await ev((q) => { __spray.setQuality(q); T.f(5); }, q); const w = await ev(() => __spray.renderer.domElement.width); const v = await ev(() => { const s = __spray, c = s.cam; s.control.halt(); s.control.pose(0, 14); c.enter(true); c.whole = true; T.f(60); const [x0, y0, x1, y1] = T.box(), at = (u, v, k = 'pointermove') => { T.raw(k, x0 + (x1 - x0) * u, y0 + (y1 - y0) * v + T.lift); T.f(); }; at(0.5, 0.55, 'pointerdown'); for (let r = 0; r < 4; r++) for (let i = 0; i <= 30; i++) at(r % 2 ? 1 - i / 30 : i / 30, 0.25 + r * 0.18); at(1, 0.8, 'pointerup'); T.f(200); return { film: Array.from(__spray.drips.film), gpu: Array.from(__spray.film.gather()).slice(0, 40000) }; }); ok(await ev(() => { T.press('洗掉重噴'); T.f(4); const y = T.press('真的洗掉'); T.f(10); return y; }), '洗不掉'); return { w, ...v }; };
+    await paint('high'); const a = await paint('high'), a2 = await paint('high'), b = await paint('low'), far = (x, y) => { let s = 0, n = 0; for (let i = 0; i < x.length; i++) { s += Math.abs(x[i] - y[i]); n += Math.abs(x[i]); } return +(s / Math.max(n, 1e-9)).toFixed(4); }; info.diff = { w: [a.w, b.w], same: far(a.film, a2.film), sameGpu: far(a.gpu, a2.gpu), film: far(a.film, b.film), gpu: far(a.gpu, b.gpu) };
+    ok(b.w < a.w * 0.8, `省電沒有降解析度：${a.w} → ${b.w}`); ok(a.film.some((x) => x > 0.25), '沒噴上漆'); ok(info.diff.film < 0.01 && info.diff.gpu < 0.03, `畫質影響了噴漆：${JSON.stringify(info.diff)}`);
+    await p.reload(); await L.ready(); const c = await ev(() => [__spray.renderer.domElement.width, __spray.state().level]); ok(c[1] === 2, `畫質沒有記住：${c}`);
+    await L.hideDbg(); await p.locator('.help').click(); await p.locator('#help button', { hasText: '設定' }).click(); await p.locator('#keep .pick button', { hasText: '高' }).click(); ok((await ev(() => [__spray.state().level, document.querySelector('#keep .pick [aria-checked=true]').textContent])).join() === '0,高', '在設定裡換畫質沒有用');
+  },
+});

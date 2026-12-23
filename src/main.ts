@@ -21,7 +21,7 @@ import { craftOf } from './mod/judge';
 import { rubs } from './mod/parts';
 import { commit, keepForever, save, type Item } from './save';
 import { buildSettings, greet, remind } from './settings';
-import { Governor, LEVELS, onQuality } from './quality';
+import { Governor, LEVELS, onQuality, setQuality } from './quality';
 import { CARD, drawCard, saveCard } from './card';
 import { TILT as TILT_DEG } from './drips';
 import { fitCar, measure, type Shape } from './framing';
@@ -74,7 +74,7 @@ async function boot() {
   function prep() { need = true; if (phase === 'bench' && view && item()?.order) { view.deck.update(); item().craft = craftOf(view.car, item().mod, view.deck); pinNote(); } }
   function workFrame() {
     if (need && phase !== 'home' && !(phase === 'bench' && !bench.still)) { need = false; const k = view ? view.shapeKey(item().mod) : cur, now = partsOf(); for (const s of Object.keys(now) as Slot[]) if (now[s] !== parts[s]) { film.wipe(SLOT_UV[s]); saveFilm(); } parts = now; if (`${cur}|${k}` !== loadedShape) { loadedShape = `${cur}|${k}`; job = prepare(); } }
-    if (!job || (phase === 'home' && move) || phase === 'unbox') return; gov.busy(); // 開箱的時候先不算，拿到桌上再說
+    if (!job || (phase === 'home' && (move || !canvas.classList.contains('on'))) || phase === 'unbox') return; gov.busy(); // 開箱的時候先不算，拿到桌上再說；剛打開時先讓車出現
     for (const t = performance.now(), budget = phase === 'home' ? 5 : 14; job && performance.now() - t < budget; ) if (job.next().done) { job = null; painter.stale = true; if (phase === 'bench') bench.filmReady(); }
   }
   async function bring(key: string) {
@@ -299,7 +299,7 @@ async function boot() {
   if (debug) {
     const [{ openDebugPanel }, { checkUv }, { MeshBVH }] = await Promise.all([import('./debugPanel'), import('./uvCheck'), import('three-mesh-bvh')]), checked = new Map<CarModel, ReturnType<typeof checkUv>>(), uvOf = () => { let u = checked.get(car); if (!u) checked.set(car, (u = checkUv((car.body.userData.whole as THREE.BufferGeometry | undefined) ?? car.body.geometry))); return u; };
     openDebugPanel(() => { stage.applyTuning(); syncPaintTuning(); resize(); stage.refreshShadow(); }, () => { const a = control.angles; return `${gov.fps.toFixed(0)} fps  畫質 ${gov.level}\nyaw ${a.yaw.toFixed(0)}  pitch ${a.pitch.toFixed(0)}`; });
-    Object.assign(window, { __spray: { THREE, rubs, can: (id: string) => CAN[id], canIndex, priceOf, buy, modOf_: (k: string) => modOf(k, car.mod!), stage, post, frame, drips, sound, tuning, painter, strips, decals, booth, bench, unbox, pages, orders, begin, goHome, back, save, commit, film, control, camera, renderer, uvOf, MeshBVH, gradeOf, give, has, item, bring, mountCar, flushFilm, portrait, boxart, packs, liveryOf, MAT_Y, CARS, newItem, freshKey, car: () => car, view: () => view, pick: (k: string) => pick(k), cam, state: () => ({ phase, level: gov.level, review, card, cur, moving: !!move, busy: !!job || need || busy, settled, shine, dirty: !!dirtyAt }) } });
+    Object.assign(window, { __spray: { gov, size, remind, setQuality, THREE, rubs, can: (id: string) => CAN[id], canIndex, priceOf, buy, modOf_: (k: string) => modOf(k, car.mod!), stage, post, frame, drips, sound, tuning, painter, strips, decals, booth, bench, unbox, pages, orders, begin, goHome, back, save, commit, film, control, camera, renderer, uvOf, MeshBVH, gradeOf, give, has, item, bring, mountCar, flushFilm, portrait, boxart, packs, liveryOf, MAT_Y, CARS, newItem, freshKey, car: () => car, view: () => view, pick: (k: string) => pick(k), cam, state: () => ({ phase, level: gov.level, review, card, cur, moving: !!move, busy: !!job || need || busy, settled, shine, dirty: !!dirtyAt }) } });
   }
 }
 
