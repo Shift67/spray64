@@ -293,7 +293,7 @@ async function boot() {
     const reload = () => { if (!document.hidden) location.reload(); }; if (Date.now() - again < 15000) { home.show(true); fatal('畫面一直當掉，進度已經存好了。關掉其他分頁再重新整理。'); return; } if (document.hidden) document.addEventListener('visibilitychange', reload); else setTimeout(reload, 400);
   });
   const pause = () => { if (phase === 'bench') bench.release(); if (phase === 'booth' && painter.gun) { ui.dim(false); booth.up(); } if (dirtyAt) void flushFilm(); commit(); };
-  addEventListener('pagehide', pause);
+  addEventListener('pagehide', pause); addEventListener('beforeinstallprompt', (e) => e.preventDefault()); // 不要讓瀏覽器自己跳出「安裝」蓋住按鈕
   document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); renderer.setAnimationLoop(null); } else if (!sick) { last = performance.now(); renderer.setAnimationLoop(frame); } });
 
   if (debug) {

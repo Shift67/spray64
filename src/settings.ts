@@ -1,7 +1,7 @@
 import { allFilms, dropFilm, putRaw } from './vault';
 import { commit, sealed, onSave, parse, restore, save, saved } from './save';
 import { quality, setQuality, type Quality } from './quality';
-import { canFull, homeApp, inApp, isFull, safari, toggleFull } from './where';
+import { apple, canFull, homeApp, inApp, isFull, safari, toggleFull } from './where';
 import { TEXT } from './text';
 
 const T = TEXT.settings, N = TEXT.notice, el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; return e; };
@@ -37,7 +37,7 @@ export function buildSettings() {
     msg.textContent = T.over(date(incoming.at)); acts.hidden = true; sure.hidden = false;
   };
   const row = (name: string, ...what: HTMLElement[]) => { const r = el('div', 'part-of'); r.append(el('h3', '', name), ...what); return r; };
-  box.replaceChildren(title, row(T.quality, pick, tip), ...(canFull ? [row(T.full, fullB)] : []), row(T.keep, when, msg, acts, sure), file, button(T.shut, 'text shut', () => box.close())); document.addEventListener('fullscreenchange', paint);
+  box.replaceChildren(title, row(T.quality, pick, tip), ...(canFull ? [row(T.full, fullB)] : apple && !homeApp && !inApp ? [row(T.full, el('p', 'tip', T.fullHome))] : []), row(T.keep, when, msg, acts, sure), file, button(T.shut, 'text shut', () => box.close())); document.addEventListener('fullscreenchange', paint);
   const openBox = () => { show(); if (!box.open) box.showModal(); box.scrollTop = 0; }; open.textContent = T.title; open.onclick = openBox; onSave((ok) => { open.classList.toggle('bad', !ok); open.textContent = ok ? T.title : T.bad; if (box.open && !incoming) show(); });
   box.addEventListener('click', (e) => { if (e.target === box) box.close(); });
   return { open: openBox, show(v: boolean) { open.hidden = !v; if (!v && box.open) box.close(); } };

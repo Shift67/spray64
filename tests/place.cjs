@@ -18,6 +18,13 @@ module.exports = ({ P, ok, info, arg, toBooth, spray }) => ({
     };
     await L.b.contexts()[0].close(); const all = arg ? arg.split(',') : Object.keys(KINDS); await Promise.all(all.map(one));
   },
+  /** 上架資料：名稱、簡介、封面、分享標籤、主畫面圖示 */
+  async listing(L) {
+    const url = process.env.URL || 'http://localhost:4180/', LIVE = 'https://shift67.github.io/spray64/', { p, ev } = L, m = await ev(() => { const g = (q) => document.querySelector(q)?.getAttribute('content') ?? ''; return { title: document.title, desc: g('meta[name=description]'), og: Object.fromEntries([...document.querySelectorAll('meta[property^="og:"]')].map((t) => [t.getAttribute('property').slice(3), t.content])), tw: g('meta[name="twitter:card"]'), twi: g('meta[name="twitter:image"]'), canon: document.querySelector('link[rel=canonical]')?.href, logo: document.querySelector('#home h1').getAttribute('aria-label'), man: document.querySelector('link[rel=manifest]')?.href, icon: document.querySelector('link[rel=apple-touch-icon]')?.href }; }); info.m = m;
+    ok(m.title === '1:64 模型車改裝工坊' && m.title.length <= 80 && m.logo === m.title, `名稱：${m.title}／${m.logo}`); ok(m.desc.startsWith('接委託、拆紙箱') && m.desc.length <= 300, `簡介：${m.desc.length} 字`); ok(m.og.title === m.title && m.og.description === m.desc && m.og.url === LIVE && m.canon === LIVE && m.og.type === 'website', `分享標籤不對：${JSON.stringify(m.og)}`); ok(m.og.image === LIVE + 'cover.jpg' && m.twi === m.og.image && m.tw === 'summary_large_image', '封面的網址不對');
+    const pic = async (u) => p.evaluate((u) => new Promise((r) => { const i = new Image(); i.onload = () => r([i.naturalWidth, i.naturalHeight]); i.onerror = () => r([0, 0]); i.src = u; }), u), c = await pic(url + 'cover.jpg'); ok(c.join('x') === '1200x630' && m.og['image:width'] === '1200' && m.og['image:height'] === '630', `封面尺寸：${c}`); ok((await pic(m.icon)).join('x') === '180x180', '主畫面圖示讀不到');
+    const man = await (await p.request.get(m.man)).json(); ok(man.name === m.title && man.display === 'standalone', '主畫面設定不對'); for (const i of man.icons) ok((await pic(new URL(i.src, m.man).href)).join('x') === i.sizes, `圖示 ${i.src} 尺寸不對`);
+  },
   /** 網址列伸縮：畫面、按鈕、鏡頭都不能動 */
   async bar(L) {
     const { p, ev } = L, { width: w, height: h } = p.viewportSize(), low = h - (w > h && h < 600 ? 50 : 96); await ev((low) => { const r = document.documentElement.style; r.setProperty('--h', low + 'px'); r.setProperty('--full', innerHeight + 'px'); dispatchEvent(new Event('resize')); step(0.1); }, low); // 假裝網址列伸出來會吃掉 96px，橫放是 50px

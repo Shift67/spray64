@@ -1,6 +1,6 @@
-# 1:64 噴漆工坊
+# 1:64 模型車改裝工坊
 
-3D 模型車噴漆、改裝小遊戲。Three.js + Vite + TypeScript。
+接委託、拆紙箱、改模型車的 3D 網頁小遊戲。Three.js + Vite + TypeScript。
 
 - 遊玩：https://shift67.github.io/spray64/ （加 `?debug=1` 開調整面板）
 - 開發：`npm install`、`npm run dev`；推到 `main` 會自動部署

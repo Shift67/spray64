@@ -1,4 +1,5 @@
 import type { Grade } from './review';
+import { TEXT } from './text';
 
 export const CARD = { w: 1080, h: 1350, photo: 1010 };
 const FONT = '-apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
@@ -27,7 +28,7 @@ export function drawCard(photo: HTMLCanvasElement, r: { grade: Grade; quip: stri
   }
   g.fillText(line, 64, y);
   g.font = `400 28px ${FONT}`; g.fillStyle = '#999';
-  g.fillText(`${r.score} 分　1:64 噴漆工坊`, 64, 1306);
+  g.fillText(`${r.score} 分　${TEXT.name}`, 64, 1306);
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('產圖失敗'))), 'image/png'));
 }
 
