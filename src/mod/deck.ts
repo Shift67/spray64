@@ -36,6 +36,8 @@ export class Deck {
     this.mesh = new THREE.Mesh(g, material); this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.userData.ghost = true;
     this.update();
   }
+  /** 第幾格在車殼上的哪裡 */
+  spot(i: number) { return [this.base[i * 3], this.base[i * 3 + 1], this.base[i * 3 + 2]] as const; }
   private xOf(i: number) { return this.x0 + ((this.x1 - this.x0) * i) / (NX - 1); }
   private zOf(j: number) { return -this.z + (2 * this.z * j) / (NZ - 1); }
 

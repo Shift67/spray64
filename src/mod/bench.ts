@@ -9,7 +9,8 @@ import { TIPS, jobOf } from '../guide';
 import type { Todo } from '../orders';
 import { commit, save, type ModSave, type Step } from '../save';
 import { tuning } from '../tuning';
-import { nearestCan, CANS, type Can } from '../cans';
+import { CANS, MIX, mixPaint, nearestCan, type Can } from '../cans';
+import { DryMark } from '../drymark';
 import { GATHER } from '../film';
 import type { Painter } from '../painter';
 import { modOf, isBare } from '../garage';
@@ -43,7 +44,7 @@ export class Bench {
   /** 鏡頭離焦點多遠，景深用 */
   dist = 5;
   private model!: CarModel;
-  private tray = buildTray(); private tools = buildTools(); private dust = new Dust(); private extra = new THREE.Group();
+  private dry: DryMark; private tray = buildTray(); private tools = buildTools(); private dust = new Dust(); private extra = new THREE.Group();
   private t: Touch | null = null; private quiet = 0; private hinted = false; private roof = 0.34; key = ''; private pose: { shell: Pose; chassis: Pose } = { shell: { p: new V(), q: new THREE.Quaternion() }, chassis: { p: new V(), q: new THREE.Quaternion() } };
   private cam = { at: new V(), d: 0, el: 30, sx: 0, sy: 0 }; private ray = new THREE.Raycaster(); private yaw = -36; private spinV = 0;
   private flying: { o: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; keep?: () => void }[] = [];
@@ -51,7 +52,7 @@ export class Bench {
 
   constructor(private x: { stage: Stage; camera: THREE.PerspectiveCamera; sound: Sound; ring(x: number, y: number, r: number, hot?: boolean): void; photo(o: THREE.Object3D): string; painter: Painter; prep(): void; paint(): void; done(): void; saveFilm(): void; useCan(can: Can): boolean; todo(): Todo | null }) {
     x.stage.scene.add(this.extra); this.extra.add(...Object.values(this.tools), this.dust.mesh); this.extra.visible = false; this.dust.floor = MAT_Y + 0.004;
-    this.acts = this.build();
+    this.dry = new DryMark(x.sound); this.dry.root.classList.add('over'); document.getElementById('bench')!.append(this.dry.root); this.acts = this.build();
   }
 
   // ---------- 進出 ----------
@@ -87,7 +88,7 @@ export class Bench {
   /** 車殼和底盤都停好了嗎：停好才能算噴漆資料 */
   get still() { const { shell, chassis } = this.view.car; return !this.m.open && shell.position.distanceTo(chassis.position) < 0.002 && shell.quaternion.angleTo(chassis.quaternion) < 0.004; }
   private go(s: Step) {
-    this.clear(); this.tray.say(null); this.m.step = s; this.hinted = false; this.quiet = 0; this.tray.note(jobOf(s), TIPS[s]); this.acts[s].enter?.(); this.view.sync(this.m); this.keep(); this.fresh();
+    this.clear(); this.tray.say(null); this.dry.root.hidden = s !== 'touch'; this.m.step = s; this.hinted = false; this.quiet = 0; this.tray.note(jobOf(s), TIPS[s]); this.acts[s].enter?.(); this.view.sync(this.m); this.keep(); this.fresh();
   }
   /** 再示範一次手勢 */
   again() { this.hinted = false; this.quiet = 0.6; }
@@ -285,14 +286,19 @@ export class Bench {
 
     // ----- 補漆 -----
     let shades: Can[] = []; const raw = () => { const it = save.items[this.key]; return isBare(it) && !it.painted; }; // 還沒上漆的素車，磨出來一樣是金屬，不用補
-    /** 倉庫裡最像這塊車漆的幾罐 */
+    /** 第一杯照切口旁邊的車漆現調：顏色、金屬感、亮度、金油都一樣。後面是倉庫裡最像的幾罐 */
     const matching = () => {
-      const { deck } = this.view, f = this.x.painter.film, d = f.ready ? f.peek(deck.uv, deck.n) : null, sum = [0, 0, 0], b = f.base.uHi.value; let n = 0;
-      if (d) for (let i = 0; i < deck.n; i++) if (d[i * GATHER] > 0.5 && deck.bare[i] < 0.1) { n++; for (let k = 0; k < 3; k++) sum[k] += d[i * GATHER + 4 + k]; }
-      const c = n > 60 ? sum.map((v) => v / n) : [b.x, b.y, b.z], all = CANS.filter((q) => (save.cans[q.id] ?? 0) > 0 && (q.kind === 'solid' || q.kind === 'primer')).map((q) => ({ q, d: nearestCan(c[0], c[1], c[2], [q.id]).off })).sort((p, q) => p.d - q.d).slice(0, 3).map((q) => q.q);
-      if (all.length && !all.includes(this.x.painter.can)) this.x.painter.can = all[0]; return all;
+      const { deck } = this.view, f = this.x.painter.film, d = f.ready ? f.peek(deck.uv, deck.n) : null, { uLo, uHi, uSplit, uBaseFin, uBaseRaw } = f.base, sum = [0, 0, 0, 0, 0, 0, 0], F = car().deck.mount; let all = 0;
+      if (d) for (let i = 0; i < deck.n; i++) {
+        if (deck.bare[i] > 0.1 || deck.putty[i] > 0.05) continue; const g = i * GATHER, k = opacity(d[g]), [x, y, z] = deck.spot(i), b = y > uSplit.value ? uHi.value : uLo.value, clear = d[g + 10], sealed = ease(clear, 0.02, 0.3);
+        const w = (0.002 + Math.exp(-((Math.abs(z) - FOOT_Z) ** 2 + (x - F[0]) ** 2) / 0.0128)) * (uBaseRaw.value > 0.5 ? k : 1); all += w; // 離腳座越近越算數
+        const mix = [b.x, b.y, b.z, b.w, uBaseFin.value.x + (d[g + 9] - uBaseFin.value.x) * sealed, Math.max(uBaseFin.value.y, clear), 0], coat = [d[g + 4], d[g + 5], d[g + 6], d[g + 7], d[g + 9], clear, d[g + 11]];
+        for (let q = 0; q < 7; q++) sum[q] += w * (mix[q] + (coat[q] - mix[q]) * k);
+      }
+      const c = all > 0.5 ? sum.map((v) => v / all) : [uHi.value.x, uHi.value.y, uHi.value.z, uHi.value.w, uBaseFin.value.x, uBaseFin.value.y, 0]; mixPaint(c[0], c[1], c[2], c[3], c[4], c[5], c[6] > 0.5); this.x.painter.can = MIX;
+      return [MIX, ...CANS.filter((q) => (save.cans[q.id] ?? 0) > 0 && (q.kind === 'solid' || q.kind === 'primer')).map((q) => ({ q, d: nearestCan(c[0], c[1], c[2], [q.id]).off })).sort((p, q) => p.d - q.d).slice(0, 3).map((q) => q.q)];
     };
-    const tellTouch = () => { const left = this.view.deck.flaws().bare; this.tray.say(!shades.length ? '沒有可以用的漆，先去買一罐' : left > 0.004 ? '挑一罐，把磨出來的金屬蓋掉' : '看不出來了'); this.fresh(); };
+    const tellTouch = () => { const left = this.view.deck.flaws().bare; this.tray.say(left > 0.004 ? '來回噴，把磨出來的地方蓋掉' : '看不出來了'); this.fresh(); };
 
     // ----- 套件 -----
     let clays: THREE.Mesh[] = [], hold = 0, push = 0, fresh: THREE.Group | null = null;
@@ -452,10 +458,10 @@ export class Bench {
       },
       touch: {
         view: () => deckView(0.95, 48), hint: () => { const w = this.view.deck.worstBare(); return w ? ['saw', deckAt(w.x, w.z)] : null; },
-        enter: () => { this.x.prep(); shades = matching(); this.x.painter.scale = 0.62; this.look(); tellTouch(); },
+        enter: () => { this.x.prep(); shades = matching(); this.x.painter.scale = 0.62; this.look(); this.dry.reset(); tellTouch(); },
         down: (t) => { const p = this.x.painter; if (!p.film.ready || !shades.length || !this.x.useCan(p.can)) return; p.down(t.x, t.y, t.lift); }, drag: (t) => this.x.painter.move(t.x, t.y),
         up: () => { const p = this.x.painter; p.up(); if (p.hitAny) { this.x.saveFilm(); this.look(); this.view.deck.update(); } tellTouch(); },
-        frame: (_, t) => { if (!this.x.painter.gun) mark(this.view.deck.worstBare(), t); },
+        frame: (_, t) => { this.dry.update(this.x.painter.drips.left); if (this.x.painter.runs) this.tray.say('太厚了，快移開，不然會流'); if (!this.x.painter.gun) mark(this.view.deck.worstBare(), t); },
         tray: () => [...shades.map((c): TrayItem => ({ text: c.name, kind: 'can', color: c.hex, on: this.x.painter.can === c, run: () => { this.x.painter.can = c; sound.shake(); this.fresh(); } })), { text: '好了', kind: 'accent', run: () => { this.x.painter.forget(); this.go('wing'); } }],
       },
       kits: {

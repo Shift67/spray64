@@ -132,4 +132,5 @@ const CASES = {
 const innerH = (s) => ({ phone: 844, wide: 390, mac: 900, small: 420 })[s];
 /** 連做 40 張委託：不會破產、不會卡死、做得好賺得多 */
 CASES.economy = require('./economy.cjs')(ok, info);
+Object.assign(CASES, require('./fixes.cjs')({ P, ok, info, arg, toBooth, spray, touchUp, face6 }));
 P.open(size).then(async (L) => { try { await CASES[name](L); } finally { console.log(JSON.stringify({ name, size, arg, bad, errors: [...new Set(L.errs)].slice(0, 4), ...(process.env.INFO ? info : {}) })); await L.b.close(); } }).catch((e) => { console.log(JSON.stringify({ name, size, arg, crash: String(e.message).slice(0, 700) })); process.exit(1); });

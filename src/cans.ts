@@ -11,6 +11,8 @@ export interface Can {
   metal: number;
   /** 0 消光 .. 1 亮面 */
   sheen: number; price: number;
+  /** 漆裡已經帶多少金油（0..1）。只有調好的原色才有 */
+  clear?: number;
 }
 const c = (id: string, name: string, hex: string, type: string, kind: Kind = 'solid', metal = 0, sheen = 1, price = 60): Can => ({ id, name, hex, type, kind, metal, sheen, price });
 /** 所有噴漆罐。前六個的順序不能動（舊存檔用編號記顏色），新的加在後面 */
@@ -24,12 +26,27 @@ export const CANS: Can[] = [
   c('cred', '透明紅', '#e02020', '透明', 'candy', 0, 1, 85), c('cblue', '透明藍', '#2a5fe8', '透明', 'candy', 0, 1, 85), c('cgreen', '透明綠', '#28c060', '透明', 'candy', 0, 1, 85),
   c('norange', '螢光橘', '#ff5a10', '螢光', 'neon', 0, 1, 90), c('ngreen', '螢光綠', '#7dff2a', '螢光', 'neon', 0, 1, 90), c('npink', '螢光粉', '#ff3f8e', '螢光', 'neon', 0, 1, 90),
   c('mblack', '消光黑', '#17181a', '消光', 'solid', 0, 0, 65), c('olive', '消光軍綠', '#4b5034', '消光', 'solid', 0, 0, 65), c('msand', '消光沙', '#a58d66', '消光', 'solid', 0, 0, 65),
+  c('harbor', '海港藍', '#1b479c', '色漆'),
 ];
+/**
+ * 工作桌上現調的一小杯：顏色、金屬感、亮度直接取自旁邊的車漆，所以補上去看不出來。
+ * 不用買、用不完，不算一罐漆。它在漆色表的最後一格，記錄時算成最像的那一罐。
+ */
+export const MIX: Can = { id: 'mix', name: '調好的原色', hex: '#808080', type: '跟車身一樣', kind: 'solid', metal: 0, sheen: 1, price: 0, clear: 0 };
+const MIX_AT = CANS.length; let mixNear = 0;
+/** 這罐在漆色表的第幾格 */
+export const paletteOf = (q: Can) => (q === MIX ? MIX_AT : CANS.indexOf(q));
+/** 漆色表的第幾格是哪一罐 */
+export const canAt = (i: number) => CANS[i === MIX_AT ? mixNear : i];
 export const CAN: Record<string, Can> = Object.fromEntries(CANS.map((q) => [q.id, q]));
 export const canIndex = (id: string) => CANS.findIndex((q) => q.id === id);
 export const colorOf = (q: Can) => new THREE.Color(q.hex);
 /** 著色器用的漆色表 */
-export const PALETTE = CANS.map((q) => { const k = colorOf(q); return new THREE.Vector4(k.r, k.g, k.b, q.metal); });
+export const PALETTE = [...CANS, MIX].map((q) => { const k = colorOf(q); return new THREE.Vector4(k.r, k.g, k.b, q.metal); });
+/** 照這個樣子調一杯（顏色是線性的） */
+export function mixPaint(r: number, g: number, b: number, metal: number, sheen: number, clear: number, neon = false) {
+  PALETTE[MIX_AT].set(r, g, b, metal); MIX.kind = neon ? 'neon' : 'solid'; MIX.hex = `#${new THREE.Color(r, g, b).getHexString()}`; MIX.metal = metal; MIX.sheen = sheen; MIX.clear = clear; mixNear = Math.max(0, nearestCan(r, g, b).can); return MIX;
+}
 /** 一個顏色（線性）最像哪一罐色漆，差多少。金油、底漆不算 */
 export function nearestCan(r: number, g: number, b: number, only?: string[]) {
   let best = -1, d = 9; const s = (v: number) => Math.cbrt(Math.max(0, v));

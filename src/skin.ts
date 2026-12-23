@@ -35,6 +35,12 @@ export function skinOf(body: THREE.Mesh, root: THREE.Object3D) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
 }
+/** 會上漆的面積（車身座標） */
+export function areaOf(g: THREE.BufferGeometry) {
+  const P = g.attributes.position, I = g.index!, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(); let A = 0;
+  for (let t = 0; t < I.count; t += 3) { a.fromBufferAttribute(P, I.getX(t)); b.fromBufferAttribute(P, I.getX(t + 1)).sub(a); c.fromBufferAttribute(P, I.getX(t + 2)).sub(a); A += b.cross(c).length() / 2; }
+  return A;
+}
 /** 貼圖一格是車上多寬 */
 export function texelOf(g: THREE.BufferGeometry, size = 1024) {
   const P = g.attributes.position, U = g.attributes.uv, I = g.index!, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(); let A = 0, B = 0;

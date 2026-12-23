@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { tuning } from './tuning';
-import { CANS, KIND_ID, PALETTE, type Can } from './cans';
+import { KIND_ID, PALETTE, paletteOf, type Can } from './cans';
 import type { DripQuad } from './drips';
 
 /**
@@ -30,7 +30,7 @@ const GATHER_W = 80;
 export const GATHER = 12;
 
 /** 出廠時的車色：沒噴到漆的地方就是這個。split 是上下雙色的分界高度（車身座標） */
-export interface Base { lo: THREE.Vector4; hi: THREE.Vector4; split: number; /** 1 = 烤漆亮面，0 = 素金屬 */ gloss: number; /** 抓漆力 */ grip: number }
+export interface Base { lo: THREE.Vector4; hi: THREE.Vector4; split: number; /** 1 = 沒上漆的素材，0 = 出廠就有烤漆 */ raw: number; /** 烤漆的亮面 1 .. 消光 0、金油 0..1，跟噴漆罐同一套 */ sheen: number; clear: number; /** 抓漆力 */ grip: number }
 export const MAX_KNOTS = 48;
 /** 一條膠帶：沿著車殼表面的一串點，half 是半寬，cut 是撕到哪（長度，從頭開始） */
 export interface Strip { half: number; p: number[]; n: number[]; cut: number }
@@ -77,7 +77,7 @@ export class Film {
   /** 給材質用，永遠指向最新的貼圖 */
   readonly uniforms = { tFilm: { value: this.rt[0].textures[0] }, tPaint: { value: this.rt[0].textures[1] }, tFin: { value: this.rt[0].textures[2] }, tDrip: { value: null as THREE.Texture | null }, tPeel: { value: this.rough }, tMask: { value: this.mask.texture }, tTape: { value: this.tape.texture } };
   /** 這台車的出廠色 */
-  readonly base = { uLo: { value: new THREE.Vector4(0.1, 0.12, 0.14, 0.65) }, uHi: { value: new THREE.Vector4(0.1, 0.12, 0.14, 0.65) }, uSplit: { value: 9 }, uBaseGloss: { value: 0 }, uGrip: { value: 0.62 } };
+  readonly base = { uLo: { value: new THREE.Vector4(0.1, 0.12, 0.14, 0.65) }, uHi: { value: new THREE.Vector4(0.1, 0.12, 0.14, 0.65) }, uSplit: { value: 9 }, uBaseGloss: { value: 0 }, uBaseRaw: { value: 1 }, uBaseFin: { value: new THREE.Vector2(1, 0) }, uGrip: { value: 0.62 } };
 
   // 這一格的漆滴：R 痕跡高度 G 漆色編號 B 圓珠高度（只顯示、不留下） A 濕度
   private dripRt = new THREE.WebGLRenderTarget(FILM_SIZE, FILM_SIZE, { type: THREE.HalfFloatType, depthBuffer: false });
@@ -97,13 +97,13 @@ export class Film {
     this.sim = new THREE.ShaderMaterial({
       ...PASS,
       uniforms: {
-        ...gun, ...this.base, tState: { value: null }, tColor: { value: null }, tFinIn: { value: null }, tMask: { value: this.mask.texture }, tDrip: { value: this.dripRt.texture }, uDrip: { value: false }, uPalette: { value: PALETTE }, uPeel: { value: 0 }, uKind: { value: 0 }, uSheen: { value: 1 },
+        ...gun, ...this.base, tState: { value: null }, tColor: { value: null }, tFinIn: { value: null }, tMask: { value: this.mask.texture }, tDrip: { value: this.dripRt.texture }, uDrip: { value: false }, uPalette: { value: PALETTE }, uPeel: { value: 0 }, uKind: { value: 0 }, uSheen: { value: 1 }, uSeal: { value: 0 },
         uDry: { value: 0 }, uLevel: { value: 0 }, uTake: { value: 1 }, uMax: { value: 4 }, uFill: { value: 0 }, uRubN: { value: 0 }, uRub: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uRubMuch: { value: 0 }, uWipe: { value: new THREE.Vector4() },
       },
       fragmentShader: /* glsl */ `
         precision highp float; precision highp sampler2D;
         layout(location = 0) out vec4 oState; layout(location = 1) out vec4 oColor; layout(location = 2) out vec4 oFin;
-        uniform sampler2D tState, tColor, tFinIn, tMask, tDrip; uniform bool uDrip; uniform vec4 uPalette[${CANS.length}]; uniform float uPeel, uSheen; uniform int uKind;
+        uniform sampler2D tState, tColor, tFinIn, tMask, tDrip; uniform bool uDrip; uniform vec4 uPalette[${PALETTE.length}]; uniform float uPeel, uSheen, uSeal; uniform int uKind;
         uniform float uDry, uMax, uLevel, uTake, uFill; uniform vec4 uPaint, uLo, uHi; uniform float uSplit, uGrip; uniform int uRubN; uniform vec4 uRub[8]; uniform float uRubMuch; uniform vec4 uWipe;
         ${SPRAY}
         void main(){
@@ -114,8 +114,8 @@ export class Film {
           vec3 N = normalize(texelFetch(tNrm, at, 0).xyz * 2. - 1.); float open = 1. - texelFetch(tMask, at, 0).r;
           float raw = open > 0. && uCount > 0 ? sprayed(at, P.xyz, N) * open : 0.;
           if (uFill > 0.) raw = uKind == 4 ? uFill * open : max(0., uFill - st.r) * open;
-          float add = raw;
-          if (uFill <= 0. && uKind != 4) add *= mix(1., uTake, smoothstep(.8, 1.4, st.r)) * mix(uGrip, 1., clamp(max(fin.r, st.r * 1.2), 0., 1.));
+          float add = raw, soak = raw;
+          if (uFill <= 0. && uKind != 4) { soak *= mix(uGrip, 1., clamp(max(fin.r, st.r * 1.2), 0., 1.)); add = soak * mix(1., uTake, smoothstep(.8, 1.4, st.r)); }
           // 流平：濕漆會把顆粒抹平；兩點之間取較小的流動性，總漆量不變
           float level = uLevel * st.g * smoothstep(.12, .5, st.r);
           if (level > 0.) {
@@ -128,7 +128,7 @@ export class Film {
           }
           st.g = max(0., st.g - uDry);
           if (add > 0. && uKind == 4) {                                   // 金油：不改顏色，只改亮度
-            float k = 1. - exp(-add * 3.); fin.b = min(1., fin.b + add * .5); fin.g = mix(fin.g, uSheen, k); st.b = mix(st.b, uPeel, k * .8); st.g = min(1., st.g + add * 5.);
+            float k = 1. - exp(-add * 3.); fin.b = min(1., fin.b + add * mix(1., uTake, smoothstep(.8, 1.4, fin.b * 2.)) * .5); fin.g = mix(fin.g, uSheen, k); st.b = mix(st.b, uPeel, k * .8); st.g = min(1., st.g + add * 5.);
           } else if (add > 0.) {
             float over = 1. - exp(-raw * (uKind == 1 ? 6. : 4.5)), share = add / (st.r + add);
             if (uKind == 2) {                                             // 透明漆：讓底下的顏色透上來，越厚越深
@@ -136,14 +136,15 @@ export class Film {
               col = vec4(from.rgb * pow(max(uPaint.rgb, vec3(.02)), vec3(add * 1.15)), from.a); fin.g = mix(fin.g, 1., over); add *= .5;
             } else if (uKind == 3) {                                      // 螢光漆：底下要是白的才亮
               float lit = max(smoothstep(.45, .72, dot(col.rgb, vec3(.3, .6, .1)) * smoothstep(.2, .7, st.r)), fin.a);
-              col = mix(col, vec4(uPaint.rgb * mix(.32, 1., lit), 0.), max(over, share)); fin.a = mix(fin.a, lit, over); fin.g = mix(fin.g, uSheen, over);
+              col = mix(col, vec4(uPaint.rgb * mix(.32, 1., lit), 0.), max(over, share)); fin.a = mix(fin.a, lit, over); fin.g = mix(fin.g, uSheen, max(over, share));
             } else {
-              col = mix(col, uPaint, max(over, share)); fin.g = mix(fin.g, uSheen, over); fin.a *= 1. - over;
+              col = mix(col, uPaint, max(over, share)); fin.g = mix(fin.g, uSheen, max(over, share)); fin.a *= 1. - over;
               if (uKind == 1) { fin.r = min(1., fin.r + raw * 1.5); add *= .7; }
             }
-            fin.b *= 1. - over;
-            st.b = mix(st.b, uPeel, share); st.r = min(uMax, st.r + add); st.g = min(1., st.g + add * 5.);
+            fin.b = mix(fin.b, uSeal, uSeal > 0. ? max(over, share) : over);   // 新漆蓋掉金油；調好的原色自己帶著金油
+            st.b = mix(st.b, uPeel, share); st.r = min(uMax, st.r + add); st.g = min(1., st.g + soak * 5.);
           }
+          if (add > 0. && uFill <= 0.) fin += (hash(vec2(at) + uSeed * 97.) - .5) / 255.;   // 這張只有 8 位元：每格一點點的量要靠抖動才累積得起來
           if (uRubN > 0) {                                                // 砂紙、鋸子：把漆磨掉
             float w = 0.; for (int i = 0; i < uRubN; i++) { float d = distance(P.xyz, uRub[i].xyz) / uRub[i].w; if (d < 1.) w = max(w, 1. - d * d); }
             float left = max(0., 1. - w * uRubMuch); st.r *= left; st.a *= left; fin.r *= left; fin.b *= left; fin.a *= left;
@@ -173,7 +174,7 @@ export class Film {
     yield* bake(skin, this.pos.image.data as Float32Array, this.nrm.image.data as Uint8Array, this.rough.image.data as Uint8Array);
     this.pos.needsUpdate = this.nrm.needsUpdate = this.rough.needsUpdate = true; this.loadGather(); this.ready = true;
   }
-  setBase(b: Base) { const u = this.base; u.uLo.value.copy(b.lo); u.uHi.value.copy(b.hi); u.uSplit.value = b.split; u.uBaseGloss.value = b.gloss; u.uGrip.value = b.grip; }
+  setBase(b: Base) { const u = this.base; u.uLo.value.copy(b.lo); u.uHi.value.copy(b.hi); u.uSplit.value = b.split; u.uBaseGloss.value = 0; u.uBaseRaw.value = b.raw; u.uBaseFin.value.set(b.sheen, b.clear); u.uGrip.value = b.grip; }
   private wipeRt(t: THREE.WebGLRenderTarget, alpha = 0) { const r = this.renderer, a = r.getClearAlpha(), c = r.getClearColor(new THREE.Color()); r.setClearColor(0, alpha); r.setRenderTarget(t); r.clear(); r.setRenderTarget(null); r.setClearColor(c, a); }
   clear() {
     for (const t of this.rt) this.wipeRt(t);
@@ -191,12 +192,12 @@ export class Film {
   }
 
   // ---------- 噴 ----------
-  private load1(can: Can) { const u = this.sim.uniforms, p = PALETTE[CANS.indexOf(can)]; u.uPaint.value.copy(p); u.uKind.value = KIND_ID[can.kind]; u.uSheen.value = can.sheen; u.uMax.value = tuning.maxFilm; u.uTake.value = tuning.thickTake; }
+  private load1(can: Can) { const u = this.sim.uniforms, p = PALETTE[paletteOf(can)]; u.uPaint.value.copy(p); u.uSeal.value = can.clear ?? 0; u.uKind.value = KIND_ID[can.kind]; u.uSheen.value = can.sheen; u.uMax.value = tuning.maxFilm; u.uTake.value = tuning.thickTake; }
   /** 噴（spots 為車身座標，size 是 13 公分時的噴幅）。漆量只跟秒數有關，跟格數無關。 */
   spray(spots: Spot[], can: Can, cm: number, size: number, dt: number) {
     const u = this.sim.uniforms; this.load1(can);
     // 錐角固定 → 距離遠自然變大變薄；density 讓近距離濃度可調
-    u.uCone.value = size / (13 * CM); u.uReach.value = cm * CM; u.uGrain.value = tuning.grain; u.uPeel.value = peelAt(cm);
+    u.uCone.value = size / (13 * CM); u.uReach.value = cm * CM; u.uGrain.value = can.id === 'mix' ? 0 : tuning.grain;   /* 補漆的邊緣要看不出來，不留噴點 */ u.uPeel.value = peelAt(cm);
     const rate = tuning.flow * (13 / cm) ** tuning.nearDense, r = this.renderer;
     for (let i = 0; i < spots.length; i += MAX_SPOTS) {
       const part = spots.slice(i, i + MAX_SPOTS);

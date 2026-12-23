@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { CM, GATHER, MIST, NOOK, UNDO_STEPS, WRAP, grip, peelAt, type Spot } from './film';
-import { CANS, nearestCan, type Can } from './cans';
+import { canAt, nearestCan, paletteOf, type Can } from './cans';
 import { opacity } from './coat';
 import { tuning } from './tuning';
 
@@ -14,6 +14,8 @@ export const TILT = 9;
  * 漆滴沿真實車身表面往世界的下方走，轉車就會改變方向。
  */
 const SCATTER = 6000;
+/** 濕度低於這裡，漆就掛得住了（乾掉前最後兩秒） */
+export const SET = 1 / 3;
 export const MAX_DRIPS = 40;
 
 interface Drip {
@@ -22,7 +24,7 @@ interface Drip {
 }
 /** 交給 GPU 畫的一小段：a→b 是痕跡，b 是圓珠 */
 export interface DripQuad { uv: THREE.Vector2; half: number; a: THREE.Vector3; b: THREE.Vector3; trailR: number; trailH: number; headR: number; headH: number; paint: number; wet: number }
-const FIELDS = ['film', 'wet', 'peel', 'limit', 'primer', 'clear', 'share'] as const;
+const FIELDS = ['film', 'wet', 'peel', 'limit', 'primer', 'clear', 'share', 'coat'] as const;
 type Field = (typeof FIELDS)[number];
 
 export class Drips {
@@ -35,6 +37,8 @@ export class Drips {
   mask = new Uint8Array(0);
   /** 這點要厚過多少才會（再）流一滴 */
   private limit = new Float32Array(0); clear = new Float32Array(0);
+  /** 還沒乾的那一層有多厚。會流的只有這一層，底下乾掉的漆再厚也不算 */
+  coat = new Float32Array(0);
   private seen = new Int32Array(0); private seenOk = new Float32Array(0);
   private epoch = 0; private eye = new THREE.Vector3(); private sight = new THREE.Ray();
   private list: Drip[] = []; private anyWet = 0; private body!: THREE.Mesh; private skin!: THREE.BufferGeometry;
@@ -42,8 +46,8 @@ export class Drips {
   solid!: MeshBVH;
   /** 流過的滴數，結算用 */
   count = 0;
-  /** 噴槍正下方的漆膜有多厚、這一格有沒有噴到東西 */
-  under = 0; landed = false;
+  /** 噴槍正下方：漆膜多厚、還濕的那層多厚；這一格有沒有噴到東西 */
+  under = 0; fresh = 0; landed = false;
   /** 出廠車漆抓得住漆（1），素金屬抓不太住 */
   grip = 0.62;
 
@@ -69,7 +73,7 @@ export class Drips {
   }
 
   get active() { return this.list.length; }
-  reset() { this.told.clear(); for (const k of FIELDS) this[k].fill(0); this.share.fill(1); this.limit.fill(tuning.sagAt); this.list = []; this.count = 0; this.under = 0; this.anyWet = 0; this.saves = []; }
+  reset() { this.told.clear(); for (const k of FIELDS) this[k].fill(0); this.share.fill(1); this.limit.fill(tuning.sagAt); this.list = []; this.count = 0; this.under = this.fresh = 0; this.anyWet = 0; this.left = 0; this.saves = []; }
 
   // ---------- 復原 ----------
   private saves: { f: Record<Field, Float32Array>; paint: Uint8Array<ArrayBuffer>; list: Drip[]; count: number }[] = [];
@@ -77,7 +81,8 @@ export class Drips {
     if (this.saves.length >= UNDO_STEPS) this.saves.shift();
     this.saves.push({ f: Object.fromEntries(FIELDS.map((k) => [k, this[k].slice()])) as Record<Field, Float32Array>, paint: new Uint8Array(this.paint), list: this.list.map((d) => ({ ...d, p: d.p.clone(), n: d.n.clone(), uv: d.uv.clone() })), count: this.count });
   }
-  undo() { const s = this.saves.pop(); if (!s) return; Object.assign(this, s.f); this.paint = s.paint; this.list = s.list; this.count = s.count; this.anyWet = tuning.dryTime; }
+  undo() { const s = this.saves.pop(); if (!s) return; Object.assign(this, s.f); this.paint = s.paint; this.list = s.list; this.count = s.count; this.anyWet = tuning.dryTime; this.left = this.wettest() * tuning.dryTime; }
+  private wettest() { let w = 0; for (let i = 0; i < this.n; i++) if (this.wet[i] > w) w = this.wet[i]; return w; }
   forget() { this.saves = []; }
   get undoable() { return this.saves.length; }
 
@@ -123,12 +128,12 @@ export class Drips {
   summary(keep: Uint8Array | null, coat: string) {
     let n = 0, cover = 0, thin = 0, thick = 0, peel = 0, wet = 0, muddy = 0, clear = 0; const mix: Record<string, number> = {}, r = (v: number) => Math.round(v * 1000) / 1000;
     for (let i = 0; i < this.n; i++) {
-      const f = this.film[i]; if (f > 0.25) { wet++; peel += this.peel[i]; if (this.share[i] < 0.75) muddy++; const id = CANS[this.paint[i]].id; mix[id] = (mix[id] ?? 0) + 1; } if (this.clear[i] > 0.12) clear++;
+      const f = this.film[i]; if (f > 0.25) { wet++; peel += this.peel[i]; if (this.share[i] < 0.75) muddy++; const id = canAt(this.paint[i]).id; mix[id] = (mix[id] ?? 0) + 1; } if (this.clear[i] > 0.12) clear++;
       if (keep?.[i] && f < tuning.tooThin) continue; n++; cover += opacity(f); if (f < tuning.tooThin) thin++; else if (f > tuning.tooThick) thick++;
     }
     n ||= 1; const w = wet || 1; for (const k in mix) mix[k] = r(mix[k] / w); return { cover: r(cover / n), thin: r(thin / n), thick: r(thick / n), peel: r(peel / w), muddy: r(muddy / w), clear: r(clear / (this.n || 1)), coat, mix };
   }
-  dryNow() { this.wet.fill(0); this.anyWet = 0; this.list = []; }
+  dryNow() { this.wet.fill(0); this.coat.fill(0); this.limit.fill(tuning.sagAt); this.anyWet = 0; this.left = 0; this.list = []; }
 
   /** 依面積均勻撒點（固定種子，每次一樣），再剔除怎麼轉都看不到的 */
   private *scatter() {
@@ -189,8 +194,8 @@ export class Drips {
 
   /** 跟 film.ts 著色器同一條公式，少了顆粒 */
   spray(spots: Spot[], cm: number, can: Can, size: number) {
-    const cone = size / (13 * CM), reach2 = (cm * CM) ** 2, rate = tuning.flow * (13 / cm) ** tuning.nearDense, rough = peelAt(cm), id = CANS.indexOf(can), clear = can.kind === 'clear', { pos, nrm } = this, last = spots[spots.length - 1];
-    let near = 0, nearFilm = 0; this.landed = false;
+    const cone = size / (13 * CM), reach2 = (cm * CM) ** 2, rate = tuning.flow * (13 / cm) ** tuning.nearDense, rough = peelAt(cm), id = paletteOf(can), seal = (can.clear ?? 0) * 2, clear = can.kind === 'clear', { pos, nrm } = this, last = spots[spots.length - 1];
+    let near = 0, nearFilm = 0, nearCoat = 0; this.landed = false; const thick = (v: number) => 1 + (tuning.thickTake - 1) * THREE.MathUtils.smoothstep(v, 0.8, 1.4); // 越厚越難再疊上去
     for (let i = 0; i < this.n; i++) {
       const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2]; let raw = 0;
       for (const s of spots) {
@@ -199,22 +204,24 @@ export class Drips {
         const cosv = -(rx * nrm[i * 3] + ry * nrm[i * 3 + 1] + rz * nrm[i * 3 + 2]) / Math.sqrt(r2); if (cosv <= WRAP) continue;
         const f = Math.min(1, (cosv - WRAP) / (0.45 - WRAP)), g = Math.exp(-0.5 * q2) - 0.0015;
         if (g > 0) raw += (s.seconds * rate * g * f * f * (3 - 2 * f) * reach2) / (along * along);
-        if (s === last && q2 < 1 && !this.mask[i] && this.visible(i) === 1) { near += g; nearFilm += g * (this.film[i] + this.clear[i] * 0.5); }
+        if (s === last && q2 < 1 && !this.mask[i] && this.visible(i) === 1) { near += g; nearFilm += g * this.film[i]; nearCoat += g * this.coat[i]; }
       }
       if (raw <= 1e-5) continue;
       raw *= this.visible(i); if (raw <= 1e-5) continue; this.landed = true; if (this.mask[i]) continue;
-      if (clear) { this.clear[i] = Math.min(2, this.clear[i] + raw); this.wet[i] = Math.min(1, this.wet[i] + raw * 5); this.peel[i] += (rough - this.peel[i]) * (1 - Math.exp(-raw * 3)) * 0.8; continue; }
-      let add = raw * (1 + (tuning.thickTake - 1) * THREE.MathUtils.smoothstep(this.film[i], 0.8, 1.4)) * grip(this.primer[i], this.film[i], this.grip);
-      const over = 1 - Math.exp(-raw * (can.kind === 'primer' ? 6 : 4.5)); if (can.kind === 'primer') { add *= 0.7; this.primer[i] = Math.min(1, this.primer[i] + raw * 1.5); } if (can.kind === 'candy') add *= 0.5;
+      if (clear) { this.clear[i] = Math.min(2, this.clear[i] + raw * thick(this.clear[i])); this.coat[i] = Math.min(tuning.maxFilm, this.coat[i] + raw * tuning.clearHeavy * thick(this.coat[i])); this.wet[i] = Math.min(1, this.wet[i] + raw * 5); this.peel[i] += (rough - this.peel[i]) * (1 - Math.exp(-raw * 3)) * 0.8; continue; }
+      const hold = grip(this.primer[i], this.film[i], this.grip); let add = raw * thick(this.film[i]) * hold, coat = raw * thick(this.coat[i]) * hold;
+      const over = 1 - Math.exp(-raw * (can.kind === 'primer' ? 6 : 4.5)); if (can.kind === 'primer') { add *= 0.7; coat *= 0.7; this.primer[i] = Math.min(1, this.primer[i] + raw * 1.5); } if (can.kind === 'candy') { add *= 0.5; coat *= 0.5; }
       if (this.film[i] < 0.05 || can.kind === 'candy') { this.paint[i] = id; this.share[i] = 1; } else if (this.paint[i] === id) this.share[i] += (1 - this.share[i]) * over;
       else { this.share[i] *= 1 - over; if (this.share[i] < 0.5) { this.share[i] = 1 - this.share[i]; this.paint[i] = id; } }
-      this.peel[i] += (rough - this.peel[i]) * (add / (this.film[i] + add)); this.film[i] = Math.min(tuning.maxFilm, this.film[i] + add); this.wet[i] = Math.min(1, this.wet[i] + add * 5); this.clear[i] *= 1 - over;
+      this.peel[i] += (rough - this.peel[i]) * (add / (this.film[i] + add)); this.film[i] = Math.min(tuning.maxFilm, this.film[i] + add); this.coat[i] = Math.min(tuning.maxFilm, this.coat[i] + coat); this.wet[i] = Math.min(1, this.wet[i] + coat * 5); this.clear[i] += (seal - this.clear[i]) * over;
     }
-    this.under = near ? nearFilm / near : 0; this.anyWet = tuning.dryTime;
+    this.under = near ? nearFilm / near : 0; this.fresh = near ? nearCoat / near : 0; this.anyWet = tuning.dryTime + 0.3;
   }
 
+  /** 再幾秒全乾；0 = 乾了 */
+  left = 0;
   update(dt: number): DripQuad[] {
-    if (this.anyWet <= 0 && !this.list.length) return [];
+    if (this.anyWet <= 0 && !this.list.length) { this.left = 0; return []; }
     this.anyWet -= dt;
     const down = new THREE.Vector3(0, -1, 0).transformDirection(this.body.matrixWorld.clone().invert());
     this.sag(dt, down);
@@ -224,19 +231,20 @@ export class Drips {
   }
 
   private sag(dt: number, down: THREE.Vector3) {
-    const { pos, nrm } = this;
+    const { pos, nrm } = this; let wettest = 0; for (const d of this.list) wettest = Math.max(wettest, 1 - d.age / tuning.dryTime);
     for (let i = 0; i < this.n; i++) {
       if (this.wet[i] <= 0) continue;
-      this.wet[i] = Math.max(0, this.wet[i] - dt / tuning.dryTime);
-      const over = this.film[i] + this.clear[i] * 0.5 - this.limit[i];
-      if (over <= 0 || this.wet[i] < 0.35 || this.list.length >= MAX_DRIPS) continue;
+      const wet = (this.wet[i] = Math.max(0, this.wet[i] - dt / tuning.dryTime)); if (wet > wettest) wettest = wet;
+      if (wet < SET) { this.coat[i] = 0; this.limit[i] = tuning.sagAt; continue; } // 表面乾了就掛得住，下一層重新算
+      const over = this.coat[i] - this.limit[i];
+      if (over <= 0 || this.list.length >= MAX_DRIPS) continue;
       const nd = nrm[i * 3] * down.x + nrm[i * 3 + 1] * down.y + nrm[i * 3 + 2] * down.z, slope = Math.sqrt(Math.max(0, 1 - nd * nd));
       if (slope < 0.3 || Math.random() > dt * tuning.dripChance * slope * (0.25 + over)) continue;
       // 附近的漆一起被這滴帶走，短時間內不會並排長出一整排
       const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], gap2 = tuning.dripGap ** 2;
       for (let j = 0; j < this.n; j++) {
         const d2 = (pos[j * 3] - x) ** 2 + (pos[j * 3 + 1] - y) ** 2 + (pos[j * 3 + 2] - z) ** 2;
-        if (d2 < gap2) this.limit[j] = Math.max(this.limit[j], this.film[j] + this.clear[j] * 0.5 + 1);
+        if (d2 < gap2) this.limit[j] = Math.max(this.limit[j], this.coat[j] + 1);
       }
       const vol = 0.35 + Math.min(1.6, over) * 0.75 + Math.random() * 0.35;
       this.list.push({
@@ -245,6 +253,7 @@ export class Drips {
       });
       this.count++; this.born();
     }
+    this.left = wettest * tuning.dryTime;
   }
 
   private flow(d: Drip, dt: number, down: THREE.Vector3, quads: DripQuad[]) {

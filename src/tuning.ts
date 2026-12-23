@@ -68,6 +68,10 @@ export const tuning = {
   // ---------- 垂流 ----------
   /** 濕漆厚過這個值就掛不住。調高：比較不會流漆；調低：稍微噴多就流。 */
   sagAt: 1.8,
+  /** 金油比色漆稀，同樣噴一下算多厚（0 到 1）。調高：金油容易流；調低：金油怎麼噴都不太會流。 */
+  clearHeavy: 0.7,
+  /** 濕漆厚到這裡，噴點圈就變紅、叫你移開。要比 sagAt 小，才來得及。調高：快流了才警告；調低：很早就警告。 */
+  sagWarn: 1.5,
   /** 過厚之後多快長出漆滴。調高：一過厚馬上流；調低：會撐一下才流。 */
   dripChance: 0.55,
   /** 漆滴之間的最小間距（車長 = 2）。調高：滴數少、分得開；調低：密密麻麻。 */
@@ -209,7 +213,7 @@ export const ranges: Record<TuningKey, [number, number, number]> = {
   pitchMin: [-60, 0, 1], pitchMax: [10, 89, 1], startYaw: [-180, 180, 1], startPitch: [-30, 60, 1],
   flow: [0.3, 8, 0.1], thickTake: [0.02, 1, 0.01], pressRamp: [0, 1, 0.02], dragBoost: [0, 1, 0.05], coneSize: [0.04, 0.3, 0.005], nearDense: [0, 2.5, 0.05], grain: [0, 1.5, 0.05], startDistance: [5, 25, 1], touchLift: [0, 90, 1],
   maxFilm: [1.5, 6, 0.1], seeThrough: [0.2, 1.2, 0.05], fullGloss: [0.3, 1.5, 0.05], dryTime: [1, 20, 0.5], wetGloss: [0.02, 0.3, 0.01], dryGloss: [0.02, 0.5, 0.01], wetDeepen: [0, 0.6, 0.02], leveling: [0, 40, 1], peelStart: [10, 25, 1], peelBump: [0, 5, 0.1],
-  sagAt: [1, 4, 0.1], dripChance: [0, 5, 0.05], dripGap: [0.02, 0.4, 0.01], dripSpeed: [0.02, 1.5, 0.02], dripAccel: [0.1, 6, 0.1], dripLength: [0.03, 1, 0.01], dripSize: [0.008, 0.05, 0.001], dripBump: [0, 8, 0.1],
+  sagAt: [1, 4, 0.1], clearHeavy: [0.1, 1.5, 0.05], sagWarn: [0.8, 4, 0.05], dripChance: [0, 5, 0.05], dripGap: [0.02, 0.4, 0.01], dripSpeed: [0.02, 1.5, 0.02], dripAccel: [0.1, 6, 0.1], dripLength: [0.03, 1, 0.01], dripSize: [0.008, 0.05, 0.001], dripBump: [0, 8, 0.1],
   boothWidth: [0.5, 1.2, 0.02], zoomMax: [1, 6, 0.1], zoomFine: [0, 1, 0.05], moveSeconds: [0.2, 2, 0.05], whirlSeconds: [0.3, 2, 0.05], homeSpin: [0, 60, 1], peelDrag: [0.3, 3, 0.1],
   screwTurns: [1, 8, 0.5], screwSnap: [8, 60, 1], screwReach: [50, 300, 5], sawLength: [2, 25, 0.5], sawFollow: [0, 1.5, 0.02], sawWander: [0, 0.3, 0.01], sawSafe: [0, 120, 2], sawStub: [0, 0.02, 0.0005], sandRate: [0.002, 0.05, 0.001], sandSize: [0.02, 0.15, 0.005], puttyRate: [0.004, 0.08, 0.002], archRate: [0.05, 1, 0.01], archGrow: [0, 0.03, 0.001],
   glueRate: [0.2, 3, 0.05], glueMin: [0, 1, 0.05], glueMax: [0.8, 3, 0.05], pressSeconds: [0.3, 5, 0.1], wheelCoast: [0.5, 8, 0.1], wheelRub: [0.05, 1, 0.01], washer: [0.005, 0.05, 0.001],
