@@ -48,13 +48,17 @@ export function moddable(k: Kit, w: Wheels, o: Split): CarModel {
   if (k.has('under')) chassis.add(k.piece('under'));
 
   const c = new Kit(), side = w.z - 0.074, y = Math.max(o.sill + 0.026, w.y - 0.028), G = w.arch + 0.006, half = Math.min(o.half - 0.06, w.z), wide = o.half - 0.045;
-  const plan = ([[0.9, half - 0.06], [w.xf + G, half - 0.01], [w.xf + G, side], [w.xf - G, side], [w.xf - G, wide], [w.xr + G, wide], [w.xr + G, side], [w.xr - G, side], [w.xr - G, half - 0.01], [-0.9, half - 0.05]] as [number, number][]);
+  // 噴漆的計算一律用沒挖洞的整片外形（whole），畫面上看到的是挖過洞的
+  const whole = body.geometry, bvh = new MeshBVH(whole, { indirect: true }), ray = new THREE.Ray();
+  /** 底板的前後緣照著車身縮進去，不然會從車頭車尾凸出來 */
+  const end = (d: 1 | -1, z: number) => { let x = 0.9; for (const s of [-1, 1]) for (const h of [y, y - 0.024]) { ray.origin.set(d * 2, h - 0.3, s * z); ray.direction.set(-d, 0, 0); const p = bvh.raycastFirst(ray, THREE.DoubleSide); if (p) x = Math.min(x, p.point.x * d - 0.035); } return Math.max(x, (d > 0 ? w.xf : -w.xr) + G + 0.012) * d; }; // 車尾下緣比底板高的時候，射線會從底下穿過去
+  const plan = ([[end(1, half * 0.4), half * 0.4], [end(1, half - 0.06), half - 0.06], [w.xf + G, half - 0.01], [w.xf + G, side], [w.xf - G, side], [w.xf - G, wide], [w.xr + G, wide], [w.xr + G, side], [w.xr - G, side], [w.xr - G, half - 0.01], [end(-1, half - 0.05), half - 0.05], [end(-1, half * 0.4), half * 0.4]] as [number, number][]);
   c.plate(MAT.base, 'plan', [...plan, ...plan.map(([x, z]) => [x, -z] as [number, number]).reverse()], 0.024, [0, y, 0], 0.003);
   c.box(MAT.base, [0.6, 0.05, side * 1.8], [(w.xf + w.xr) / 2, y + 0.014, 0], 0.01);
   if (!o.open) { for (const s of [-1, 1]) { c.box(MAT.seat, [0.16, 0.05, 0.14], [-0.03, y + 0.06, s * 0.12], 0.018); c.box(MAT.seat, [0.05, 0.17, 0.14], [-0.12, y + 0.14, s * 0.12], 0.02, [0, 0, 0.2]); } }
   for (const x of [w.xf, w.xr]) for (const s of [-1, 1]) for (const d of [-1, 1]) c.box(MAT.base, [0.026, 0.07, 0.03], [x + d * 0.027, w.y - 0.004, s * (side - 0.055)], 0.004);
   // 底面：排氣管、傳動軸，翻過來才有東西看
-  const b = y - 0.03;
+  const b = Math.min(y - 0.03, k.has('under') ? o.sill + 0.001 : 9);
   c.box(MAT.gun, [0.46, 0.018, 0.09], [0.02, b, 0], 0.006); c.box(MAT.dull, [0.18, 0.03, 0.12], [-0.8, b, 0.15], 0.012);
   c.tube(MAT.dull, [[0.42, b, 0.1], [0.15, b - 0.002, 0.11], [-0.35, b - 0.002, 0.11], [-0.6, b, 0.15], [-0.74, b, 0.15]], 0.012);
   // 螺絲柱：一圈凸起來的邊，中間是凹洞，螺絲頭沉在裡面
@@ -69,9 +73,9 @@ export function moddable(k: Kit, w: Wheels, o: Split): CarModel {
   }
   p.bitsInto(chassis); const low = new THREE.Box3().setFromObject(chassis).min.y;
 
-  // 噴漆的計算一律用沒挖洞的整片外形（whole），畫面上看到的是挖過洞的
-  const whole = body.geometry, bvh = new MeshBVH(whole, { indirect: true }), ray = new THREE.Ray(), made = hollow(k, whole, bvh), lining = new THREE.Mesh(made.lining, MAT.inner), rim = new THREE.Mesh(made.rim, new THREE.MeshBasicMaterial() as THREE.Material), clamp = clampOf(made.cut);
+  const made = hollow(k, whole, bvh), lining = new THREE.Mesh(made.lining, MAT.inner), rim = new THREE.Mesh(made.rim, new THREE.MeshBasicMaterial() as THREE.Material), clamp = clampOf(made.cut);
   body.geometry = made.cut; body.userData.whole = whole; rim.userData.wear = true; lining.name = rim.name = 'trim'; shell.add(lining, rim, clamp); for (const o of [lining, rim, clamp]) o.traverse((q) => { q.userData.ghost = true; });
+  arms(k, shell, bvh);
   const inserts: ModCar['inserts'] = {}; for (const g of shell.children) if (g.userData.insert) { const id = g.userData.insert as Insert, out = new THREE.Vector3(), box = new THREE.Box3().setFromObject(g); for (const q of k.openings) if (q.ins === id) out.add(new Prism(q, HOLE).n); if (out.lengthSq() < 0.1) out.set(0, 1, 0); inserts[id] = { group: g as THREE.Group, at: box.getCenter(new THREE.Vector3()), out: out.normalize(), size: box.getSize(new THREE.Vector3()) }; }
   const cast = (from: V3, dir: V3): V3 | null => { ray.origin.set(...from); ray.direction.set(...dir).normalize(); const h = bvh.raycastFirst(ray, THREE.DoubleSide); return h ? [h.point.x, h.point.y, h.point.z] : null; };
   const top: ModCar['top'] = (x, q) => {
@@ -80,13 +84,28 @@ export function moddable(k: Kit, w: Wheels, o: Split): CarModel {
     const n = THREE.Triangle.getInterpolatedAttribute(N as THREE.BufferAttribute, a, e, f, w3, new THREE.Vector3()).normalize(), t = THREE.Triangle.getInterpolatedAttribute(U as THREE.BufferAttribute, a, e, f, w3, new THREE.Vector2()); return { p: [h.point.x, h.point.y, h.point.z], n: [n.x, n.y, n.z], uv: [t.x, t.y] };
   };
   const [x0, x1, z, mx] = o.deck; let last = 0; const at = (x: number, q: number): V3 => { const p = cast([x, 2, q], [0, -1, 0]); if (p) last = p[1]; return [x, p?.[1] ?? last, q]; };
-  const mod: ModCar = { shell, chassis, lamps: null, lampUp: 0, screws, wheels: { ...w, y: w.y - 0.3 }, stock: { rim: o.rim, w: o.tyre, knobs: !!o.knobs }, side, deck: { x0, x1, z, at, mount: at(mx, 0) }, wing: o.wing ?? null, pieces, ray: cast, top, sill: o.sill - 0.3, low, inserts, clamp, soft: [whole, made.cut, made.lining, made.rim], linings: [lining, rim] };
+  // 車尾在這個寬度往前縮了多少：圓屁股的車，尾翼兩端要跟著往前收
+  const back = (q: number) => { const y = cast([mx, 2, 0], [0, -1, 0])![1], edge = (s: number) => { for (let x = mx - 0.13; x < mx + 0.05; x += 0.004) { const p = cast([x, 2, s], [0, -1, 0]); if (p && p[1] > y - 0.055) return x; } return mx + 0.05; }; return Math.max(0, edge(q) - edge(0)); };
+  const mod: ModCar = { shell, chassis, lamps: null, lampUp: 0, screws, wheels: { ...w, y: w.y - 0.3 }, stock: { rim: o.rim, w: o.tyre, knobs: !!o.knobs }, side, deck: { x0, x1, z, at, mount: at(mx, 0), back }, wing: o.wing ?? null, pieces, ray: cast, top, sill: o.sill - 0.3, low, inserts, clamp, soft: [whole, made.cut, made.lining, made.rim], linings: [lining, rim] };
   return { ...model, mod };
+}
+
+/** 後照鏡的支架：從鏡殼往車身找落點，接在鈑金上（不能接在玻璃上，玻璃會拆掉） */
+function arms(k: Kit, shell: THREE.Group, bvh: MeshBVH) {
+  const out = new Kit(), ray = new THREE.Ray(), holes = k.openings.map((q) => new Prism(q, HOLE)), glass = (p: THREE.Vector3) => holes.some((h) => { const [x, y, z] = h.flat(p); return Math.abs(z) < 0.05 && h.planes.every(([a, b, d]) => a * x + b * y < d + 0.012); });
+  for (const { x, y, z, a, b, c } of k.mirrors) for (const s of [-1, 1]) {
+    const H = new THREE.Vector3(x + a * 0.05, y - 0.3 - b * 0.5, s * (z - c * 0.35)); let F: THREE.Vector3 | null = null, far = 9;
+    for (const lean of [0.25, 0.5, 0.8, 1.2, 1.8, 3]) for (const fore of [0, 0.25, 0.5]) { ray.origin.copy(H); ray.direction.set(fore, -lean, -s).normalize(); const h = bvh.raycastFirst(ray, THREE.DoubleSide); if (h && h.distance < far && !glass(h.point)) { far = h.distance; F = h.point.clone().addScaledVector(ray.direction, 0.012); } }
+    if (!F) continue; const axis = H.clone().sub(F).normalize(), wide = new THREE.Vector3(1, 0, 0).addScaledVector(axis, -axis.x).normalize(), thin = axis.clone().cross(wide), g = new THREE.CylinderGeometry(1, 1, 1, 18, 4), p = g.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) { const t = p.getY(i) + 0.5, q = F.clone().lerp(H, t).addScaledVector(wide, p.getX(i) * a * (0.6 - 0.22 * Math.sqrt(t))).addScaledVector(thin, p.getZ(i) * (0.0085 - 0.0025 * t)); p.setXYZ(i, q.x, q.y + 0.3, q.z); }
+    g.computeVertexNormals(); out.add('trim', MAT.black, g);
+  }
+  const g = new THREE.Group(); g.name = 'trim'; out.bitsInto(g); shell.add(g);
 }
 
 /** 跳燈：繞後緣掀起來。蓋子照著引擎蓋的曲面做，收起來跟車頭連成一片；底下留一塊黑，剛好是縫線，掀開就是洞 */
 export function popups(model: CarModel, o: { x: number; z: number; half: number; len: number; up?: number }) {
-  const mod = model.mod!, at = mod.top(o.x, o.z)!, g = new THREE.Group(), UP = o.up ?? 0.62, L = o.len, N = 10, GAP = 0.0055; g.name = 'lights'; g.position.set(o.x, at.p[1], 0);
+  const mod = model.mod!, at = mod.top(o.x, o.z)!, g = new THREE.Group(), UP = o.up ?? 0.62, L = o.len, N = 16, GAP = 0.0055; g.name = 'lights'; g.position.set(o.x, at.p[1], 0);
   const y = (x: number, z: number) => (mod.top(x, z) ?? at).p[1];
   const sheet = (x0: number, x1: number, z0: number, z1: number, lift: number, deep: number) => {
     const pos: number[] = [], uv: number[] = [], idx: number[] = [], n = N + 1;
@@ -101,9 +120,9 @@ export function popups(model: CarModel, o: { x: number; z: number; half: number;
   };
   const DEEP = L * 0.55, holes = new THREE.Group(); holes.name = 'trim'; holes.position.copy(g.position);
   for (const s of [-1, 1]) {
-    const z0 = s * o.z - o.half, z1 = s * o.z + o.half, pod = new THREE.Mesh(sheet(o.x, o.x + L, z0, z1, 0.0024, DEEP), new THREE.MeshBasicMaterial() as THREE.Material); pod.userData.wear = true;
-    holes.add(new THREE.Mesh(sheet(o.x - GAP, o.x + L + GAP, z0 - GAP, z1 + GAP, 0.0009, 0), MAT.dark));
-    const drop = y(o.x + L, s * o.z) - at.p[1], face = (w: number, h: number, out: number) => new RoundedBoxGeometry(0.006, h, w, 3, 0.002).translate(out, -DEEP / 2, 0).rotateZ(-UP * 0.55).translate(L, drop + 0.001, s * o.z);
+    const z0 = s * o.z - o.half, z1 = s * o.z + o.half, pod = new THREE.Mesh(sheet(o.x, o.x + L, z0, z1, 0.003, DEEP), new THREE.MeshBasicMaterial() as THREE.Material); pod.userData.wear = true;
+    holes.add(new THREE.Mesh(sheet(o.x - GAP, o.x + L + GAP, z0 - GAP, z1 + GAP, 0.0014, 0), MAT.dark)); const lean = -Math.atan((y(o.x + L, z1) - y(o.x + L, z0)) / (z1 - z0)); // 車燈正面跟著引擎蓋的斜度歪，不然角會凸出來
+    const drop = y(o.x + L, s * o.z) - at.p[1], face = (w: number, h: number, out: number) => new RoundedBoxGeometry(0.006, h, w, 3, 0.002).translate(out - 0.004, -DEEP / 2 - 0.004, 0).rotateZ(-UP * 0.55).rotateX(lean).translate(L, drop + 0.001, s * o.z);
     g.add(pod, new THREE.Mesh(face(o.half * 1.92, DEEP * 0.9, 0.0015), MAT.black), new THREE.Mesh(face(o.half * 1.66, DEEP * 0.66, 0.005), MAT.lens));
   }
   g.traverse((q) => { q.userData.ghost = true; }); holes.traverse((q) => { q.userData.ghost = true; }); mod.shell.add(holes, g); mod.lamps = g; mod.lampUp = UP;

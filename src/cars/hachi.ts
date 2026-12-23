@@ -42,7 +42,7 @@ export function buildHachi(): CarModel {
   k.patch('trim', MAT.black, F, [-0.25, 0.25], [0.262, 0.286], fo, 14);
   const bumper = (x0: number, dir: 1 | -1, y: number, height: number, w: number, reach: number) => {
     const p: [number, number][] = [];
-    for (let i = 0; i <= 24; i++) { const z = lerp(-w, w, i / 24), q = Math.abs(z / w); p.push([x0 + dir * (reach - 0.03 * q * q - 0.05 * q ** 14), z]); }
+    for (let i = 0; i <= 48; i++) { const t = (i / 48 - 0.5) * Math.PI, z = Math.sign(t) * w * Math.abs(Math.sin(t)) ** 0.28, q = Math.abs(z / w); p.push([x0 + dir * (reach * (1 - 0.0) - 0.03 * q * q - 0.055 * (1 - Math.cos(t) ** 0.28)), z]); } // 轉角是圓的
     k.plate(MAT.plastic, 'plan', [...p, [x0 - dir * 0.16, w], [x0 - dir * 0.16, -w]], height, [0, y + height, 0], 0.005);
   };
   k.as('front', () => { bumper(0.955, 1, 0.168, 0.07, 0.383, 0.075); bumper(0.945, 1, 0.088, 0.052, 0.37, 0.05); }); k.as('rear', () => bumper(-0.955, -1, 0.172, 0.082, 0.386, 0.07));
@@ -59,7 +59,7 @@ export function buildHachi(): CarModel {
     k.patch('lights', MAT.amber, R, [s * 0.196, s * 0.16], [0.31, 0.38], ro, 14, 2.2);
     k.patch('lights', MAT.lens, R, [s * 0.152, s * 0.12], [0.31, 0.38], ro, 14, 2.2);
   }
-  k.mirror(0.285, 0.462, 0.388, [0.026, 0.024, 0.032]);
+  k.mirror(0.3, 0.462, 0.396, [0.03, 0.022, 0.034]); k.as('under', () => k.floor('body', h.low));
 
   // 縫線：車門、引擎蓋、掀背門、跳燈蓋
   for (const s of ['body-left', 'body-right']) k.line(s, [[0.32, 0.99], [0.335, 0.5], [0.31, 0.1], [-0.24, 0.1], [-0.25, 0.4], [-0.235, 0.99]]);

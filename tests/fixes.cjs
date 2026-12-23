@@ -26,7 +26,7 @@ module.exports = ({ P, ok, info, arg, toBooth, spray, touchUp, face6 }) => {
     /** 金油蓋在乾掉的色漆上：正常掃一遍不會流，停在同一點才會。色漆疊色漆也一樣 */
     async clear(L) {
       await P.arm(L); await P.car(L, arg || 'r9', 'zinc'); await toBooth(L); const n = () => L.ev(() => __spray.drips.count), film = () => L.ev(() => { const d = __spray.drips, a = [...d.film].filter((v) => v > 0.3).sort((p, q) => p - q); return a[a.length >> 1]; });
-      await use(L, '正紅'); for (let i = 0; i < 3; i++) { await spray(L, [[0, 14]], 0.8, 330); await wait(L, 7); } info.red = [await film(), await n()]; ok(info.red[0] > 1.15, `底下的色漆要夠厚才測得準：${info.red[0]}`); const base = await n();
+      await use(L, '正紅'); for (let i = 0; i < 9 && (!i || (await film()) < 1.55); i++) { await spray(L, [[0, 14]], 0.8, 330); await wait(L, 8); } info.red = [await film(), await n()]; ok(info.red[0] > 1.5, `底下的色漆要夠厚才測得準：${info.red[0]}`); const base = await n();
       await use(L, '亮光金油'); await spray(L, [[0, 14]], 0.8, 330); await wait(L, 8); info.gloss = await n(); ok(info.gloss === base, `色漆乾了再噴一層金油，流了 ${info.gloss - base} 道`);
       await use(L, '深藍'); await spray(L, [[0, 14]], 0.8, 330); await wait(L, 8); info.navy = await n(); ok(info.navy === info.gloss, `乾了再噴另一個顏色，流了 ${info.navy - info.gloss} 道`);
       await use(L, '亮光金油'); await wait(L, 6); info.hold = await L.ev(() => { const [x0, y0, x1, y1] = T.box(), x = (x0 + x1) / 2, y = (y0 + y1) / 2 + 10; T.raw('pointerdown', x, y + T.lift); let hot = 0, k = 0; const was = __spray.drips.count; for (; k < 160 && __spray.drips.count === was; k++) { T.f(); if (!hot && document.getElementById('ring').classList.contains('hot')) hot = k / 20; } T.raw('pointerup', x, y + T.lift); T.f(40); return { hot, runs: k / 20, n: __spray.drips.count - was }; });
@@ -91,8 +91,8 @@ module.exports = ({ P, ok, info, arg, toBooth, spray, touchUp, face6 }) => {
     },
     /** 工作桌第一罐是照旁邊車漆調的，整片蓋過去也看不出來。參數：車,塗裝,先上的金油 */
     async tint(L) {
-      const [car, tint, coat] = arg.split(','), booth = () => L.ev(async () => { mod.tap('噴漆'); await calm(); T.face(0, 20); }); await P.arm(L); await P.car(L, car, tint); await L.ev(async () => { const m = __spray.item().mod; if (!m.wing) m.wing = 'gt'; __spray.begin(); await calm(3); mod.film(); mod.calm(); });
-      if (coat) { await booth(); await use(L, coat); for (let i = 0; i < 2; i++) await spray(L, [[0, 14], [0, 58], [90, 40]], 0.8, 330); await wait(L, 7); await L.ev(async () => { await __spray.flushFilm(); __spray.booth.x.done(); await calm(); mod.film(); mod.calm(); }); }
+      const [car, tint, coat] = arg.split(','), booth = () => L.ev(async () => { mod.bare(); await calm(); T.face(0, 20); }); await P.arm(L); await P.car(L, car, tint); await L.ev(async () => { const m = __spray.item().mod; if (!m.wing) m.wing = 'gt'; __spray.begin(); await calm(3); mod.film(); mod.calm(); });
+      if (coat) { await booth(); await use(L, coat); for (let i = 0; i < 2; i++) await spray(L, [[0, 14], [0, 58], [90, 40]], 0.8, 330); await wait(L, 7); await L.ev(async () => { await __spray.flushFilm(); T.press('噴好了'); mod.shutNow(); await calm(); mod.film(); mod.calm(); }); }
       await L.ev(async () => { mod.tap('鋸尾翼'); mod.calm(); mod.saw(2); mod.repair(2); mod.calm(); mod.tap('補漆'); mod.film(); mod.calm(); }); info.first = await L.ev(() => mod.labels()[0]); ok(/^調好的原色/.test(info.first), `第一罐應該是調好的原色：${info.first}`);
       const near = await L.ev(() => { const s = __spray, c = (window.mix_ = s.painter.can); return { ...c, free: s.painter.use(c, 1) }; }); info.near = near; ok(near.id === 'mix' && near.free === 1, `原色要能一直噴：${JSON.stringify(near)}`);
       if (process.env.SHOT) { await L.ev(() => { mod.touch(2); T.f(130); step(0.05); }); await L.shot(process.env.SHOT + '-t.png'); }

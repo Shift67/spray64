@@ -54,10 +54,10 @@ export function buildMochi() {
   k.patch('trim', MAT.black, R, [-0.15, 0.15], [0.3, 0.37], ro, 12);
   k.patch('trim', MAT.black, R, [-0.3, 0.3], [0.115, 0.168], ro, 10);
   for (const s of [-1, 1]) {
-    k.patch('trim', MAT.black, R, [s * 0.392, s * 0.268], [0.298, 0.432], ro, 12);
-    k.patch('lights', MAT.red, R, [s * 0.385, s * 0.276], [0.36, 0.425], ro, 10, 2.2);
-    k.patch('lights', MAT.amber, R, [s * 0.385, s * 0.335], [0.306, 0.35], ro, 10, 2.2);
-    k.patch('lights', MAT.lens, R, [s * 0.327, s * 0.276], [0.306, 0.35], ro, 10, 2.2);
+    k.patch('trim', MAT.black, R, [s * 0.392, s * 0.268], [0.29, 0.405], ro, 12);
+    k.patch('lights', MAT.red, R, [s * 0.385, s * 0.276], [0.346, 0.398], ro, 10, 2.2);
+    k.patch('lights', MAT.amber, R, [s * 0.385, s * 0.335], [0.297, 0.339], ro, 10, 2.2);
+    k.patch('lights', MAT.lens, R, [s * 0.327, s * 0.276], [0.297, 0.339], ro, 10, 2.2);
   }
   k.pipe([-0.965, 0.118, 0.22], 0.027);
   // 前下巴
@@ -65,7 +65,7 @@ export function buildMochi() {
   for (let i = 0; i <= 20; i++) { const z = lerp(-w0, w0, i / 20); lip.push([1.004 - 0.085 * (z / w0) ** 2 - 0.05 * Math.abs(z / w0) ** 10, z]); }
   k.as('front', () => k.plate(MAT.black, 'plan', [...lip, [0.8, w0], [0.8, -w0]], 0.014, [0, 0.084, 0], 0.003));
   k.as('under', () => k.floor('body', h.low));
-  k.mirror(0.33, 0.5, 0.428, [0.036, 0.028, 0.036]);
+  k.mirror(0.34, 0.498, 0.432, [0.036, 0.025, 0.036]);
   for (const s of [-1, 1]) {
     k.as('skirt', () => k.box(MAT.black, [0.84, 0.024, 0.04], [-0.008, 0.09, s * 0.398], 0.004));
     // 車側防撞條與門把

@@ -18,7 +18,7 @@ export interface ModCar {
   /** 底盤在輪子旁邊的半寬：輪子內側不能比它更裡面 */
   side: number;
   /** 車殼上黏尾翼的那一塊：範圍、表面高度、尾翼的統一接點、原廠尾翼（PARTS 的 id，沒有是 null） */
-  deck: { x0: number; x1: number; z: number; at(x: number, z: number): V3; mount: V3 }; wing: string | null;
+  deck: { x0: number; x1: number; z: number; at(x: number, z: number): V3; mount: V3; back(z: number): number }; wing: string | null;
   /** 原廠的保桿、側裙，可以拔下來 */
   pieces: Partial<Record<KitSlot, THREE.Group>>;
   /** 正上方往下看到的車殼表面：位置、法線、漆膜貼圖座標 */

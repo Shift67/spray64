@@ -15,7 +15,7 @@ export function buildMikan() {
     wheels: W, lz: LZ, soft: true, archRow: 3, lip: 0.008, lipW: 0.15, low: (x) => SILL + 0.035 * smooth(-0.8, -1, x) + 0.012 * smooth(0.85, 1, x),
     rows: [row(() => SILL, 0.374), row((x) => Math.min(0.165, belt(x) * 0.6), 0.401), row((x) => Math.min(0.25, belt(x) * 0.8), 0.412), row((x) => Math.min(0.332, belt(x) - 0.02), 0.4), row(belt, 0.352)],
     crown: (x, zn) => { const a = Math.abs(zn), f = smooth(0.42, 0.6, x) * smooth(0.95, 0.74, x); return (1 - zn * zn) * lerp(0.03, 0.036, f) - 0.008 * f * smooth(0.7, 0.35, a); },
-    bend: (x, y, zn) => taper(-0.73, -1, x) * (0.115 * zn * zn + 0.03 * smooth(0.2, 0.1, y) + 0.03 * smooth(0.27, 0.36, y)) - taper(0.75, 1, x) * (0.17 * zn * zn + 0.03 * smooth(0.18, 0.09, y)),
+    bend: (x, y, zn) => taper(-0.73, -1, x) * (0.115 * zn * zn + 0.03 * smooth(0.2, 0.1, y) + 0.03 * smooth(0.27, 0.36, y)) - taper(0.75, 1, x, 1.2) * (0.17 * zn * zn + 0.024 * smooth(0.18, 0.09, y)),
   });
   const DX: [number, number] = [-0.95, -0.78], DZ = 0.26, HX: [number, number] = [-0.36, 0.2], HZ = 0.27;
   k.shell('body', { lx: 1, hy: 0.16, lz: LZ, r: 0.06, nx: 110, ny: 36, nz: 40, xs: [...archCuts(W), ...DX, ...HX], zs: [-DZ, DZ, -HZ, HZ], hs: h.hs, flat: true, map: h.map, h: h.h });
@@ -30,7 +30,7 @@ export function buildMikan() {
   // 收起來的軟篷、擋風玻璃
   k.box(MAT.black, [0.13, 0.05, zw * 1.9], [-0.4, rim(-0.4, 0) + 0.012, 0], 0.024);
   const low = (t: number): V3 => { const z = lerp(-0.335, 0.335, t); return [0.335 - 0.62 * z * z, rim(0.32, z * 0.98) + 0.004, z]; }, high = (t: number): V3 => { const z = lerp(-0.272, 0.272, t); return [0.135 - 0.5 * z * z, 0.606 - 0.12 * z * z, z]; }, at = (a: number, b: number): V3 => { const p = low(a), q = high(a); return [lerp(p[0], q[0], b), lerp(p[1], q[1], b), lerp(p[2], q[2], b)]; };
-  k.patch('glass', CLEAR, at, [0.01, 0.99], [0.01, 0.99], [1, 0.5, 0], 40, 0.1, 20); const n = 12, edge = Array.from({ length: n + 1 }, (_, i) => high(i / n)); k.tube(MAT.black, [low(0), at(0, 0.5), ...edge, at(1, 0.5), low(1)], 0.0105, 0.4);
+  k.patch('glass', CLEAR, at, [0.01, 0.99], [0.01, 0.99], [1, 0.5, 0], 40, 0.1, 20); const n = 12, edge = Array.from({ length: n + 1 }, (_, i) => high(i / n)); const foot = (t: number): V3 => { const p = low(t), q = at(t, 0.12); return [2.2 * p[0] - 1.2 * q[0], 2.2 * p[1] - 1.2 * q[1], 2.2 * p[2] - 1.2 * q[2]]; }; k.tube(MAT.black, [foot(0), low(0), at(0, 0.5), ...edge, at(1, 0.5), low(1), foot(1)], 0.0105, 0.4); // 框腳插進車身裡
 
   });
 
@@ -43,8 +43,8 @@ export function buildMikan() {
     k.patch('trim', MAT.black, R, [s * 0.35, s * 0.17], [0.232, 0.318], ro, 3, 1.3); k.patch('lights', MAT.red, R, [s * 0.34, s * 0.245], [0.24, 0.31], ro, 3, 2.4); k.patch('lights', MAT.amber, R, [s * 0.235, s * 0.18], [0.24, 0.31], ro, 3, 2.4);
     k.patch('trim', MAT.steel, k.atY('body', s > 0 ? 'left' : 'right'), [-0.17, -0.09], [0.344, 0.36], [0, 0, s], 3, 1.6, 12);
   }
-  k.pipe([-0.985, 0.104, -0.17], 0.019, 0.09); k.mirror(0.255, 0.462, 0.374, [0.028, 0.024, 0.034]);
-  k.as('under', () => k.floor('body', h.low)); k.as('front', () => k.box(MAT.black, [0.08, 0.014, 0.36], [0.915, 0.098, 0], 0.006)); k.as('rear', () => k.box(MAT.black, [0.08, 0.026, 0.44], [-0.93, 0.11, 0], 0.01));
+  k.pipe([-0.985, 0.104, -0.17], 0.019, 0.09); k.mirror(0.235, 0.446, 0.398, [0.03, 0.022, 0.034]);
+  k.as('under', () => k.floor('body', h.low)); k.as('front', () => k.chin(MAT.black, 'front', 0.27, 0.107, 0.008, 0.012)); k.as('rear', () => k.chin(MAT.black, 'rear', 0.27, 0.13, 0.004, 0.02));
   for (const s of ['body-left', 'body-right']) k.line(s, [[0.29, 0.98], [0.3, 0.5], [0.25, 0.12], [-0.17, 0.12], [-0.2, 0.5], [-0.19, 0.98]]);
   k.line('body-top', [[0.36, -0.3], [0.62, -0.3], [0.655, -0.155], [0.86, -0.145], [0.88, 0], [0.86, 0.145], [0.655, 0.155], [0.62, 0.3], [0.36, 0.3]]); k.line('body-top', [[-0.52, -0.28], [-0.9, -0.25], [-0.93, 0], [-0.9, 0.25], [-0.52, 0.28]], 0.0053, true);
   const model = moddable(k, W, { sill: SILL, half: 0.39, rim: 'seven', tyre: 0.046, deck: [...DX, DZ, -0.86], open: true }); popups(model, { x: 0.675, z: 0.232, half: 0.056, len: 0.108 }); return model;

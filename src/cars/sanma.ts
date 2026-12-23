@@ -44,7 +44,7 @@ export function buildSanma() {
     for (const z of [0.335, 0.25]) { const c = R(s * z, 0.216); k.lamp(MAT.red, [c[0] - 0.006, c[1], c[2]], 0.03, -1, MAT.gun); }
     k.pipe([-0.2, 0.082, s * 0.43], 0.017, 0.06, s * 0.9);
     // 前鰭
-    const p = k.atY('body', s > 0 ? 'left' : 'right')(0.92, 0.14); k.box(MAT.black, [0.1, 0.006, 0.05], [p[0], p[1], p[2] + s * 0.004], 0.002, [0, s * 0.45, 0.12]);
+    const p = k.atY('body', s > 0 ? 'left' : 'right')(0.92, 0.14); k.as('front', () => k.box(MAT.black, [0.1, 0.006, 0.05], [p[0], p[1], p[2] + s * 0.004], 0.002, [0, s * 0.45, 0.12]));
   }
   k.as('rear', () => { for (const z of [-0.24, -0.12, 0, 0.12, 0.24]) k.box(MAT.black, [0.14, 0.075, 0.006], [-0.93, 0.098, z], 0.002); }); // 分流板
   const chin: [number, number][] = [], w0 = 0.44;
@@ -54,7 +54,7 @@ export function buildSanma() {
   k.as('skirt', () => { for (const s of [-1, 1]) k.box(MAT.black, [0.78, 0.02, 0.04], [0.02, 0.058, s * 0.412], 0.004); });
   // 車頂進氣口、後照鏡、天線
   k.box(MAT.black, [0.012, 0.034, 0.1], [0.035, 0.49, 0], 0.01); k.add('trim', MAT.black, new THREE.CylinderGeometry(0.002, 0.003, 0.09, 6).rotateZ(0.35).translate(-0.12, 0.52, 0.05));
-  k.mirror(0.34, 0.375, 0.4, [0.028, 0.018, 0.03]);
+  k.mirror(0.34, 0.385, 0.4, [0.028, 0.017, 0.032]);
 
   for (const s of ['body-left', 'body-right']) k.line(s, [[0.28, 0.985], [0.27, 0.12], [-0.06, 0.12], [-0.1, 0.985]]);
   k.line('body-top', [[0.44, -0.42], [0.44, 0.42]]); k.line('body-top', [[-0.3, -0.42], [-0.3, 0.42]]);

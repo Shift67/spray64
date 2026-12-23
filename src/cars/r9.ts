@@ -65,7 +65,7 @@ export function buildR9() {
   for (let i = 0; i <= 24; i++) { const z = lerp(-w0, w0, i / 24); chin.push([1.022 - 0.085 * (z / w0) ** 2 - 0.05 * Math.abs(z / w0) ** 10, z]); }
   k.as('front', () => k.plate(MAT.black, 'plan', [...chin, [0.78, w0], [0.78, -w0]], 0.012, [0, 0.066, 0], 0.003));
   k.as('under', () => k.floor('body', h.low));
-  k.mirror(0.13, 0.42, 0.425);
+  k.mirror(0.15, 0.425, 0.425, [0.034, 0.023, 0.038]);
   for (const s of [-1, 1]) {
     k.as('skirt', () => k.box(MAT.black, [0.8, 0.02, 0.05], [0.012, 0.08, s * 0.417], 0.002));
   }

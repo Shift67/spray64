@@ -22,12 +22,17 @@ export class Prism {
     u.set(0, 1, 0); if (Math.abs(n.y) > 0.9) u.set(1, 0, 0); u.cross(n).normalize(); v.crossVectors(n, u);
     this.hull = tidy(hullOf(o.ring.map((p) => { const [x, y] = this.flat(p); return [x, y] as P2; }))); this.deep = o.skin.map((p) => this.flat(p));
     const edges = this.hull.map((p, i) => { const q = this.hull[(i + 1) % this.hull.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, a = (q[1] - p[1]) / l, b = -(q[0] - p[0]) / l; return [a, b, a * p[0] + b * p[1]] as [number, number, number]; });
-    const thin = Math.min(...edges.map(([a, b, d]) => d - Math.min(...this.hull.map(([x, y]) => a * x + b * y)))); this.inset = Math.min(want, thin * 0.2); this.planes = edges.map(([a, b, d]) => [a, b, d - this.inset]);
+    const thin = Math.min(...edges.map(([a, b, d]) => d - Math.min(...this.hull.map(([x, y]) => a * x + b * y)))); this.inset = Math.min(want, thin * 0.2);
+    // 玻璃的邊往內凹的地方，洞口跟著往內退，才不會在玻璃和車殼之間留一條縫
+    const bow = edges.map(() => 0); for (const p of o.ring) { const [x, y] = this.flat(p); let k = 0, near = 9; edges.forEach(([a, b, d], i) => { const q = d - a * x - b * y; if (q < near) { near = q; k = i; } }); bow[k] = Math.max(bow[k], near); }
+    this.planes = edges.map(([a, b, d], i) => [a, b, d - this.inset - Math.min(bow[i], thin * 0.3)]);
   }
   /** 換到柱子的座標：左右、上下、往外多遠 */
   flat(p: THREE.Vector3): [number, number, number] { const x = p.x - this.c.x, y = p.y - this.c.y, z = p.z - this.c.z; return [x * this.u.x + y * this.u.y + z * this.u.z, x * this.v.x + y * this.v.y + z * this.v.z, x * this.n.x + y * this.n.y + z * this.n.z]; }
   /** 玻璃在這裡有多凸 */
   depth(x: number, y: number) { let best = 1e9, z = 0; for (const [a, b, d] of this.deep) { const q = (a - x) ** 2 + (b - y) ** 2; if (q < best) { best = q; z = d; } } return z; }
+  /** 比玻璃低一點點：窗框內圈的邊不能從玻璃表面露出來 */
+  sunk(x: number, y: number) { const near = this.deep.map(([a, b, d]) => [(a - x) ** 2 + (b - y) ** 2, d]).sort((p, q) => p[0] - q[0]).slice(0, 5); return Math.min(...near.map((p) => p[1])) - 0.0025; }
   /** 內縮之後真正的洞口，逆時針 */
   mouth(more = 0): P2[] { let poly: P2[] = [[-9, -9], [9, -9], [9, 9], [-9, 9]]; for (const [a, b, d] of this.planes) { const out: P2[] = []; poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length], s = a * p[0] + b * p[1] - d + more, t = a * q[0] + b * q[1] - d + more; if (s <= 0) out.push(p); if (s < 0 !== t < 0 && s !== t) { const k = s / (s - t); out.push([p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]); } }); poly = out; } return poly; }
   at(x: number, y: number, z: number) { return this.c.clone().addScaledVector(this.u, x).addScaledVector(this.v, y).addScaledVector(this.n, z); }

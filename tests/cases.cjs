@@ -8,13 +8,13 @@ const face6 = [[0, 12], [180, 12], [-90, 14], [90, 14], [0, 58], [180, 58]];
 /** 找漏噴、補到滿 */
 const touchUp = (L, n) => L.ev(async (n) => { const s = __spray, { W, H } = T; for (let i = 0; i < n; i++) { const m = s.drips.findMiss(); if (!m || m.left < 0.004) break; T.press('找漏噴'); await calm(3); const q = m.at.clone().applyMatrix4(s.car().body.matrixWorld).project(s.camera), x = ((q.x + 1) / 2) * W, y = ((1 - q.y) / 2) * H, R = s.painter.radius; if (!s.painter.over(x, y)) continue; T.drag([[x, y], [x - R, y - R * 0.5], [x + R, y - R * 0.5], [x + R, y + R * 0.2], [x - R, y + R * 0.2], [x - R * 0.6, y + R * 0.7], [x + R * 0.6, y + R * 0.7]], 300); } T.press('看整台'); await calm(3); }, n);
 const spray = async (L, views, gap, v) => { for (const [y, q] of views) await L.ev(([y, q, gap, v]) => { T.face(y, q); T.fill(0, 1, gap, v * (Math.min(T.W, 560) / 390)); }, [y, q, gap, v]); };
-const finish = (L) => L.ev(async () => { T.press('噴好了'); await calm(3); mod.shutNow(); mod.tap('完成'); let n = 0; while (__spray.state().phase !== 'result' && n++ < 300) T.f(); const r = __spray.state().review; return { grade: r.grade, score: r.score, rows: r.rows.map((q) => q.join(' ')) }; });
+const finish = (L, dry = true) => L.ev(async (dry) => { T.press('噴好了'); await calm(3); let k = 0; while (dry && __spray.drips.left > 0 && k++ < 400) T.f(); mod.shutNow(); mod.tap('完成'); let n = 0; while (__spray.state().phase !== 'result' && n++ < 300) T.f(); const r = __spray.state().review; return { grade: r.grade, score: r.score, rows: r.rows.map((q) => q.join(' ')) }; }, dry);
 
 const CASES = {
   /** 噴一台：sloppy 亂噴、careful 仔細 */
   async paint(L) {
     const [car, style] = arg.split(','); await P.arm(L); await P.car(L, car, 'zinc'); await toBooth(L); if (style === 'sloppy') await spray(L, [[-36, 20], [144, 20]], 1.6, 700); else { await spray(L, /kagami|cuneo/.test(car) ? face6.slice(0, 5) : face6, 0.8, 330); /* 扁車六面都掃，車尾會疊太厚 */ await touchUp(L, 8); }
-    const cover = await L.ev(() => __spray.drips.progress()), r = await finish(L); Object.assign(info, { cover, r }); if (style === 'sloppy') ok(r.grade === 'C', `亂噴應該是 C：${JSON.stringify(r)}`); else { ok(cover > 0.96, `每個地方都要噴得到：${cover}`); ok(r.rows[0].endsWith('45/45') && r.rows[1].endsWith('35/35'), `面積、厚度應該拿得到滿分：${r.rows}`); ok(r.grade === 'S' || (r.grade === 'A' && /流漆 [12] 道/.test(r.rows[2])), `仔細噴應該是 S，流一兩道是 A：${JSON.stringify(r)}`); }
+    const cover = await L.ev(() => __spray.drips.progress()), r = await finish(L, style !== 'sloppy'); Object.assign(info, { cover, r }); if (style === 'sloppy') ok(r.grade === 'C', `亂噴應該是 C：${JSON.stringify(r)}`); else { ok(cover > 0.96, `每個地方都要噴得到：${cover}`); ok(r.rows[0].endsWith('45/45') && r.rows[1].endsWith('35/35'), `面積、厚度應該拿得到滿分：${r.rows}`); ok(r.grade === 'S' || (r.grade === 'A' && /流漆 [12] 道/.test(r.rows[2])), `仔細噴應該是 S，流一兩道是 A：${JSON.stringify(r)}`); }
   },
   /** 沒噴到就不能滿分：只噴一面 */
   async honest(L) { await P.arm(L); await P.car(L, 'sanma', 'zinc'); await toBooth(L); await spray(L, [[0, 14]], 0.8, 330); const r = await finish(L); info.r = r; ok(/ 0\/45|[ 　]0\/45/.test(r.rows[0]), `只噴一面，面積應該 0 分：${r.rows[0]}`); ok(r.grade === 'C', `應該是 C：${r.grade}`); },

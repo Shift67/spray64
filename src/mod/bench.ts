@@ -636,7 +636,7 @@ export class Bench {
       },
       place: {
         view: () => deckView(1.0, 36, 0.05), hint: () => ['hold', deckAt(car().deck.mount[0], 0)],
-        enter: () => { this.tray.say('對準框，按住不放等膠乾'); marksOnDeck(m().pick!); addGlue(); press = 0; ghost = this.put(wing(m().pick!, plain), car().shell); hang = { x: -0.05, z: 0.11 }; lineUp(); },
+        enter: () => { this.tray.say('對準框，按住不放等膠乾'); marksOnDeck(m().pick!); addGlue(); press = 0; ghost = this.put(wing(m().pick!, plain, car().deck), car().shell); hang = { x: -0.05, z: 0.11 }; lineUp(); },
         tray: () => [{ text: '再擠一點膠', kind: 'line', run: () => this.go('glue') }],
         down: (t) => { const p = this.onDeck(t); grab.set(hang.x - p.x, 0, hang.z - p.z); press = 0; still.set(t.x, t.y); },
         // k：靠近時有一點吸力

@@ -16,7 +16,7 @@ export function buildKagami() {
     ],
     // 葉子板隆起、引擎蓋中間凹一點；座艙後面平
     crown: (x, zn) => { const a = Math.abs(zn), f = smooth(0.42, 0.62, x) * smooth(0.95, 0.74, x); return (1 - zn * zn) * lerp(0.012, 0.02, f) - 0.02 * f * smooth(0.66, 0.4, a); },
-    bend: (x, y, zn) => taper(-0.75, -1, x) * (0.06 * zn * zn + 0.05 * smooth(0.2, 0.08, y) - 0.012) - taper(0.74, 1, x) * (0.15 * zn * zn + 0.045 * smooth(0.15, 0.08, y)),
+    bend: (x, y, zn) => taper(-0.75, -1, x) * (0.06 * zn * zn + 0.05 * smooth(0.2, 0.08, y) - 0.012) - taper(0.735, 1, x, 1.25) * (0.15 * zn * zn + 0.035 * smooth(0.15, 0.08, y)),
   });
   const DX: [number, number] = [-0.965, -0.83], DZ = 0.3;
   k.shell('body', { lx: 1, hy: 0.15, lz: LZ, r: 0.03, nx: 110, ny: 34, nz: 40, xs: [...archCuts(W), ...DX], zs: [-DZ, DZ], hs: h.hs, flat: true, map: h.map, h: h.h });
@@ -35,6 +35,7 @@ export function buildKagami() {
   // 整個座艙前半是黑的（像戰鬥機座艙罩），只有後柱是車色
   k.pane('trim', MAT.ink, cab('front'), [[-1, 0.02], [1, 0.02], [1, 1], [-1, 1]], [1, 0.6, 0], 60, 0.5, 40);
   k.pane('trim', MAT.ink, k.at('cabin', 'top'), [[-0.5, -CZ], [CX, -CZ], [CX, CZ], [-0.5, CZ]], [0, 1, 0], 60, 0.5, 40);
+  for (const s of [-1, 1]) { const c = k.at('cabin', 'top')(CX, s * CZ); k.box(MAT.ink, [0.024, 0.024, 0.024], [c[0] - 0.0052, c[1] - 0.0052, c[2] - s * 0.0052], 0.0119); } // 三片黑漆在角落接不滿，補一顆圓角
   k.pane('glass', MAT.glass, cab('front'), [[-0.9, 0.2], [0.9, 0.2], [0.86, 0.95], [-0.86, 0.95]], [1, 0.6, 0], 22, 1.5, 40);
   k.win(cab('rear'), [[-0.8, 0.36], [0.8, 0.36], [0.76, 0.95], [-0.76, 0.95]], [-1, 0.6, 0], 0.06, 20, 36);
   for (const f of ['left', 'right'] as Face[]) {
@@ -58,9 +59,8 @@ export function buildKagami() {
     k.pane('lights', MAT.amber, S, [[0.8, 0.2], [0.84, 0.198], [0.84, 0.212], [0.8, 0.214]], o, 10, 1.4, 8);
     for (const z of [0.2, 0.155]) k.pipe([-0.972, 0.102, s * z], 0.02, 0.06);
   }
-  k.mirror(0.315, 0.392, 0.4, [0.034, 0.02, 0.034]);
-  const chin: [number, number][] = []; for (let i = 0; i <= 24; i++) { const z = lerp(-0.345, 0.345, i / 24), q = Math.abs(z / 0.345); chin.push([0.972 - 0.1 * q * q - 0.03 * q ** 10, z]); }
-  k.as('under', () => k.floor('body', h.low)); k.as('front', () => k.plate(MAT.black, 'plan', [...chin, [0.76, 0.35], [0.76, -0.35]], 0.012, [0, 0.082, 0], 0.004)); k.as('rear', () => k.box(MAT.black, [0.09, 0.022, 0.6], [-0.93, 0.112, 0], 0.008));
+  k.mirror(0.33, 0.392, 0.402, [0.034, 0.019, 0.036]);
+  k.as('under', () => k.floor('body', h.low)); k.as('front', () => k.chin(MAT.black, 'front', 0.37, 0.083, 0.012, 0.012)); k.as('rear', () => k.chin(MAT.black, 'rear', 0.35, 0.128, 0.004, 0.018));
   // 縫線：車門前緣斜、後緣沿著進氣口；行李廂蓋停在跳燈內側
   for (const s of ['body-left', 'body-right']) { k.line(s, [[0.36, 0.99], [0.37, 0.6], [0.33, 0.1], [-0.13, 0.1], [-0.2, 0.42], [-0.255, 0.99]]); k.line(s, [[0.33, 0.1], [0.405, 0.1]]); }
   k.line('body-top', [[0.5, -0.3], [0.62, -0.3], [0.665, -0.185], [0.88, -0.17], [0.9, 0], [0.88, 0.17], [0.665, 0.185], [0.62, 0.3], [0.5, 0.3]]); k.line('body-top', [[-0.8, -0.4], [-0.8, 0.4]]);

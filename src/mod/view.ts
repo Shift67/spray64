@@ -41,7 +41,7 @@ export class ModView {
       if (key !== (this.keys[i] ?? '')) { this.axles[i]?.removeFromParent(); this.axles[i] = id ? axle(this.car, id, m.washers, bent) : null; if (this.axles[i]) this.car.chassis.add(this.axles[i]!); this.keys[i] = key; }
       this.axles[i]?.position.set(i ? w.xr : w.xf, w.y, 0); this.setScrew(i, m.screws[i]);
     }
-    if ((m.wing ?? '') !== (this.keys.wing ?? '')) { this.wing?.removeFromParent(); this.wing = m.wing ? wing(m.wing, this.skins.skin) : null; if (this.wing) this.car.shell.add(this.wing); this.keys.wing = m.wing ?? ''; }
+    if ((m.wing ?? '') !== (this.keys.wing ?? '')) { this.wing?.removeFromParent(); this.wing = m.wing ? wing(m.wing, this.skins.skin, deck) : null; if (this.wing) this.car.shell.add(this.wing); this.keys.wing = m.wing ?? ''; }
     if (this.wing) { this.wing.position.set(...deck.at(deck.mount[0] + m.pos[0], 0)); this.wing.position.z = m.pos[1]; this.wing.rotation.set(0, 0, 0); }
     for (const s of SLOTS) {
       const id = m.kits[s] ?? '', off = m.kit?.slot === s && m.step !== 'kits' && m.step !== 'kitoff'; if (this.car.pieces[s]) this.car.pieces[s]!.visible = !id && !off;

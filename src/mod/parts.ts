@@ -79,12 +79,15 @@ export function axle(car: ModCar, id: string, washers = false, bent = false) {
 /** 零件的底色材質由外面給：同一片尾翼可能裝在不同的車上，漆膜貼圖卻只有一張 */
 export type Skins = (look: 'car' | 'resin' | 'carbon') => THREE.Material;
 /** 尾翼，原點在接點，腳座往下插進車殼一點點 */
-export function wing(id: string, skin: Skins) {
+export function wing(id: string, skin: Skins, deck?: ModCar['deck']) {
   const k = new Kit(), Y = 0.3, w = WINGS[id] ?? WINGS.gt, { hx, hz } = w; // Kit 完成時會下移 0.3，先加回來
+  // 行李箱蓋兩側會往下彎、圓屁股會往前收：鴨尾的底邊跟著車殼走，兩端收成薄薄一片貼住，才不會懸空
+  const SPAN = 0.315, M = 47, pull = deck && w.duck ? Array.from({ length: M + 1 }, (_, i) => deck.back(Math.abs((i / M) * 2 - 1) * SPAN)) : null, soft = pull?.map((_, i) => { let a = 0, n = 0; for (let j = -3; j <= 3; j++) { a += pull[Math.max(0, Math.min(M, i + j))]; n++; } return a / n; });
+  const sag = (x: number, z: number) => { if (!deck) return 0; const [mx, my] = deck.mount, y = (deck.at(mx + x, z)[1] + deck.at(mx + x, -z)[1]) / 2; return Math.max(-0.06, Math.min(0.02, y - my)); };
   if (w.duck) k.sheet('w', 45, 48, (u, t) => {
     // 鴨尾：緊貼車殼、往後翹起來的一整塊
-    const line = [[0.054, -0.004], [0.04, 0.007], [0.018, 0.018], [-0.008, 0.032], [-0.034, 0.05], [-0.056, 0.07], [-0.07, 0.084], [-0.076, 0.085], [-0.079, 0.079], [-0.078, 0.05], [-0.076, 0.022], [-0.074, -0.004]], q = u * (line.length - 1), i = Math.min(line.length - 2, Math.floor(q)), f = q - i, z = (t * 2 - 1) * 0.315, e = 1 - Math.abs(t * 2 - 1) ** 6 * 0.8;
-    return [line[i][0] + (line[i + 1][0] - line[i][0]) * f, Y - 0.004 + (0.004 + line[i][1] + (line[i + 1][1] - line[i][1]) * f) * e, z];
+    const line = [[0.054, -0.004], [0.04, 0.007], [0.018, 0.018], [-0.008, 0.032], [-0.034, 0.05], [-0.056, 0.07], [-0.07, 0.084], [-0.076, 0.085], [-0.079, 0.079], [-0.078, 0.05], [-0.076, 0.022], [-0.074, -0.004]], q = u * (line.length - 1), i = Math.min(line.length - 2, Math.floor(q)), f = q - i, z = (t * 2 - 1) * SPAN, e = 1 - Math.abs(t * 2 - 1) ** 6;
+    const x = line[i][0] + (line[i + 1][0] - line[i][0]) * f + (soft?.[Math.round(t * M)] ?? 0), h = 0.004 + line[i][1] + (line[i + 1][1] - line[i][1]) * f; return [x, Y - 0.004 + h * e + sag(x, z) * (1 - 0.4 * (h / 0.09)), z];
   }, [0.3, 1, 0]);
   else k.wing('w', { ...w, y: Y + w.y });
   if (w.second) k.wing('w2', { ...w, x: w.x - 0.035, y: Y + w.y + 0.05, chord: w.chord * 0.62, tilt: w.tilt + 0.16 });
@@ -92,8 +95,14 @@ export function wing(id: string, skin: Skins) {
   const m = k.finish({}, 1, 0.07), g = m.root, look = skin(w.look);
   toSlot(m.body.geometry, 'wing'); m.body.material = look; markCoat(m.body); m.body.name = 'trim';
   if (!w.duck) {
-    const top = w.y - w.thick * 0.6, foot = new THREE.Shape([[-hx, -0.012], [hx, -0.012], [w.x + hx * 0.6, top], [w.x - hx * 1.1, top]].map(([x, y]) => new THREE.Vector2(x, y)));
-    for (const s of [-1, 1]) g.add(new THREE.Mesh(new THREE.ExtrudeGeometry(foot, { depth: hz * 2, bevelEnabled: false }).translate(0, 0, s * FOOT_Z - hz), w.look === 'carbon' ? MAT.metal : w.look === 'resin' ? MAT.resin : MAT.plastic));
+    // 支架的四個上角各自往上找翼面，剛好埋進去一點：翼面又斜又彎，用同一個高度會從上面穿出來
+    const both = new THREE.Mesh(m.body.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), rc = new THREE.Raycaster(), dirUp = new THREE.Vector3(0, 1, 0);
+    const top = (x: number, z: number) => { rc.set(new THREE.Vector3(x, -0.5, z), dirUp); const h = rc.intersectObject(both); return h.length > 1 ? h[0].point.y + (h[1].point.y - h[0].point.y) * 0.3 : w.y - w.thick * 0.6; };
+    for (const s of [-1, 1]) {
+      const c: V3[] = []; for (const z of [s * FOOT_Z - hz, s * FOOT_Z + hz]) c.push([-hx, -0.012, z], [hx, -0.012, z], [w.x + hx * 0.6, top(w.x + hx * 0.6, z), z], [w.x - hx * 1.1, top(w.x - hx * 1.1, z), z]);
+      const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute([[3, 2, 1, 0], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]].flatMap(([a, b, e, f]) => [a, b, e, a, e, f]).flatMap((i) => c[i]), 3)); q.computeVertexNormals();
+      g.add(new THREE.Mesh(q, w.look === 'carbon' ? MAT.metal : w.look === 'resin' ? MAT.resin : MAT.plastic));
+    }
   }
   g.userData.loose = true; return cast(g);
 }

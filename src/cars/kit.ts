@@ -91,7 +91,8 @@ export function hull(o: Hull) {
   };
 }
 /** 車頭車尾往內收的量：慢慢開始，不會折一下 */
-export const taper = (from: number, to: number, x: number) => clamp((x - from) / (to - from), 0, 1) ** 1.6;
+/** 尾端每單位長度往內收的量不能超過 1，超過鈑金會折回去變成皺褶：收得多的車把 pow 調低 */
+export const taper = (from: number, to: number, x: number, pow = 1.6) => clamp((x - from) / (to - from), 0, 1) ** pow;
 /** 折線，轉角只磨圓一點點（楔形車用） */
 export function bent(pts: [number, number][], soft = 0.03) {
   const raw = (x: number) => { let i = 0; while (i < pts.length - 2 && x > pts[i + 1][0]) i++; const [a, p] = pts[i], [b, q] = pts[i + 1]; return lerp(p, q, clamp((x - a) / (b - a), 0, 1)); };
@@ -371,7 +372,7 @@ export class Kit {
   }
   private opening(part: 'glass' | 'lights', m: Mat, ring: THREE.Vector3[], skin: THREE.Vector3[], out: V3): Insert {
     const o: Opening = { ins: '', ring, skin, out: new THREE.Vector3(...out) }, q = new Prism(o, HOLE), ins: Insert = part === 'lights' ? (q.c.x > 0 ? 'head' : 'tail') : Math.abs(q.n.z) > 0.6 ? (q.n.z > 0 ? 'left' : 'right') : q.n.x > 0 ? 'front' : 'rear'; o.ins = ins; this.openings.push(o);
-    const pos: number[] = [], idx: number[] = [], lip = q.mouth(0.0015); lip.forEach(([x, y], i) => { const z = q.depth(x, y); pos.push(...q.at(x, y, z).toArray(), ...q.at(x, y, z - 0.03).toArray()); const a = i * 2, b = ((i + 1) % lip.length) * 2; idx.push(a, a + 1, b, b, a + 1, b + 1); });
+    const pos: number[] = [], idx: number[] = [], lip = q.mouth(0.0015); lip.forEach(([x, y], i) => { const z = q.sunk(x, y); pos.push(...q.at(x, y, z).toArray(), ...q.at(x, y, z - 0.03).toArray()); const a = i * 2, b = ((i + 1) % lip.length) * 2; idx.push(a, a + 1, b, b, a + 1, b + 1); });
     const s = new THREE.BufferGeometry(); s.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); s.setIndex(idx); s.computeVertexNormals(); s.userData.ins = ins; this.add(part, m === MAT.glass ? GLASS : m, s); return ins;
   }
   /** 任意四邊形的薄片：四個角照順序給（座標意義由 at 決定），車窗才有尖角和斜邊 */
@@ -406,21 +407,34 @@ export class Kit {
     if (plane === 'plan') g.rotateX(Math.PI / 2);
     this.add('trim', m, g.translate(x, y, z));
   }
-  /** 後照鏡：前面尖、後面平的水滴殼，鏡片朝後，一根短臂接回車門 */
+  /** 後照鏡在哪、多大。支架等車殼蓋好才知道要接到哪裡（split.ts） */
+  readonly mirrors: { x: number; y: number; z: number; a: number; b: number; c: number }[] = [];
+  /** 後照鏡：前面收圓、後面平的方殼，鏡片朝後往裡面縮一點 */
   mirror(x: number, y: number, z: number, [a, b, c]: V3 = [0.034, 0.025, 0.04]) {
     for (const s of [-1, 1]) {
-      const g = new THREE.SphereGeometry(1, 28, 18), p = g.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < p.count; i++) { let X = p.getX(i), Y = p.getY(i), Z = p.getZ(i); const e = 1 / Math.pow(Math.abs(Y) ** 4 + Math.abs(Z) ** 4, 0.25), q = Math.hypot(Y, Z); if (q > 1e-4) { const k = q * Math.min(1.12, e * q > 0 ? e : 1); Y = (Y / q) * k * (0.6 + 0.4 * q); Z = (Z / q) * k * (0.6 + 0.4 * q); } X = X < 0 ? Math.max(X, -0.35) : X; p.setXYZ(i, x + X * a, y + Y * b, s * z + Z * c); }
-      g.computeVertexNormals(); this.add('trim', MAT.black, g);
-      this.add('trim', MAT.lens, new RoundedBoxGeometry(0.003, b * 1.35, c * 1.45, 2, 0.0014).translate(x - a * 0.36, y, s * z));
-      this.add('trim', MAT.black, new RoundedBoxGeometry(a * 0.7, 0.01, 0.075, 2, 0.004).rotateX(s * 0.42).translate(x - a * 0.05, y - b * 0.72 - 0.012, s * (z - c * 0.55 - 0.024)));
+      const N = 36, ring: [number, number][] = [], pos: number[] = [x + a, y + b * 0.05, s * (z - c * 0.2)], idx: number[] = [], round = (v: number) => Math.sign(v) * Math.abs(v) ** 0.62;
+      for (let i = 1; i <= 9; i++) { const f = ((i / 9) * Math.PI) / 2; ring.push([Math.cos(f) ** 0.9, Math.sin(f) ** 0.62]); } ring.push([-0.28, 1], [-0.38, 0.95], [-0.38, 0.87], [-0.28, 0.85]);
+      ring.forEach(([u, r], i) => { for (let j = 0; j < N; j++) { const t = (j / N) * Math.PI * 2; pos.push(x + u * a, y + b * (round(Math.sin(t)) * r + 0.05 * Math.max(0, u)), s * (z + c * (round(Math.cos(t)) * r - 0.2 * Math.max(0, u)))); const p = 1 + i * N + j, q = 1 + i * N + ((j + 1) % N); if (i) idx.push(p - N, p, q - N, q - N, p, q); else idx.push(0, p, q); } });
+      if (s > 0) for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); this.add('trim', MAT.black, g);
+      const glass = new THREE.Shape(Array.from({ length: N }, (_, j) => { const t = (j / N) * Math.PI * 2; return new THREE.Vector2(round(Math.cos(t)) * c * 0.86, round(Math.sin(t)) * b * 0.86); }));
+      this.add('trim', MAT.lens, new THREE.ShapeGeometry(glass).rotateY(-Math.PI / 2).translate(x - a * 0.3, y, s * z));
     }
+    this.mirrors.push({ x, y, z, a, b, c });
+  }
+  /** 車頭、車尾下緣的一片薄板：輪廓照著車身走，不會懸空，也不會從轉角凸出去。w 多寬、out 比車身多伸出多少 */
+  chin(m: Mat, f: 'front' | 'rear', w: number, y: number, out: number, thick: number, deep = 0.12) {
+    const at = this.atY('body', f), d = f === 'front' ? 1 : -1, pts: [number, number][] = []; let back = 9;
+    for (let i = 0; i <= 28; i++) { const p = at(w * Math.sin(((i / 28) * 2 - 1) * (Math.PI / 2)), y); pts.push([p[0] + d * out, p[2]]); back = Math.min(back, p[0] * d); }
+    this.plate(m, 'plan', [...pts, [d * (back - deep), pts[28][1]], [d * (back - deep), pts[0][1]]], thick, [0, y + thick / 2, 0], 0.003);
   }
   /** 底盤：沿下緣輪廓的一片，兩側拱起來的地方就是輪艙內壁 */
   floor(key: string, low: (x: number, zn: number) => number) {
-    const { o, sx } = this.shells.get(key)!, pos: number[] = [], idx: number[] = [], Z = [-1, -0.7, -0.62, 0, 0.62, 0.7, 1], n = Z.length;
+    const { o, sx } = this.shells.get(key)!, pos: number[] = [], idx: number[] = [], Z = [-1, -0.94, -0.85, -0.7, -0.62, -0.3, 0, 0.3, 0.62, 0.7, 0.85, 0.94, 1], n = Z.length, X = o.lx - o.r, D = o.lz - o.r;
+    // 車殼的四個角是圓的，底板要跟著圓，不然角會從車頭凸出去
+    const round = (x: number, z: number): [number, number] => { const a = clamp(x, -X, X), b = clamp(z, -D, D), l = Math.hypot(x - a, z - b); return l > o.r ? [a + ((x - a) / l) * o.r, b + ((z - b) / l) * o.r] : [x, z]; };
     sx.forEach((x, i) => {
-      for (const z of Z) { const p = o.map(x, 0, o.lz * z); pos.push(p[0] * 0.995, low(x, z) + 0.006, p[2] * 0.985); }
+      for (const z of Z) { const [a, b] = round(x, o.lz * z), p = o.map(a, 0, b); pos.push(p[0] - Math.sign(a) * 0.012 * smooth(0.78, 0.96, Math.abs(a) / o.lx), low(a, b / o.lz) + 0.006, p[2] * 0.982); }
       if (i) for (let k = 0; k < n - 1; k++) { const a = (i - 1) * n + k; idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1); }
     });
     const g = new THREE.BufferGeometry();

@@ -1,5 +1,5 @@
 import { moddable, popups } from './split';
-import { Kit, MAT, archCuts, bent, lerp, loft, smooth, type Face, type V3, type Wheels } from './kit';
+import { Kit, MAT, taper, archCuts, bent, lerp, loft, smooth, type Face, type V3, type Wheels } from './kit';
 
 /** TORELLI CUNEO：一刀切出來的楔形。車頭到車頂幾乎一直線，腰上一條銳利的稜線，後輪拱斜切，乾乾淨淨沒有尾翼 */
 export function buildCuneo() {
@@ -12,7 +12,7 @@ export function buildCuneo() {
     // 前輪拱上緣是平的；後輪拱前低後高，斜斜切一刀
     arch: (front, d) => (front ? Math.min(0.99 - 0.12 * Math.max(0, d), (1 - Math.abs(d)) * 3.2) : Math.min(1.0 - 0.13 * smooth(-0.1, 1, d) - 0.04 * smooth(-0.4, -1, d), (1 - Math.abs(d)) * (d > 0 ? 2.3 : 3.4))),
     crown: (_x, zn) => (1 - Math.abs(zn) ** 3) * 0.006,
-    bend: (x, y, zn) => smooth(-0.93, -1, x) * (0.016 * zn * zn + 0.13 * smooth(0.34, 0.1, y)) - smooth(0.88, 1, x) * (0.055 * zn * zn + 0.075 * smooth(0.17, 0.08, y)),
+    bend: (x, y, zn) => taper(-0.79, -1, x, 1.1) * (0.016 * zn * zn + 0.13 * smooth(0.34, 0.1, y)) - taper(0.76, 1, x, 1.15) * (0.055 * zn * zn + 0.075 * smooth(0.17, 0.08, y)),
   });
   const DX: [number, number] = [-0.978, -0.84], DZ = 0.29;
   k.shell('body', { lx: 1, hy: 0.14, lz: LZ, r: 0.012, nx: 110, ny: 34, nz: 40, xs: [...archCuts(W), ...DX, 0.6, 0.78], zs: [-DZ, DZ], hs: h.hs, flat: true, map: h.map, h: h.h });
@@ -56,9 +56,9 @@ export function buildCuneo() {
     for (const z of [0.105, 0.055]) k.pipe([-0.9, 0.128, s * z], 0.019, 0.08);
     k.pane('trim', MAT.black, S, [[0.3, 0.086], [-0.32, 0.086], [-0.32, 0.1], [0.3, 0.1]], o, 40, 1.2, 24);
   }
-  k.as('under', () => k.floor('body', h.low)); k.mirror(0.3, 0.402, 0.41, [0.03, 0.017, 0.03]);
-  k.as('front', () => k.box(MAT.black, [0.07, 0.014, 0.62], [0.9, 0.08, 0], 0.005)); k.as('rear', () => k.box(MAT.black, [0.07, 0.022, 0.6], [-0.87, 0.125, 0], 0.006));
+  k.as('under', () => k.floor('body', h.low)); k.mirror(0.32, 0.41, 0.42, [0.032, 0.018, 0.034]);
+  k.as('front', () => k.chin(MAT.black, 'front', 0.4, 0.086, 0.01, 0.012)); k.as('rear', () => k.chin(MAT.black, 'rear', 0.38, 0.165, 0.004, 0.018));
   for (const s of ['body-left', 'body-right']) k.line(s, [[0.34, 0.99], [0.33, 0.5], [0.3, 0.06], [-0.2, 0.06], [-0.31, 0.5], [-0.24, 0.99]]);
   k.line('body-top', [[0.56, -0.115], [0.93, -0.105], [0.93, 0.105], [0.56, 0.115]], 0.0053, true); k.line('body-top', [[-0.94, -0.3], [-0.72, -0.34], [-0.72, 0.34], [-0.94, 0.3]]);
-  const model = moddable(k, W, { sill: 0.08, half: 0.43, rim: 'dial', tyre: 0.062, deck: [...DX, DZ, -0.91] }); popups(model, { x: 0.65, z: 0.222, half: 0.088, len: 0.11 }); return model;
+  const model = moddable(k, W, { sill: 0.08, half: 0.43, rim: 'dial', tyre: 0.062, deck: [...DX, DZ, -0.91] }); popups(model, { x: 0.65, z: 0.205, half: 0.084, len: 0.11 }); return model;
 }
