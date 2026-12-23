@@ -1,4 +1,5 @@
 import { say } from '../device';
+import { rem, sideways, size } from '../size';
 /** 工作桌下方那排：工具、零件、下一步。直式在下面，手機橫放在右邊 */
 export interface TrayItem { text: string; kind: 'accent' | 'line' | 'part' | 'can'; color?: string; warn?: boolean; run(): void; sub?: string; img?: string; count?: number; on?: boolean; off?: boolean; /** 紙條上接下來要做的，框會亮 */ next?: boolean }
 export type HintKind = 'cw' | 'ccw' | 'up' | 'down' | 'saw' | 'hold' | 'flick' | 'tap' | 'slide';
@@ -30,8 +31,8 @@ export function buildTray() {
     },
     /** 留給車的空位（px） */
     room() {
-      const r = tray.getBoundingClientRect(), W = innerWidth, H = innerHeight, side = W / H >= 0.9 && H < 600, c = cap.hidden ? 0 : cap.offsetHeight, top = c ? Math.max(56, 50 + c) : 56;
-      return side ? { x: 56, y: 8, w: W - 56 - Math.max(150, r.width + 24), h: H - 16 - (c ? c + 8 : 0) } : { x: 0, y: top, w: W, h: H - top - Math.max(104, r.height + 28) };
+      const r = tray.getBoundingClientRect(), W = size.w, H = size.safe, side = sideways(), c = cap.hidden ? 0 : cap.offsetHeight, top = c ? rem(66) + c : rem(56);
+      return side ? { x: 56, y: 8, w: W - 56 - Math.max(150, r.width + 24), h: H - 16 - (c ? c + 8 : 0) } : { x: 0, y: top, w: W, h: Math.min(H - rem(104), r.top - rem(16)) - top };
     },
   };
 }

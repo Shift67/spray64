@@ -52,6 +52,8 @@ export interface Item {
   /** 上一罐金油 */
   coat?: string; fault?: string;
   best?: { grade: 'S' | 'A' | 'B' | 'C'; score: number };
+  /** 寄來的時候就已經拆掉底盤和玻璃（新手第一張），車一載入就會用掉 */
+  stripped?: boolean;
   /** 屬於哪張委託；沒有就是自己的 */
   order?: string;
 }

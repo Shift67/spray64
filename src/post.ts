@@ -68,6 +68,9 @@ export class Post {
     renderer.toneMapping = THREE.NoToneMapping;
   }
 
+  /** 邊緣平滑取幾點。換了要重建畫布 */
+  smooth(n: number) { if (this.main.samples === n) return; this.main.samples = n; this.main.dispose(); }
+
   setSize(w: number, h: number) {
     const sw = Math.ceil(w / 4), sh = Math.ceil(h / 4);
     this.main.setSize(w, h); this.small.setSize(sw, sh); this.blur.setSize(sw, sh);

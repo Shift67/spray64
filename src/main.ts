@@ -20,7 +20,8 @@ import { ModView, makeSkins } from './mod/view';
 import { craftOf } from './mod/judge';
 import { rubs } from './mod/parts';
 import { commit, keepForever, save, type Item } from './save';
-import { buildKeepsake } from './keepsake';
+import { buildSettings, greet, remind } from './settings';
+import { Governor, LEVELS, onQuality } from './quality';
 import { CARD, drawCard, saveCard } from './card';
 import { TILT as TILT_DEG } from './drips';
 import { fitCar, measure, type Shape } from './framing';
@@ -42,6 +43,7 @@ import { CARS } from './names';
 import { CAN, MIX, canIndex } from './cans';
 import { HELP, helpFor } from './guide';
 import { tuning } from './tuning';
+import { measureScreen, size, upright } from './size';
 
 const debug = new URLSearchParams(location.search).get('debug') === '1' || location.hash === '#debug', D = Math.PI / 180;
 
@@ -53,7 +55,7 @@ async function boot() {
   if (!gl) return fatal('這個瀏覽器不支援 WebGL2，換一個瀏覽器或更新系統試試。');
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: false, powerPreference: 'high-performance' }), stage = buildStage(renderer), post = new Post(renderer), camera = new THREE.PerspectiveCamera(26, 1, 0.5, 40), control = new CarControl(), calm = matchMedia('(prefers-reduced-motion: reduce)').matches, sound = new Sound(), mist = new Mist();
   stage.scene.add(mist.points);
-  const ui = buildUi({ mute(v) { sound.setMuted(v); }, save() { if (card && review) void saveCard(card, review.grade, shownName); }, help: () => helpNow(), helped: () => { if (phase === 'bench') bench.again(); else if (phase === 'unbox') unbox.again(); }, again: () => goHome(true), other: () => goHome(false), back }, sound.muted);
+  const ui = buildUi({ mute(v) { sound.setMuted(v); }, save() { if (card && review) void saveCard(card, review.grade, shownName); }, help: () => helpNow(), helped: () => { if (phase === 'bench') bench.again(); else if (phase === 'unbox') unbox.again(); }, again: () => goHome(true).then(remind), other: () => goHome(false).then(remind), back, settings: () => settings.open() }, sound.muted);
   const painter = new Painter(renderer, { scene: stage.scene, camera, sound, mist, ring: ui.ring }), { film, drips } = painter, grooves = grooveMaps(renderer), skins = makeSkins(film, grooves.maps), strips = new Strips(film, drips); stage.scene.add(strips.ribbon); painter.sprayed = (s, cm, can, size) => strips.dust(s, cm, can, size);
   /** 噴漆會用掉罐子裡的漆；快沒了會斷斷續續 */
   painter.use = (can, dt) => { if (can === MIX) return 1; const n = has(can.id); if (n <= 0) return 0; give(can.id, -dt / ECONOMY.canSeconds); return n < 0.06 ? (Math.random() < 0.45 + n * 8 ? 1 : 0.05) : 1; };
@@ -72,7 +74,7 @@ async function boot() {
   function prep() { need = true; if (phase === 'bench' && view && item()?.order) { view.deck.update(); item().craft = craftOf(view.car, item().mod, view.deck); pinNote(); } }
   function workFrame() {
     if (need && phase !== 'home' && !(phase === 'bench' && !bench.still)) { need = false; const k = view ? view.shapeKey(item().mod) : cur, now = partsOf(); for (const s of Object.keys(now) as Slot[]) if (now[s] !== parts[s]) { film.wipe(SLOT_UV[s]); saveFilm(); } parts = now; if (`${cur}|${k}` !== loadedShape) { loadedShape = `${cur}|${k}`; job = prepare(); } }
-    if (!job || (phase === 'home' && move) || phase === 'unbox') return; warm = 0; // 開箱的時候先不算，拿到桌上再說
+    if (!job || (phase === 'home' && move) || phase === 'unbox') return; gov.busy(); // 開箱的時候先不算，拿到桌上再說
     for (const t = performance.now(), budget = phase === 'home' ? 5 : 14; job && performance.now() - t < budget; ) if (job.next().done) { job = null; painter.stale = true; if (phase === 'bench') bench.filmReady(); }
   }
   async function bring(key: string) {
@@ -97,27 +99,31 @@ async function boot() {
 
   // ---------- 鏡頭 ----------
   const TILT = TILT_DEG * D, camDir = new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT)), camUp = new THREE.Vector3(0, Math.cos(TILT), -Math.sin(TILT)), fit = (yaw: number, pitch: number, w = 1, h = 1) => fitCar(shape, camera, camDir, camUp, yaw, pitch, w, h).d, viewDir = camDir.clone();
-  let dist = 0, refDist = 8, homeDist = 8, room = { x: 0, y: 0, w: innerWidth, h: innerHeight }, settled = false; const tall = () => innerWidth / innerHeight < 0.9;
+  let dist = 0, refDist = 8, homeDist = 8, room = { x: 0, y: 0, w: size.w, h: size.safe }, settled = false;
   /** 鏡頭看著車中心（高 m）往右 x、往上 y 的地方，退 d */
-  const lens = { x: 0, y: 0, m: 0, d: 0, raise: 0, shift: 0 }, inside = (r: typeof room, d: number, x = 0, y = 0, m = shape.mid) => ({ x, y, m, d, raise: 0.5 - (r.y + r.h / 2) / innerHeight, shift: 0.5 - (r.x + r.w / 2) / innerWidth });
+  const lens = { x: 0, y: 0, m: 0, d: 0, raise: 0, shift: 0 }, inside = (r: typeof room, d: number, x = 0, y = 0, m = shape.mid) => ({ x, y, m, d, raise: 0.5 - (r.y + r.h / 2) / size.h, shift: 0.5 - (r.x + r.w / 2) / size.w });
   const cam = new BoothCam({ camera, dir: camDir, up: camUp, shape: () => bare, body: () => torso, room: () => booth.room(), angles: () => control.angles });
   function lensTo(dt: number) {
     if (phase === 'home') return inside(room, homeDist); const { yaw, pitch } = control.angles;
     if (phase === 'booth') { const q = cam.frame(dt, booth.reaching); return inside(booth.room(), q.d, q.x, q.y, bare.mid); }
-    const r = phase === 'spin' ? { x: 0, y: 0, w: innerWidth, h: innerHeight } : !tall() ? { x: 0, y: 0, w: innerWidth - panel.width, h: innerHeight } : { x: 0, y: 0, w: innerWidth, h: innerHeight - panel.height }, k = r.w / innerWidth;
-    return inside(r, Math.max(3, fit(yaw, pitch, 1.18 * k, r.h / innerHeight) ** tuning.zoomFollow * (refDist / 1.18 / k) ** (1 - tuning.zoomFollow)));
+    const r = phase === 'spin' ? { x: 0, y: 0, w: size.w, h: size.safe } : !upright() ? { x: 0, y: 0, w: size.w - panel.width, h: size.safe } : { x: 0, y: 0, w: size.w, h: size.safe - panel.height }, k = r.w / size.w;
+    return inside(r, Math.max(3, fit(yaw, pitch, 1.18 * k, r.h / size.h) ** tuning.zoomFollow * (refDist / 1.18 / k) ** (1 - tuning.zoomFollow)));
   }
   const focus = new THREE.Vector3();
+  /** 換場景時鏡頭不要跳：記下現在的位置，接下來半秒慢慢靠過去 */
+  const hand = { t: 1, p: new THREE.Vector3(), q: new THREE.Quaternion(), x: 0, y: 0 };
+  function handOff() { hand.t = 0; hand.p.copy(camera.position); hand.q.copy(camera.quaternion); hand.x = (camera.view?.offsetX ?? 0) / size.w; hand.y = (camera.view?.offsetY ?? 0) / size.h; }
   function placeCamera(dt: number) {
     const to = lensTo(dt), k = lens.d ? 1 - Math.exp(-dt * 7) : 1; settled = true; for (const q of ['x', 'y', 'm', 'd', 'raise', 'shift'] as const) { const step = (to[q] - lens[q]) * k; if (Math.abs(step) > 1e-5) { lens[q] += step; painter.stale = true; } if (Math.abs(to[q] - lens[q]) > 0.02) settled = false; }
-    dist = lens.d; camera.aspect = innerWidth / innerHeight; camera.setViewOffset(innerWidth, innerHeight, innerWidth * lens.shift, innerHeight * lens.raise, innerWidth, innerHeight); stage.mount.updateMatrixWorld(); focus.set(0, lens.m, 0).applyMatrix4(car.body.matrixWorld).addScaledVector(camUp, lens.y); focus.x += lens.x; camera.position.copy(focus).addScaledVector(camDir, dist); camera.lookAt(focus);
+    dist = lens.d; camera.aspect = size.w / size.h; camera.setViewOffset(size.w, size.h, size.w * lens.shift, size.h * lens.raise, size.w, size.h); stage.mount.updateMatrixWorld(); focus.set(0, lens.m, 0).applyMatrix4(car.body.matrixWorld).addScaledVector(camUp, lens.y); focus.x += lens.x; camera.position.copy(focus).addScaledVector(camDir, dist); camera.lookAt(focus);
+    if (hand.t < 1) { hand.t = Math.min(1, hand.t + dt / 0.6); const e = THREE.MathUtils.smoothstep(hand.t, 0, 1), mix = THREE.MathUtils.lerp, q = camera.quaternion.clone(); camera.position.lerpVectors(hand.p, camera.position.clone(), e); camera.quaternion.slerpQuaternions(hand.q, q, e); camera.setViewOffset(size.w, size.h, size.w * mix(hand.x, lens.shift, e), size.h * mix(hand.y, lens.raise, e), size.w, size.h); dist = camera.position.distanceTo(focus); painter.stale = true; settled = false; }
   }
 
   // ---------- 尺寸與自動降級 ----------
-  const LEVELS = [{ dpr: 2, shadow: 1024 }, { dpr: 1.6, shadow: 1024 }, { dpr: 1.3, shadow: 512 }, { dpr: 1, shadow: 512 }]; let level = 0, panel = { width: 0, height: 0 };
-  function applyQuality() { renderer.setPixelRatio(Math.min(devicePixelRatio, LEVELS[level].dpr)); renderer.setSize(innerWidth, innerHeight, false); post.setSize(renderer.domElement.width, renderer.domElement.height); stage.setShadowSize(LEVELS[level].shadow); glow.uView.value.set(renderer.domElement.width, renderer.domElement.height); }
-  function reframe() { camera.aspect = innerWidth / innerHeight; refDist = fit(tuning.startYaw, tuning.startPitch); room = home.room(); homeDist = 0; for (let y = 0; y < 360; y += 30) homeDist = Math.max(homeDist, fit(y, tuning.startPitch, (1.2 * room.w) / innerWidth, (1.2 * room.h) / innerHeight)); } // 自己轉圈時距離不變，才不會忽大忽小
-  function resize() { applyQuality(); if (phase === 'bench') { bench.resize(); return; } if (phase === 'unbox') unbox.resize(); reframe(); lens.d = 0; painter.stale = true; stage.lamp.visible = !tall(); if (phase === 'result') panel = ui.panelSize(); }
+  const gov = new Governor(); let panel = { width: 0, height: 0 }; onQuality(() => { gov.reset(); applyQuality(); });
+  function applyQuality() { const q = LEVELS[gov.level]; renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * q.scale); post.smooth(q.smooth); renderer.setSize(size.w, size.h, false); post.setSize(renderer.domElement.width, renderer.domElement.height); stage.setShadowSize(q.shadow); glow.uView.value.set(renderer.domElement.width, renderer.domElement.height); }
+  function reframe() { camera.aspect = size.w / size.h; refDist = fit(tuning.startYaw, tuning.startPitch); room = home.room(); homeDist = 0; for (let y = 0; y < 360; y += 30) homeDist = Math.max(homeDist, fit(y, tuning.startPitch, (1.2 * room.w) / size.w, (1.2 * room.h) / size.h)); } // 自己轉圈時距離不變，才不會忽大忽小
+  function resize() { applyQuality(); if (phase === 'bench') { bench.resize(); return; } if (phase === 'unbox') unbox.resize(); reframe(); lens.d = 0; painter.stale = true; stage.lamp.visible = !upright(); if (phase === 'result') panel = ui.panelSize(); }
 
   // ---------- 轉車 ----------
   let move: { t: number; secs: number; yaw: number; pitch: number; toYaw: number; toPitch: number; mid?: () => void } | null = null;
@@ -139,30 +145,30 @@ async function boot() {
     try { await flushFilm(); const got = await bring(key); if (want !== key || phase !== 'home') return; home.ready(); turnTo(tuning.startYaw, tuning.startPitch, 1, tuning.whirlSeconds, () => { mountCar(key, got); commit(); }); if (eager) begin(); } catch (e) { console.error(e); if (want === key) home.broken(); }
   };
   function homeFrame(dt: number) { if (move || control.held) { rest = 0; return; } const k = calm ? 0 : THREE.MathUtils.smoothstep((rest += dt), 1.2, 2.6); control.drift(tuning.homeSpin * k * dt, tuning.startPitch, 1 - Math.exp(-dt * 2 * k)); }
-  const keepsake = buildKeepsake();
+  const settings = buildSettings();
   /** 首頁以外的都收起來 */
   function tidy() { painter.up(); ui.hideResult(); ui.dim(false); ui.canLeave(false); ui.noHint(); pages.pin(null, () => {}); glow.uMiss.value = 0; glow.uShine.value = -1; shine = -1; booth.leave(); }
   async function goHome(again: boolean) {
     if (phase === 'home') return; if (phase === 'bench') { bench.leave(); writeUp(); onStand(); control.pose(tuning.startYaw, tuning.startPitch); } if (phase === 'booth') { tidy(); writeUp(); dress('show'); }
     if (phase === 'unbox') { unbox.leave(); onStand(); } const from = cur, done = phase === 'result'; tidy(); review = null; card = null; save.bench = null; save.room = null; commit(); phase = 'home'; rest = 0; void flushFilm();
-    const key = save.items[from] && !save.items[from].order ? from : save.items[save.car] ? save.car : save.shelf[0]; home.show(true); keepsake.show(true); home.select(key); home.ready(); reframe(); want = key;
+    const key = save.items[from] && !save.items[from].order ? from : save.items[save.car] ? save.car : save.shelf[0]; home.show(true); settings.show(true); home.select(key); home.ready(); reframe(); want = key;
     if (key !== from) { want = ''; await pick(key); } else turnTo(tuning.startYaw, tuning.startPitch); if (again && done) (from === key ? begin : openMail)();
   }
   /** 開始改：先到工作桌；沒辦法拆的車（自己的模型）直接噴 */
   function begin(room: 'bench' | 'booth' = 'bench') {
-    if (phase !== 'home' && phase !== 'unbox') return; const m = move; move = null; m?.mid?.(); if (want && want !== cur) { eager = true; return; } eager = false; home.show(false); keepsake.show(false); keepForever();
+    if (phase !== 'home' && phase !== 'unbox') return; const m = move; move = null; m?.mid?.(); if (want && want !== cur) { eager = true; return; } eager = false; home.show(false); settings.show(false); keepForever();
     if (room === 'booth' || !view) toBooth(); else toBench();
   }
   start = begin;
   function pinNote() { const o = order(); pages.pin(o, () => note()); } const order = () => (item()?.order ? save.orders.find((o) => String(o.id) === item().order) ?? null : null);
 
   // ---------- 工作桌 ----------
-  const bench = new Bench({ stage, camera, sound, ring: ui.ring, photo: snapshot, painter, prep, todo: next, saveFilm, mark() { item().prints = (item().prints ?? 0) + 1; saveFilm(); }, useCan: (c) => c === MIX || has(c.id) > 0, paint() { bench.leave(); writeUp(); onStand(); control.pose(tuning.startYaw, 20); toBooth(); }, done: complete });
+  const bench = new Bench({ stage, camera, sound, ring: ui.ring, photo: snapshot, painter, prep, todo: next, simple: () => simple(), saveFilm, mark() { item().prints = (item().prints ?? 0) + 1; saveFilm(); }, useCan: (c) => c === MIX || has(c.id) > 0, paint() { bench.leave(); writeUp(); onStand(); control.pose(tuning.startYaw, 20); toBooth(); }, done: complete });
   let arrive: Shot | null = null; // 鏡頭從開箱的地方接過來
   function toBench() { phase = 'bench'; save.room = 'bench'; ui.canLeave(true); bench.enter(cur, car, view!, shape.roof, arrive); arrive = null; painter.stale = true; pinNote(); for (const d of decals) d.mesh.visible = true; }
 
   // ---------- 噴漆間 ----------
-  const booth = new Booth({ painter, strips, sound, camera, decals, body: () => car.body, roof: () => shape.roof, look(yaw, pitch, at, k) { cam.look(at, k); turnTo(yaw, pitch); }, close: () => cam.close, closer: () => cam.closer, whole(on) { if (on === undefined || on !== cam.whole) cam.toggle(); }, spin(y, p) { const a = control.angles; turnTo((move?.toYaw ?? a.yaw) + y, THREE.MathUtils.clamp(a.pitch + p, tuning.pitchMin, tuning.pitchMax), 0, 0.3); }, hint: ui.hint, ring: ui.ring, need: (c) => Math.max(0.1, painter.area * (c.kind === 'clear' ? ECONOMY.clearArea : ECONOMY.canArea)), saveFilm, clearFilm() { film.clear(); drips.reset(); strips.set(item().strips); dirtyAt = 0; const key = cur; void queue(() => dropFilm(key)); commit(); }, apart() { fromBooth(); bench.apart(); }, done: fromBooth, todo: next });
+  const booth = new Booth({ painter, strips, sound, camera, decals, body: () => car.body, roof: () => shape.roof, look(yaw, pitch, at, k) { cam.look(at, k); turnTo(yaw, pitch); }, close: () => cam.close, closer: () => cam.closer, whole(on) { if (on === undefined || on !== cam.whole) cam.toggle(); }, spin(y, p) { const a = control.angles; turnTo((move?.toYaw ?? a.yaw) + y, THREE.MathUtils.clamp(a.pitch + p, tuning.pitchMin, tuning.pitchMax), 0, 0.3); }, hint: ui.hint, ring: ui.ring, need: (c) => Math.max(0.1, painter.area * (c.kind === 'clear' ? ECONOMY.clearArea : ECONOMY.canArea)), saveFilm, clearFilm() { film.clear(); drips.reset(); strips.set(item().strips); dirtyAt = 0; const key = cur; void queue(() => dropFilm(key)); commit(); }, apart() { fromBooth(); bench.apart(); }, done: fromBooth, todo: next, simple: () => simple() });
   function toBooth() { phase = 'booth'; save.bench = cur; save.room = 'booth'; ui.canLeave(true); cam.enter(calm); lens.d = 0; painter.scale = 1; if (car.mod?.lamps) car.mod.lamps.rotation.z = 0; need = true; dress('booth'); booth.enter(item(), !view || item().mod.open); if (!move) turnTo(tuning.startYaw, 20); pinNote(); commit(); }
   function fromBooth() { if (phase !== 'booth') return; booth.leave(); writeUp(); void flushFilm(); ui.noHint(); glow.uMiss.value = 0; if (view) toBench(); else complete(); }
   function back() { if (phase === 'booth' && view) fromBooth(); else void goHome(false); }
@@ -171,7 +177,12 @@ async function boot() {
   // ---------- 委託 ----------
   const pages = buildPages({ thumb: (id) => bench.thumb(id, car.mod ?? [...mods.values()][0]?.car), car(model) { const k = freshKey(); save.items[k] = newItem(model); save.shelf.push(k); home.paint(); }, accept(o) { orders.accept(o); commit(); void openOrder(o); }, money: () => home.paint(), pop: () => sound.pop(1300, 0.6), close: () => home.paint() });
   openMail = () => { const o = orders.active(); if (o) void openOrder(o); else pages.mail(); }; openShop = () => pages.shop('shop');
-  const unbox = new Unbox({ stage, camera, sound, get again() { return !!save.seen.unbox; }, note(o, done) { pages.paper(o, [['釘起來', 'accent', done]], done); }, stepped: () => commit(), opened(o) { orders.unpack(o); save.seen.unbox = 1; commit(); arrive = { ...unbox.shot, at: unbox.shot.at.clone() }; void workOn(o, 0); }, sent(o) { finishOrder(o); }, gleam() { shine = 0; sound.ding([5, 7]); } });
+  const unbox = new Unbox({ stage, camera, sound, get again() { return !!save.seen.unbox; }, note(o, done) { pages.paper(o, [['釘起來', 'accent', done]], done); }, stepped: () => commit(), opened(o) { orders.unpack(o); if (o.bare) { commit(); handOff(); onStand(); want = cur; toBooth(); return; } save.seen.unbox = 1; commit(); arrive = { ...unbox.shot, at: unbox.shot.at.clone() }; void workOn(o, 0); }, sent(o) { finishOrder(o); }, gleam() { shine = 0; sound.ding([5, 7]); },
+    grip() { control.halt(); control.pose(tuning.startYaw, 20); control.update(0, stage.mount); stage.mount.updateMatrixWorld(); return { p: new THREE.Vector3(0, -PIVOT_Y, 0).applyMatrix4(stage.mount.matrixWorld), q: stage.mount.getWorldQuaternion(new THREE.Quaternion()), s: 1 }; } });
+  /** 新手第一張：車已經拆好、噴完自動裝回去，只露出用得到的按鈕 */
+  const simple = () => !!order()?.bare;
+  /** 把現在這台從握把上拿下來，交給開箱、寄回的動畫 */
+  function held(): Held { dress('show'); const sock = car.root.getObjectByName('socket'); if (sock) sock.visible = false; car.root.removeFromParent(); car.root.position.set(0, 0, 0); car.root.rotation.set(0, 0, 0); car.root.scale.setScalar(1); car.root.updateMatrixWorld(true); return { root: car.root, box: bounds(car.root), stand: standOf(car.mod!, item().mod), yaw: HUB.yaw }; }
   let busy = false;
   /** 這一箱每台車的盒子照片、替身。盒子上印的是出廠的樣子，所以先裝成剛出廠拍完，用的時候再換回真的那台 */
   let stock: { id: number; list: { label: Label; doll: Doll }[] } | null = null;
@@ -184,21 +195,23 @@ async function boot() {
         stock!.list.push({ label: { maker, name: name.join(' '), livery: t.name, color: t.hex, no: o.no[i], side: portrait(180, 4, 1300, 640), hero: portrait(214, 6, 1300, 800) }, doll: new Doll(car, skins.car, film, baseOf(o.tints[i])) }); delete save.items[temp];
       });
     }
-    const lend = (key: string): Held => { if (key !== cur) mountCar(key, got.get(key)!); if (item().painted || item().decals.length) while (job) if (job.next().done) job = null; dress('show'); const sock = car.root.getObjectByName('socket'); if (sock) sock.visible = false; car.root.removeFromParent(); car.root.position.set(0, 0, 0); car.root.rotation.set(0, 0, 0); car.root.scale.setScalar(1); car.root.updateMatrixWorld(true); return { root: car.root, box: bounds(car.root), stand: standOf(car.mod!, item().mod), yaw: HUB.yaw }; };
+    const lend = (key: string): Held => { if (key !== cur) mountCar(key, got.get(key)!); if (item().painted || item().decals.length) while (job) if (job.next().done) job = null; return held(); };
     return o.cars.map((key, i) => ({ ...stock!.list[i], lend: () => lend(key) }));
   }
   async function openOrder(o: orders.Order) {
-    if (busy) return; busy = true; try { if (o.state === 'work') { await workOn(o, Math.max(0, o.cars.indexOf(save.bench ?? ''))); return; } home.show(false); keepsake.show(false); phase = 'unbox'; move = null; save.room = 'unbox'; commit(); const goods = await goodsOf(o); stage.mount.remove(car.root); ui.canLeave(true); unbox.start(o, goods); } catch (e) { console.error(e); phase = 'result'; void goHome(false); } finally { busy = false; }
+    if (busy) return; busy = true; try { if (o.state === 'work') { await workOn(o, Math.max(0, o.cars.indexOf(save.bench ?? ''))); return; } home.show(false); settings.show(false); keepForever(); phase = 'unbox'; move = null; save.room = 'unbox'; commit();
+      if (o.bare) { const key = o.cars[0]; await flushFilm(); if (key !== cur) mountCar(key, await bring(key)); const h = held(), { chassis, clamp } = car.mod!; dress('booth'); chassis.visible = true; clamp.visible = false; ui.canLeave(true); unbox.startBare(o, h, chassis); return; }
+      const goods = await goodsOf(o); stage.mount.remove(car.root); ui.canLeave(true); unbox.start(o, goods); } catch (e) { console.error(e); phase = 'result'; void goHome(false); } finally { busy = false; }
   }
-  async function workOn(o: orders.Order, i: number) { const key = o.cars[i]; if (phase === 'bench') { bench.leave(); writeUp(); } if (phase === 'booth') { booth.leave(); writeUp(); } home.show(false); keepsake.show(false); phase = 'unbox'; await flushFilm(); if (key !== cur) mountCar(key, await bring(key)); onStand(); want = key; begin(); }
+  async function workOn(o: orders.Order, i: number) { const key = o.cars[i]; if (phase === 'bench') { bench.leave(); writeUp(); } if (phase === 'booth') { booth.leave(); writeUp(); } home.show(false); settings.show(false); phase = 'unbox'; await flushFilm(); if (key !== cur) mountCar(key, await bring(key)); onStand(); want = key; begin(); }
   function note() { const o = order(); if (!o) return; if (phase === 'bench') { view!.deck.update(); item().craft = craftOf(view!.car, item().mod, view!.deck); } else if (phase === 'booth') writeUp(); pinNote(); const acts: [string, string, () => void][] = o.cars.map((_, i) => [`改第 ${i + 1} 台`, 'line', () => void workOn(o, i)] as [string, string, () => void]).filter((_, i) => o.cars[i] !== cur); pages.paper(o, [...acts, ['寄出', 'accent', () => void send(o)], ['繼續改', 'line', () => {}]]); }
   async function send(o: orders.Order) {
     if (busy) return; busy = true; const from = phase === 'bench' ? { ...bench.shot, at: bench.shot.at.clone() } : null, key = cur; if (phase === 'bench') bench.leave(); if (phase === 'booth') booth.leave(); writeUp(); onStand(); pages.pin(null, () => {}); ui.canLeave(false); phase = 'unbox'; while (job) if (job.next().done) job = null; shots = [photograph()];
-    try { const goods = await goodsOf(o); unbox.pack(o, goods, Math.max(0, o.cars.indexOf(key)), from); } catch (e) { console.error(e); unbox.leave(); finishOrder(o); } finally { busy = false; }
+    try { const goods = o.bare ? [] : await goodsOf(o); unbox.pack(o, goods, Math.max(0, o.cars.indexOf(key)), from, o.bare ? held() : null); } catch (e) { console.error(e); unbox.leave(); finishOrder(o); } finally { busy = false; }
   }
   let shots: HTMLCanvasElement[] = [];
   function finishOrder(o: orders.Order) {
-    const b = orders.settle(o), names = o.cars.map((k) => infoOf(k).name).join('、'), keys = [...o.cars]; onStand(); shownName = names; review = { grade: b.grade, score: b.score, quip: b.quip, sub: `${o.who} 付了 NT$ ${b.total}`, rows: b.rows, tip: b.tip, again: '下一張委託', other: '回首頁' }; orders.deliver(o, b); save.room = null; commit(); for (const k of keys) void queue(() => dropFilm(k));
+    const b = orders.settle(o), names = o.cars.map((k) => infoOf(k).name).join('、'), keys = [...o.cars]; onStand(); shownName = names; review = { grade: b.grade, score: b.score, quip: b.quip, sub: `${o.who} 付了 NT$ ${b.total}`, rows: b.rows, tip: b.tip, again: '下一張委託', other: '回首頁', go: true }; orders.deliver(o, b); save.room = null; commit(); for (const k of keys) void queue(() => dropFilm(k));
     phase = 'result'; panel = ui.result(review); control.pose(tuning.startYaw, tuning.startPitch); lens.d = 0; sound.ding(b.grade === 'C' ? [1, 0] : [0, 2, 3, 5]); const made = review; drawCard(shots[0], made, shownName).then((q) => { if (review === made) { card = q; ui.saveReady(); } }).catch((e) => console.error(e));
   }
 
@@ -220,7 +233,7 @@ async function boot() {
     const pose = { ...control.angles }, { w, photo: h } = CARD, lamp = stage.lamp.visible; stage.lamp.visible = false; glow.uToBody.value.copy(car.body.matrixWorld).invert(); control.pose(tuning.startYaw, 26); control.update(0, stage.mount); stage.scene.updateMatrixWorld(); glow.uToBody.value.copy(car.body.matrixWorld).invert(); stage.refreshShadow();
     camera.aspect = w / h; camera.setViewOffset(w, h, 0, 0, w, h); const d = fit(tuning.startYaw, 26, 0.86 / tuning.carWidth); focus.set(0, shape.mid, 0).applyMatrix4(car.body.matrixWorld); camera.position.copy(focus).addScaledVector(camDir, d); camera.lookAt(focus); camera.updateMatrixWorld();
     const out = post.snap(stage.scene, camera, d, w, h);
-    stage.lamp.visible = lamp; control.pose(pose.yaw, pose.pitch); control.update(0, stage.mount); stage.refreshShadow(); camera.aspect = innerWidth / innerHeight; return out;
+    stage.lamp.visible = lamp; control.pose(pose.yaw, pose.pitch); control.update(0, stage.mount); stage.refreshShadow(); camera.aspect = size.w / size.h; return out;
   }
   /** 去背的車，印在盒子上 */
   const studio = new Studio(renderer, () => stage.scene.environment), portrait = (yaw: number, pitch: number, w: number, h: number) => studio.take(car.root, yaw, pitch, w, h, () => glow.uToBody.value.copy(car.body.matrixWorld).invert());
@@ -239,23 +252,24 @@ async function boot() {
       hoverAt = null; if (phase === 'bench') { bench.down(x, y, touch); return; } if (phase === 'unbox') { unbox.down(x, y); return; } if (phase === 'spin') return;
       if (mode === 'spray') { move = null; control.halt(); ui.dim(true); booth.down(x, y, touch); return; } if (move) { if (move.mid) return; move = null; } control.grab();
     },
-    move(mode, dx, dy, dt, x, y) { if (phase === 'bench') { bench.drag(dx, dy, x, y); return; } if (phase === 'unbox') { unbox.drag(dx, dy, x, y); return; } if (mode === 'spray') { booth.move(x, y); return; } if (!control.held) return; const ref = Math.min(innerWidth, 560), slow = phase === 'booth' ? 1 / Math.sqrt(Math.max(1, cam.times)) : 1; control.drag((dx / ref) * slow, (dy / ref) * slow, dt); },
+    move(mode, dx, dy, dt, x, y) { if (phase === 'bench') { bench.drag(dx, dy, x, y); return; } if (phase === 'unbox') { unbox.drag(dx, dy, x, y); return; } if (mode === 'spray') { booth.move(x, y); return; } if (!control.held) return; const ref = Math.min(size.w, 560), slow = phase === 'booth' ? 1 / Math.sqrt(Math.max(1, cam.times)) : 1; control.drag((dx / ref) * slow, (dy / ref) * slow, dt); },
     end(mode, idle) { if (phase === 'bench') { bench.release(); return; } if (phase === 'unbox') { unbox.release(); return; } if (mode === 'spray') { ui.dim(false); if (phase === 'booth') booth.up(); commit(); } else if (control.held) control.release(idle); },
     cancel(mode) { if (phase === 'bench') { bench.release(); return; } if (phase === 'unbox') { unbox.release(); return; } if (mode === 'spray') { ui.dim(false); booth.cancel(); } else if (control.held) control.release(9); },
     pinch(dx, dy, scale, x, y) {
       if (phase !== 'booth' || painter.gun) return; move = null; const [ox, oy] = cam.pinch(dx, dy, scale, x, y); if (!ox && !oy) return;
-      const a = control.angles, ref = Math.min(innerWidth, 560), k = 1 / Math.sqrt(Math.max(1, cam.times)); control.pose(a.yaw + (ox / ref) * tuning.yawPerScreen * k, THREE.MathUtils.clamp(a.pitch + (oy / ref) * tuning.pitchPerScreen * k, tuning.pitchMin, tuning.pitchMax)); // 移到車的盡頭，剩下的拿來轉車
+      const a = control.angles, ref = Math.min(size.w, 560), k = 1 / Math.sqrt(Math.max(1, cam.times)); control.pose(a.yaw + (ox / ref) * tuning.yawPerScreen * k, THREE.MathUtils.clamp(a.pitch + (oy / ref) * tuning.pitchPerScreen * k, tuning.pitchMin, tuning.pitchMax)); // 移到車的盡頭，剩下的拿來轉車
     },
     pinchEnd() { if (phase === 'booth') booth.fresh(); },
   });
+  // 鍵盤開箱：Enter 做這一步，方向鍵轉著看盒子
+  addEventListener('keydown', (e) => { if (phase !== 'unbox' || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLButtonElement || document.querySelector('dialog[open], .page:not([hidden])')) return; if (unbox.key(e.key)) e.preventDefault(); });
   // 滾輪縮放：對準滑鼠指的地方
   canvas.addEventListener('wheel', (e) => { if (phase === 'booth' && !painter.gun) cam.pinch(0, 0, Math.exp(-THREE.MathUtils.clamp(e.deltaY * (e.deltaMode ? 30 : 1), -120, 120) * 0.0022), e.clientX, e.clientY); }, { passive: true });
 
   // ---------- 主迴圈 ----------
-  let last = 0, fps = 60, slow = 0, warm = 0, odd = false, sick = false;
+  let last = 0, odd = false, sick = false;
   function frame(now: number) {
-    const raw = (now - last) / 1000; last = now; const dt = Math.min(raw, 0.05); if (raw > 0 && raw < 0.5) fps += (1 / raw - fps) * 0.05; // 降畫質會清空畫布，一定要在畫之前做，不然會閃一格黑
-    if ((warm += dt) > 2 && level < LEVELS.length - 1) { slow = fps < 45 ? slow + dt : 0; if (slow > 1) { level++; slow = 0; warm = 0; fps = 60; applyQuality(); } }
+    const raw = (now - last) / 1000; last = now; const dt = Math.min(raw, 0.05); if (gov.tick(raw, dt)) applyQuality(); // 降畫質會清空畫布，一定要在畫之前做，不然會閃一格黑
     workFrame(); if (phase === 'home') homeFrame(dt); if (phase === 'spin') spinFrame(dt); moveFrame(dt); if (shine >= 0) { glow.uShine.value = shine; if ((shine += dt) > 1) { shine = -1; glow.uShine.value = -1; } }
     if (control.update(dt, stage.mount)) { odd = !odd; if (odd || phase !== 'home' || move || control.held) stage.refreshShadow(); painter.stale = true; } // 首頁慢慢轉時，影子隔一格更新就夠
     if (phase === 'bench') { bench.frame(dt); painter.dist = bench.dist; } else if (phase === 'unbox') { if (unbox.on) { unbox.frame(dt); } painter.dist = unbox.dist; } else { placeCamera(dt); painter.dist = dist; }
@@ -270,9 +284,9 @@ async function boot() {
   // ---------- 開場 ----------
   stage.applyTuning(); syncPaintTuning(); ui.canLeave(false); booth.leave(); let key = save.bench && save.items[save.bench] ? save.bench : save.items[save.car] ? save.car : save.shelf[0]; const resume = save.bench === key;
   let first = await bring(key).catch((e) => { console.error(e); return null; }); if (!first) { key = save.shelf.find((k) => !infoOf(k).file) ?? key; first = await bring(key); } // 自己加的模型壞了，換一台能開的
-  want = key; if (!save.items[key].order) home.select(key); mountCar(key, first); resize(); addEventListener('resize', resize); control.pose(tuning.startYaw, tuning.startPitch); stage.refreshShadow();
+  want = key; if (!save.items[key].order) home.select(key); mountCar(key, first); resize(); addEventListener('resize', () => { if (measureScreen()) resize(); }); control.pose(tuning.startYaw, tuning.startPitch); stage.refreshShadow();
   const parcel = orders.active(); if (resume) begin(save.room === 'booth' ? 'booth' : 'bench'); else if (save.room === 'unbox' && parcel?.state === 'box') void openOrder(parcel); // 上次改到一半、開箱開到一半：直接接著做
-  frame(performance.now()); canvas.classList.add('on'); home.ready(); renderer.setAnimationLoop(frame);
+  frame(performance.now()); canvas.classList.add('on'); home.ready(); greet(!veteran); renderer.setAnimationLoop(frame);
   // 顯示核心被系統收走（手機切到背景常見）：進度都在存檔裡，重開頁面接著做
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault(); if (sick) return; sick = true; renderer.setAnimationLoop(null); if (phase === 'bench') bench.release(); commit(); let again = 0; try { again = Number(sessionStorage.getItem('spray64-lost')); sessionStorage.setItem('spray64-lost', String(Date.now())); } catch { /* 無痕模式 */ }
@@ -284,8 +298,8 @@ async function boot() {
 
   if (debug) {
     const [{ openDebugPanel }, { checkUv }, { MeshBVH }] = await Promise.all([import('./debugPanel'), import('./uvCheck'), import('three-mesh-bvh')]), checked = new Map<CarModel, ReturnType<typeof checkUv>>(), uvOf = () => { let u = checked.get(car); if (!u) checked.set(car, (u = checkUv((car.body.userData.whole as THREE.BufferGeometry | undefined) ?? car.body.geometry))); return u; };
-    openDebugPanel(() => { stage.applyTuning(); syncPaintTuning(); resize(); stage.refreshShadow(); }, () => { const a = control.angles; return `${fps.toFixed(0)} fps  畫質 ${level}\nyaw ${a.yaw.toFixed(0)}  pitch ${a.pitch.toFixed(0)}`; });
-    Object.assign(window, { __spray: { THREE, rubs, can: (id: string) => CAN[id], canIndex, priceOf, buy, modOf_: (k: string) => modOf(k, car.mod!), stage, post, frame, drips, sound, tuning, painter, strips, decals, booth, bench, unbox, pages, orders, begin, goHome, back, save, commit, film, control, camera, renderer, uvOf, MeshBVH, gradeOf, give, has, item, bring, mountCar, flushFilm, portrait, boxart, packs, liveryOf, MAT_Y, CARS, newItem, freshKey, car: () => car, view: () => view, pick: (k: string) => pick(k), cam, state: () => ({ phase, level, review, card, cur, moving: !!move, busy: !!job || need || busy, settled, shine, dirty: !!dirtyAt }) } });
+    openDebugPanel(() => { stage.applyTuning(); syncPaintTuning(); resize(); stage.refreshShadow(); }, () => { const a = control.angles; return `${gov.fps.toFixed(0)} fps  畫質 ${gov.level}\nyaw ${a.yaw.toFixed(0)}  pitch ${a.pitch.toFixed(0)}`; });
+    Object.assign(window, { __spray: { THREE, rubs, can: (id: string) => CAN[id], canIndex, priceOf, buy, modOf_: (k: string) => modOf(k, car.mod!), stage, post, frame, drips, sound, tuning, painter, strips, decals, booth, bench, unbox, pages, orders, begin, goHome, back, save, commit, film, control, camera, renderer, uvOf, MeshBVH, gradeOf, give, has, item, bring, mountCar, flushFilm, portrait, boxart, packs, liveryOf, MAT_Y, CARS, newItem, freshKey, car: () => car, view: () => view, pick: (k: string) => pick(k), cam, state: () => ({ phase, level: gov.level, review, card, cur, moving: !!move, busy: !!job || need || busy, settled, shine, dirty: !!dirtyAt }) } });
   }
 }
 

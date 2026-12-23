@@ -27,44 +27,53 @@ const WHO = ['阿凱', '陳太太', '小吳', '修車廠老闆', '阿嬤', '匿�
 let last = ''; const rnd = <T>(l: T[]) => l[Math.floor(Math.random() * l.length)];
 const COLORS = () => CANS.filter((c) => c.kind === 'solid' && c.sheen === 1 && c.metal < 0.4).map((c) => c.id);
 interface Tpl { id: string; title: string; from: number; letter: string[]; pay: number; make(car: string): { tasks: Omit<Task, 'car'>[]; own?: string[]; fault?: string; cars?: number; tint?: string } }
-/** 十二種委託。from：交過幾張單之後才會出現 */
+/** 十二種委託。from：交過幾張單之後才會隨機出現。前幾張固定照 LESSONS 的順序，一次只多教一樣 */
 const TPL: Tpl[] = [
-  { id: 'repaint', title: '換個顏色', from: 0, pay: 170, letter: ['當初衝動買的顏色，看久了好膩。', '老婆說這顏色像便當盒。'], make: () => ({ tasks: [{ kind: 'paint', id: rnd(COLORS()) }] }) },
-  { id: 'rims', title: '換輪框', from: 0, pay: 130, letter: ['原廠鐵片醜到我不敢擺出來。', '輪框換一下，我就不用換車了。'], make: () => ({ tasks: [{ kind: 'wheels', id: rnd(['mesh', 'eight', 'ten', 'snow', 'tri', 'steel']) }] }) },
-  { id: 'fix', title: '輪子怪怪的', from: 1, pay: 150, letter: ['輪子怪怪的，我也說不上來。', '推出去會自己停，跟我一樣懶。'], make: () => { const f = rnd(['bent', 'fluff', 'arch', 'side']); return { tasks: [{ kind: 'fix', id: 'wheels' }], fault: f, own: f === 'bent' ? ['mesh'] : [] }; } },
-  { id: 'wing', title: '要有大尾翼', from: 1, pay: 230, letter: ['我知道 1:64 沒有下壓力，我就是想要。', '尾翼越大，心越安。'], make: () => ({ tasks: [{ kind: 'wing', id: rnd(['gt', 'duck', 'swan', 'low', 'twin']) }] }) },
-  { id: 'decal', title: '貼一張水貼', from: 1, pay: 110, letter: ['貼上去，朋友就會以為我有車隊。', '手抖，不敢自己貼。'], make: () => ({ tasks: [{ kind: 'decal', id: rnd(Object.keys(DECALS)) }] }) },
-  { id: 'matte', title: '消光', from: 2, pay: 230, letter: ['太亮了，我家燈一開就睜不開眼。'], make: () => ({ tasks: [{ kind: 'paint', id: rnd(COLORS()) }, { kind: 'coat', id: 'flat' }] }) },
-  { id: 'sleeper', title: '低調一點', from: 2, pay: 190, letter: ['尾翼拿掉，不要讓人看出我花了錢。'], make: () => ({ tasks: [{ kind: 'nowing', id: '' }, { kind: 'wheels', id: 'steel' }] }) },
-  { id: 'aero', title: '空力全套', from: 3, pay: 330, letter: ['保桿側裙都要，錢不是問題，問題是錢。'], make: () => { const r = Math.random() < 0.5 ? 'S' : 'R'; return { tasks: ['front', 'rear', 'skirt'].map((q) => ({ kind: 'kit' as const, id: q + r })) }; } },
-  { id: 'race', title: '賽車塗裝', from: 3, pay: 340, letter: ['我兒子說他的車隊要成立了，成員一位。'], make: () => ({ tasks: [{ kind: 'paint', id: rnd(['white', 'red', 'yellow', 'sky']) }, { kind: 'decal', id: rnd(['no64', 'no07']) }, { kind: 'coat', id: 'gloss' }] }) },
-  { id: 'rough', title: '砂質感', from: 4, pay: 220, letter: ['我就是要橘皮！不要跟我說噴太遠，我知道。'], make: () => ({ tasks: [{ kind: 'paint', id: rnd(['red', 'black', 'orange']) }, { kind: 'rough', id: '' }] }) },
-  { id: 'pair', title: '兩台一起', from: 5, pay: 420, letter: ['兩台都要，一台給我，一台給我的另一個我。'], make: () => ({ cars: 2, tasks: [{ kind: 'paint', id: rnd(COLORS()) }, { kind: 'wheels', id: rnd(['ten', 'snow', 'mesh', 'split']) }] }) },
-  { id: 'full', title: '全部交給你', from: 6, pay: 620, letter: ['我只有一個要求：不要讓我認出它。'], make: () => ({ tasks: [{ kind: 'paint', id: rnd(['gun', 'mblue', 'bronze', 'purple', 'forest']) }, { kind: 'wheels', id: rnd(['splitB', 'lock', 'fan', 'meshS']) }, { kind: 'wing', id: rnd(['swan', 'twin', 'gt']) }, { kind: 'kit', id: 'frontR' }] }) },
+  { id: 'repaint', title: '換個顏色', from: 4, pay: 170, letter: ['當初衝動買的顏色，看久了好膩。', '老婆說這顏色像便當盒。'], make: () => ({ tasks: [{ kind: 'paint', id: rnd(COLORS()) }] }) },
+  { id: 'rims', title: '換輪框', from: 3, pay: 130, letter: ['原廠鐵片醜到我不敢擺出來。', '輪框換一下，我就不用換車了。'], make: () => ({ tasks: [{ kind: 'wheels', id: rnd(['mesh', 'eight', 'ten', 'snow', 'tri', 'steel']) }] }) },
+  { id: 'fix', title: '輪子怪怪的', from: 4, pay: 150, letter: ['輪子怪怪的，我也說不上來。', '推出去會自己停，跟我一樣懶。'], make: () => { const f = rnd(['bent', 'fluff', 'arch', 'side']); return { tasks: [{ kind: 'fix', id: 'wheels' }], fault: f, own: f === 'bent' ? ['mesh'] : [] }; } },
+  { id: 'wing', title: '要有大尾翼', from: 5, pay: 230, letter: ['我知道 1:64 沒有下壓力，我就是想要。', '尾翼越大，心越安。'], make: () => ({ tasks: [{ kind: 'wing', id: rnd(['gt', 'duck', 'swan', 'low', 'twin']) }] }) },
+  { id: 'decal', title: '貼一張水貼', from: 2, pay: 110, letter: ['貼上去，朋友就會以為我有車隊。', '手抖，不敢自己貼。'], make: () => ({ tasks: [{ kind: 'decal', id: rnd(Object.keys(DECALS)) }] }) },
+  { id: 'matte', title: '消光', from: 6, pay: 230, letter: ['太亮了，我家燈一開就睜不開眼。'], make: () => ({ tasks: [{ kind: 'paint', id: rnd(COLORS()) }, { kind: 'coat', id: 'flat' }] }) },
+  { id: 'sleeper', title: '低調一點', from: 5, pay: 190, letter: ['尾翼拿掉，不要讓人看出我花了錢。'], make: () => ({ tasks: [{ kind: 'nowing', id: '' }, { kind: 'wheels', id: 'steel' }] }) },
+  { id: 'aero', title: '空力全套', from: 6, pay: 330, letter: ['保桿側裙都要，錢不是問題，問題是錢。'], make: () => { const r = Math.random() < 0.5 ? 'S' : 'R'; return { tasks: ['front', 'rear', 'skirt'].map((q) => ({ kind: 'kit' as const, id: q + r })) }; } },
+  { id: 'race', title: '賽車塗裝', from: 6, pay: 340, letter: ['我兒子說他的車隊要成立了，成員一位。'], make: () => ({ tasks: [{ kind: 'paint', id: rnd(['white', 'red', 'yellow', 'sky']) }, { kind: 'decal', id: rnd(['no64', 'no07']) }, { kind: 'coat', id: 'gloss' }] }) },
+  { id: 'rough', title: '砂質感', from: 6, pay: 220, letter: ['我就是要橘皮！不要跟我說噴太遠，我知道。'], make: () => ({ tasks: [{ kind: 'paint', id: rnd(['red', 'black', 'orange']) }, { kind: 'rough', id: '' }] }) },
+  { id: 'pair', title: '兩台一起', from: 7, pay: 420, letter: ['兩台都要，一台給我，一台給我的另一個我。'], make: () => ({ cars: 2, tasks: [{ kind: 'paint', id: rnd(COLORS()) }, { kind: 'wheels', id: rnd(['ten', 'snow', 'mesh', 'split']) }] }) },
+  { id: 'full', title: '全部交給你', from: 8, pay: 620, letter: ['我只有一個要求：不要讓我認出它。'], make: () => ({ tasks: [{ kind: 'paint', id: rnd(['gun', 'mblue', 'bronze', 'purple', 'forest']) }, { kind: 'wheels', id: rnd(['splitB', 'lock', 'fan', 'meshS']) }, { kind: 'wing', id: rnd(['swan', 'twin', 'gt']) }, { kind: 'kit', id: 'frontR' }] }) },
 ];
 export const TEMPLATES = TPL.map((t) => t.id);
-/** full：材料全部附齊，窮光蛋也做得了 */
-export function makeOrder(full: boolean, id?: string): Order {
-  const pool = TPL.filter((t) => (id ? t.id === id : t.from <= save.done && t.id !== last && !save.orders.some((o) => o.tpl === t.id))), t = rnd(pool.length ? pool : TPL.slice(0, 2)); last = t.id;
+/** 前幾張單教什麼：只噴漆 → 拆包裝、貼水貼 → 拆底盤換輪框 → 推玻璃、整台噴 → 鋸尾翼 → 消光金油 */
+const LESSONS = ['repaint', 'decal', 'rims', 'repaint', 'wing', 'matte'];
+/** full：材料全部附齊，窮光蛋也做得了。lesson：教學用的，不選素金屬車（要先上底漆），才不會一次多教一樣 */
+export function makeOrder(full: boolean, id?: string, lesson = false): Order {
+  const pool = TPL.filter((t) => (id ? t.id === id : t.from <= save.done && t.id !== last && !save.orders.some((o) => o.tpl === t.id))), t = rnd(pool.length ? pool : TPL.filter((q) => q.from <= Math.max(2, save.done))); last = t.id;
   // 沒有尾翼的車不會有人要拆尾翼
   const noWing = ['tofu', 'kuma', 'cuneo', 'mikan'], all = CARS.filter((c) => !c.file && !(t.id === 'sleeper' && noWing.includes(c.id))).map((c) => c.id), first = rnd(all), q = t.make(first), n = q.cars ?? 1, models = Array.from({ length: n }, (_, i) => (i ? rnd(all) : first));
   const tasks = models.flatMap((_, car) => q.tasks.map((k) => ({ ...k, car }))), gave: Record<string, number> = {};
   for (const k of tasks) if ((PART_NAMES[k.id] || DECALS[k.id]) && (full || Math.random() < 0.4)) gave[k.id] = (gave[k.id] ?? 0) + 1; else if (CAN[k.id] && !gave[k.id] && (full || Math.random() < 0.3)) gave[k.id] = n;
   for (const k of q.own ?? []) gave[k] = 1;
-  const paints = tasks.filter((k) => k.kind === 'paint').map((k) => k.id), tints = models.map(() => rnd(['zinc', 'zinc', 'silver', 'white', 'faded', 'green'].filter((c) => !paints.includes(c))));
+  const paints = tasks.filter((k) => k.kind === 'paint').map((k) => k.id), tints = models.map(() => rnd((lesson ? ['silver', 'white'] : ['zinc', 'zinc', 'silver', 'white', 'faded', 'green']).filter((c) => !paints.includes(c))));
   return { id: save.seed++, tpl: t.id, who: rnd(WHO), title: t.title, letter: rnd(t.letter), tasks, pay: Math.round((t.pay * (0.9 + Math.random() * 0.25)) / 5) * 5, gave, models, tints: models.map((m, i) => (paints.length ? tints[i] : STOCK_TINT[m] ?? rnd(['silver', 'red', 'white', 'blue', 'green']))), cars: [], faults: models.map(() => q.fault ?? null), state: 'mail', step: 0, pack: rnd(['bubble', 'news', 'mag']), card: models.map(() => (Math.random() < 0.62 ? 'box' : 'blister')), no: models.map(() => save.box++), nick: false, oldBack: Math.random() < 0.3 && tasks.some((k) => k.kind === 'wheels') };
+}
+/** 新手的第一張：車殼已經拆好了，割開膠帶拿出來就能噴，噴一個顏色就收工 */
+function firstOrder(): Order {
+  const o = makeOrder(true, 'repaint', true), can = rnd(['red', 'sky', 'orange']);
+  return { ...o, title: '第一張委託', letter: '底盤和玻璃我先拆好了，你只要噴漆就好。', models: ['mikan'], tints: ['white'], faults: [null], card: ['box'], no: [o.no[0]], tasks: [{ car: 0, kind: 'paint', id: can }], gave: { [can]: 1 }, bare: true };
 }
 /** 信箱永遠有單，而且至少一張不用自己出材料 */
 export function refill() {
-  if (!save.orders.some((o) => o.state === 'mail' && isFull(o))) save.orders.push(makeOrder(true, save.done === 0 && !save.orders.length ? 'repaint' : undefined));
-  const want = Math.min(ECONOMY.mailbox, 1 + save.done); while (save.orders.filter((o) => o.state === 'mail').length < want) save.orders.push(makeOrder(false));
+  const mail = () => save.orders.filter((o) => o.state === 'mail'), lesson = LESSONS[save.done]; if (lesson && active()) return; // 教學的時候一次做一張
+  if (!save.done) { if (!mail().some((o) => o.bare)) save.orders = [firstOrder()]; return; }
+  if (lesson && !mail().some((o) => o.tpl === lesson && isFull(o))) save.orders.unshift(makeOrder(true, lesson, true)); else if (!mail().some(isFull)) save.orders.push(makeOrder(true));
+  const known = TPL.filter((t) => t.from <= save.done).length, want = Math.min(ECONOMY.mailbox, 1 + known); while (save.orders.filter((o) => o.state === 'mail').length < want) save.orders.push(makeOrder(false));
   while (save.orders.filter((o) => o.state === 'mail').length > ECONOMY.mailbox) save.orders.splice(save.orders.findIndex((o) => o.state === 'mail' && !isFull(o)), 1);
 }
 export const isFull = (o: Order) => o.tasks.every((k) => !k.id || k.id === 'wheels' || (o.gave[k.id] ?? 0) > 0);
 export const active = () => save.orders.find((o) => o.state !== 'mail');
 export function accept(o: Order) {
   o.state = 'box'; o.step = 0;
-  o.cars = o.models.map((m, i) => { const key = freshKey(), it = newItem(m, FACTORY[o.tints[i]] ? o.tints[i] : 'zinc', String(o.id)); (it as Item & { fault?: string }).fault = o.faults[i] ?? undefined; save.items[key] = it; return key; });
+  o.cars = o.models.map((m, i) => { const key = freshKey(), it = newItem(m, FACTORY[o.tints[i]] ? o.tints[i] : 'zinc', String(o.id)); (it as Item & { fault?: string }).fault = o.faults[i] ?? undefined; save.items[key] = it; if (o.bare) it.stripped = true; return key; });
 }
 /** 開箱拿出來的零件先放進倉庫 */
 export function unpack(o: Order) { if (o.state !== 'box') return; for (const [id, n] of Object.entries(o.gave)) give(id, n); o.state = 'work'; }

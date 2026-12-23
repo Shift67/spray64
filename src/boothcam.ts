@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { fitCar, reachOf, type Shape } from './framing';
 import { tuning } from './tuning';
+import { size } from './size';
 
 const D = Math.PI / 180;
 export interface Room { x: number; y: number; w: number; h: number }
@@ -44,9 +45,9 @@ export class BoothCam {
     const u = this.unit, a = this.x0, b = this.y0; this.shift(-dx * u, dy * u); return [dx + (this.x0 - a) / u, dy - (this.y0 - b) / u];
   }
   /** 一個 px 等於車上多長 */
-  private get unit() { return (2 * Math.tan((this.x.camera.fov * D) / 2) * this.d) / innerHeight; }
+  private get unit() { return (2 * Math.tan((this.x.camera.fov * D) / 2) * this.d) / size.h; }
   private measure() {
-    const { camera, dir, up } = this.x, s = this.x.shape(), { yaw, pitch } = this.x.angles(), r = (this.r = this.x.room()), W = r.w / innerWidth, H = r.h / innerHeight, fit = (w: number, h: number, q = s) => fitCar(q, camera, dir, up, yaw, pitch, w, h).d;
+    const { camera, dir, up } = this.x, s = this.x.shape(), { yaw, pitch } = this.x.angles(), r = (this.r = this.x.room()), W = r.w / size.w, H = r.h / size.h, fit = (w: number, h: number, q = s) => fitCar(q, camera, dir, up, yaw, pitch, w, h).d;
     this.all = fit((tuning.boothWidth / tuning.carWidth) * W, 1.12 * H); this.near = Math.min(this.all, fit(99, (tuning.boothHeight / 0.74) * H, this.x.body())); if (this.wish) this.zoom = Math.max(1, (this.wish * this.near) / this.all);
     this.d = this.whole ? this.all : this.near / this.zoom; this.rot.makeRotationFromEuler(new THREE.Euler(pitch * D, yaw * D, 0, 'XYZ'));
   }

@@ -120,6 +120,10 @@ export const tuning = {
   screwSnap: 26,
   /** 卡進去之後手指能離多遠（px）。調高：畫多大圈都行；調低：圈畫太大就滑掉。 */
   screwReach: 120,
+  /** 對準螺絲按著不動幾秒，起子就自己轉。調高：要等比較久；調低：一按就轉。 */
+  holdTurn: 0.3,
+  /** 自己轉的時候一秒幾圈。調高：更快；調低：比畫圈慢很多。 */
+  holdSpeed: 1.7,
 
   // ---------- 改車：線鋸 ----------
   /** 鋸斷要來回拉多遠（螢幕寬的倍數）。調高：鋸比較久；調低：兩三下就斷。 */
@@ -227,7 +231,7 @@ export const ranges: Record<TuningKey, [number, number, number]> = {
   maxFilm: [1.5, 6, 0.1], seeThrough: [0.2, 1.2, 0.05], fullGloss: [0.3, 1.5, 0.05], dryTime: [1, 20, 0.5], wetGloss: [0.02, 0.3, 0.01], dryGloss: [0.02, 0.5, 0.01], wetDeepen: [0, 0.6, 0.02], leveling: [0, 40, 1], peelStart: [10, 25, 1], peelBump: [0, 5, 0.1],
   sagAt: [1, 4, 0.1], clearHeavy: [0.1, 1.5, 0.05], sagWarn: [0.8, 4, 0.05], dripChance: [0, 5, 0.05], dripGap: [0.02, 0.4, 0.01], dripSpeed: [0.02, 1.5, 0.02], dripAccel: [0.1, 6, 0.1], dripLength: [0.03, 1, 0.01], dripSize: [0.008, 0.05, 0.001], dripBump: [0, 8, 0.1],
   boothWidth: [0.5, 1.2, 0.02], zoomMax: [1, 6, 0.1], boothHeight: [0.3, 0.9, 0.02], panEdge: [0.2, 0.95, 0.01], panSpeed: [0.2, 4, 0.05], nearThin: [0, 1, 0.05], moveSeconds: [0.2, 2, 0.05], whirlSeconds: [0.3, 2, 0.05], homeSpin: [0, 60, 1], peelDrag: [0.3, 3, 0.1],
-  screwTurns: [1, 8, 0.5], pushSeconds: [0.1, 1.5, 0.05], snapPx: [20, 140, 2], screwSnap: [8, 60, 1], screwReach: [50, 300, 5], sawLength: [2, 25, 0.5], sawFollow: [0, 1.5, 0.02], sawWander: [0, 0.3, 0.01], sawSafe: [0, 120, 2], sawStub: [0, 0.02, 0.0005], sandRate: [0.002, 0.05, 0.001], sandSize: [0.02, 0.15, 0.005], puttyRate: [0.004, 0.08, 0.002], archRate: [0.05, 1, 0.01], archGrow: [0, 0.03, 0.001],
+  screwTurns: [1, 8, 0.5], pushSeconds: [0.1, 1.5, 0.05], snapPx: [20, 140, 2], screwSnap: [8, 60, 1], screwReach: [50, 300, 5], holdTurn: [0.1, 1.5, 0.05], holdSpeed: [0.3, 5, 0.1], sawLength: [2, 25, 0.5], sawFollow: [0, 1.5, 0.02], sawWander: [0, 0.3, 0.01], sawSafe: [0, 120, 2], sawStub: [0, 0.02, 0.0005], sandRate: [0.002, 0.05, 0.001], sandSize: [0.02, 0.15, 0.005], puttyRate: [0.004, 0.08, 0.002], archRate: [0.05, 1, 0.01], archGrow: [0, 0.03, 0.001],
   glueRate: [0.2, 3, 0.05], glueMin: [0, 1, 0.05], glueMax: [0.8, 3, 0.05], pressSeconds: [0.3, 5, 0.1], wheelCoast: [0.5, 8, 0.1], wheelRub: [0.05, 1, 0.01], washer: [0.005, 0.05, 0.001],
   coverFrom: [0, 0.9, 0.01], coverFull: [0.5, 1, 0.01], tooThin: [0.2, 1, 0.05], tooThick: [1, 3, 0.05], evenFrom: [0, 0.8, 0.01], evenFull: [0.3, 1, 0.01], evenCurve: [0.5, 4, 0.1], printPenalty: [0, 10, 0.5], dripPenalty: [0, 10, 0.5], peelPenalty: [0, 40, 1], muddyPenalty: [0, 200, 5], cutBad: [0.05, 3, 0.05], hazeBad: [0.1, 6, 0.1], spinSeconds: [1, 10, 0.5],
   carWidth: [0.4, 1, 0.01], zoomFollow: [0, 1, 0.05], carRaise: [-0.2, 0.25, 0.01], blur: [0, 2, 0.05], focusRange: [0.2, 3, 0.05],

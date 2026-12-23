@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { tuning } from './tuning';
+import { size } from './size';
 
 const D = Math.PI / 180, DIRS = 120;
 /** 一台車的外形：代表點（車身座標，三個數字一點）、車身一半高、車殼最高點 */
@@ -57,7 +58,7 @@ export interface Shot { at: THREE.Vector3; d: number; el: number; sx: number; sy
 export const newShot = (): Shot => ({ at: new THREE.Vector3(), d: 0, el: 30, sx: 0, sy: 0 });
 /** 往想看的範圍靠過去。k = 1 直接到位；room：畫面上可以用的範圍。回傳「到了沒」 */
 export function aim(c: THREE.PerspectiveCamera, q: Shot, v: Look, r: { x: number; y: number; w: number; h: number }, k: number) {
-  const W = innerWidth, H = innerHeight, th = Math.tan((c.fov * D) / 2), d = Math.max(v.w / 2 / ((th * W) / H) / (r.w / W), v.h / 2 / th / (r.h / H)); if (!q.d) k = 1;
+  const W = size.w, H = size.h, th = Math.tan((c.fov * D) / 2), d = Math.max(v.w / 2 / ((th * W) / H) / (r.w / W), v.h / 2 / th / (r.h / H)); if (!q.d) k = 1;
   q.at.lerp(v.at, k); q.d += (d - q.d) * k; q.el += (v.el - q.el) * k; q.sx += (0.5 - (r.x + r.w / 2) / W - q.sx) * k; q.sy += (0.5 - (r.y + r.h / 2) / H - q.sy) * k;
   c.aspect = W / H; c.setViewOffset(W, H, W * q.sx, H * q.sy, W, H); c.position.set(0, Math.sin(q.el * D), Math.cos(q.el * D)).multiplyScalar(q.d).add(q.at); c.lookAt(q.at); c.updateMatrixWorld();
   return Math.abs(d - q.d) < 0.04 * d && q.at.distanceTo(v.at) < 0.03 * d;

@@ -18,6 +18,8 @@ export interface Stage {
   lamp: THREE.Group;
   /** 換成工作桌：桌面升到車底下、鋪切割墊、收起握把 */
   bench(on: boolean): void;
+  /** 工作桌（1）和握把（0）之間慢慢換：桌子降下去，握把就露出來 */
+  blend(k: number): void;
   applyTuning(): void;
   setShadowSize(px: number): void;
   refreshShadow(): void;
@@ -113,7 +115,8 @@ export function buildStage(renderer: THREE.WebGLRenderer): Stage {
 
   return {
     scene, mount, lamp: prop,
-    bench(on) { props.position.y = on ? MAT_Y - 0.032 - TABLE_Y : 0; clutter.position.z = on ? -1 : 0; stand.visible = !on; mat.visible = on; prop.position.y = on ? 0.45 : 0; },
+    bench(on) { this.blend(on ? 1 : 0); },
+    blend(k) { const drop = (MAT_Y - 0.032 - TABLE_Y) * k; props.position.y = drop; clutter.position.z = -k; stand.visible = k < 1; mat.visible = k > 0; mat.position.set(0, TABLE_Y + 0.032 + drop, 0.8 + (1 - k) * 5); prop.position.y = 0.45 * k; },
     applyTuning() {
       lamp.intensity = tuning.lamp; fill.intensity = tuning.fill;
       scene.environmentIntensity = tuning.reflection;

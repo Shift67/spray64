@@ -4,6 +4,7 @@ import type { HintKind } from './mod/tray';
 import { BOX, type Blister, type Pack, type PaperBox, type Tug } from './packs';
 import type { Sound } from './sound';
 import { MAT_Y } from './stage';
+import { size } from './size';
 
 const V3 = THREE.Vector3, D = Math.PI / 180, { clamp, lerp, smoothstep } = THREE.MathUtils, UP = new V3(0, 1, 0);
 /** 真的車：放進包裝、拿出來。box 是外框（車自己的座標），stand、yaw：放到桌上時原點多高、轉幾度 */
@@ -73,7 +74,7 @@ export class InHand {
   hint(): [HintKind, THREE.Vector3] | null { return this.busy || this.from || !this.pack ? null : [PULL[this.tug].hint, this.grip()]; }
 
   // ---------- 手指 ----------
-  private get ref() { return Math.min(innerWidth, 560); }
+  private get ref() { return Math.min(size.w, 560); }
   /** at：這一步要拉的地方在畫面上哪裡。離它夠近是動手，其他地方是轉著看 */
   down(x: number, y: number, at: THREE.Vector2) { if (this.busy) return; const free = this.tug === 'flap' || this.tug === 'peel', near = Math.hypot(x - at.x, y - at.y) < Math.max(84, this.ref * 0.24); this.far = 0; if (near || !free) this.pulling = true; else { this.turning = true; this.vy = 0; } }
   drag(dx: number, dy: number) {

@@ -7,6 +7,7 @@ import type { Sound } from './sound';
 import { areaOf, skinOf, texelOf } from './skin';
 import { tuning } from './tuning';
 import type { CarModel } from './carModel';
+import { size } from './size';
 
 const D = Math.PI / 180;
 interface Gun { x: number; y: number; px: number; py: number; lift: number; depth: number; speed: number; t: number; v: number; saved: boolean; last: THREE.Vector3 | null }
@@ -31,13 +32,13 @@ export class Painter {
   /** 要噴的面積，估要用幾罐 */
   area = 0;
   *load(car: CarModel, bare: boolean) { this.car = car; const skin = skinOf(car.body, car.root); this.area = areaOf(skin); this.drips.grip = bare ? 0.62 : 1; yield* this.drips.load(car.body, skin, car.root); yield* this.film.load(car.body, skin, car.root, texelOf(skin)); this.stale = true; }
-  aim(x: number, y: number) { this.ray.setFromCamera(this.p2.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), this.x.camera); return this.ray.ray; }
+  aim(x: number, y: number) { this.ray.setFromCamera(this.p2.set((x / size.w) * 2 - 1, 1 - (y / size.h) * 2), this.x.camera); return this.ray.ray; }
   /** 這個螢幕點底下是車嗎 */
   over(x: number, y: number) { return this.drips.hit(this.aim(x, y)) !== null; }
   touch(x: number, y: number) { return this.drips.touch(this.aim(x, y)); }
   private get cone() { return tuning.coneSize * this.scale; }
   /** 噴點圈在螢幕上的半徑 */
-  get radius() { return (((this.cone * this.cm) / 13) * 1.7 * innerHeight) / 2 / Math.tan((this.x.camera.fov * D) / 2) / this.dist; }
+  get radius() { return (((this.cone * this.cm) / 13) * 1.7 * size.h) / 2 / Math.tan((this.x.camera.fov * D) / 2) / this.dist; }
 
   down(x: number, y: number, lift: number) { this.gun = { x, y, px: x, py: y, lift, depth: this.dist, speed: 0, t: 0, v: 0, saved: false, last: null }; this.hitAny = false; this.stale = true; this.x.sound.click(true); }
   move(x: number, y: number) { if (this.gun) { this.gun.x = x; this.gun.y = y; } }
@@ -50,7 +51,7 @@ export class Painter {
   /** 每格呼叫一次：流漆、乾燥、噴 */
   frame(real: number, camDir: THREE.Vector3) {
     const { film, drips } = this; if (!film.ready) return; film.drawDrips(drips.update(real)); const at = this.fire(Math.max(real, 1e-3)); if (!at) film.dry(real);
-    const unit = 1 / 2 / Math.tan((this.x.camera.fov * D) / 2); this.x.mist.update(real, unit * innerHeight * Math.min(2, devicePixelRatio), at, camDir, (this.cone * this.cm) / 13, this.color.copy(colorOf(this.can)));
+    const unit = 1 / 2 / Math.tan((this.x.camera.fov * D) / 2); this.x.mist.update(real, unit * size.h * Math.min(2, devicePixelRatio), at, camDir, (this.cone * this.cm) / 13, this.color.copy(colorOf(this.can)));
     const g = this.gun; this.hot = !!at && (this.runs || (this.can.kind !== 'clear' && drips.under > tuning.tooThick)); if (g) this.x.ring(g.x, g.y - g.lift, this.radius, this.hot);
   }
   private fire(dt: number) {
@@ -58,8 +59,8 @@ export class Painter {
     if (this.stale) { film.updateVisibility(this.x.scene, this.x.camera); drips.viewChanged(this.x.camera.position); this.stale = false; }
     this.toBody.copy(this.car.body.matrixWorld).invert();
     // 鏡頭會自己移動：上一格噴到車上的那一點，現在在螢幕的哪裡，就從那裡接著補（鏡頭沒動時就是上一格的位置）
-    if (g.last) { const q = g.last.clone().applyMatrix4(this.car.body.matrixWorld).project(this.x.camera); g.px = ((q.x + 1) / 2) * innerWidth; g.py = ((1 - q.y) / 2) * innerHeight + g.lift; }
-    const perUnit = innerHeight / 2 / Math.tan((this.x.camera.fov * D) / 2) / this.dist, sigma = (this.cone * cm) / 13, went = Math.hypot(g.x - g.px, g.y - g.py);
+    if (g.last) { const q = g.last.clone().applyMatrix4(this.car.body.matrixWorld).project(this.x.camera); g.px = ((q.x + 1) / 2) * size.w; g.py = ((1 - q.y) / 2) * size.h + g.lift; }
+    const perUnit = size.h / 2 / Math.tan((this.x.camera.fov * D) / 2) / this.dist, sigma = (this.cone * cm) / 13, went = Math.hypot(g.x - g.px, g.y - g.py);
     // 補噴間距小於噴幅的 0.6 倍 → 不會斷成一顆一顆；每 1/40 秒至少一次 → 顆粒感不隨 fps 改變
     const n = Math.min(48, Math.max(1, Math.ceil(went / (sigma * perUnit * 0.6)), Math.ceil(dt * 40)));
     // 起筆慢慢開、拖得快就多給漆：停頓處不會一坨，快掃也有基本著色
@@ -77,7 +78,7 @@ export class Painter {
     // 沒噴到車的那一筆不佔復原次數
     if (on && !g.saved) { film.save(); drips.save(); g.saved = true; }
     if (g.saved) { film.spray(spots, this.can, cm, this.cone, dt); drips.spray(spots, cm, this.can, this.cone); this.sprayed(spots, cm, this.can, this.cone); this.hitAny = true; }
-    const speed = Math.min(1, went / dt / (Math.min(innerWidth, 560) * 1.2)); g.speed += (speed - g.speed) * (1 - Math.exp(-dt * 12)); this.x.sound.spray(flow > 0.3 || Math.random() < flow, cm, g.speed);
+    const speed = Math.min(1, went / dt / (Math.min(size.w, 560) * 1.2)); g.speed += (speed - g.speed) * (1 - Math.exp(-dt * 12)); this.x.sound.spray(flow > 0.3 || Math.random() < flow, cm, g.speed);
     g.px = g.x; g.py = g.y; return hit;
   }
 }
