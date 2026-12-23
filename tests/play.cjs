@@ -1,5 +1,5 @@
 // 自動玩家：用假時鐘把遊戲一格一格往前推，用真的指標事件操作。遊戲要用 ?debug=1 開（會掛上 __spray）。
-const { chromium } = require('playwright'); const SIZES = { phone: [390, 844], wide: [844, 390], mac: [1440, 900], small: [660, 420] };
+const { chromium } = require('playwright'); const SIZES = { phone: [390, 844], wide: [844, 390], mac: [1440, 900], small: [660, 420], pad: [1032, 1376], padw: [1376, 1032], mini: [360, 640], safari: [390, 664], note: [1366, 768], full: [1920, 1080] };
 exports.open = async (size = 'phone', o = {}) => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }), [width, height] = SIZES[size];
   const c = await b.newContext({ viewport: { width, height }, deviceScaleFactor: o.dpr ?? 1, hasTouch: !['mac','small'].includes(size), isMobile: !['mac','small'].includes(size) }), p = await c.newPage(), errs = [];
@@ -38,6 +38,16 @@ function inPage() {
     pull(count = 2) { for (let i = 0; i < 2 && count-- > 0; i++) { if (now_() !== 'pull') return; m.calm(); const k = b.m.axles[0] ? 0 : 1, w = b.view.car.wheels, [x, y] = px(b.world('chassis', [k ? w.xr : w.xf, w.y, 0.2])); m.swipe(x, y, 0, -innerHeight * 0.22, 12); } bot.f(12); },
     fit(count = 2) { for (let i = 0; i < 6 && now_() === 'fit' && count > 0; i++) { m.calm(); const k = b.m.axles[0] ? 1 : 0, w = b.view.car.wheels, x = k ? w.xr : w.xf, a = px(V().set(x, -0.38 + 0.145, 1.18)), c = px(b.world('chassis', [x, w.y, 0])), was = !!b.m.axles[k]; m.swipe(a[0], a[1], c[0] - a[0], c[1] - a[1], 16); if (!was && b.m.axles[k]) count--; } },
     shut() { m.calm(); const [x, y] = px(b.view.car.shell.position.clone()); m.swipe(x, y, 4, innerHeight * 0.45, 18); bot.f(8); },
+    /** 按住玻璃、車燈，一片一片推出來 */
+    pop(count = 9) { for (let i = 0; i < 14 && now_() === 'glass' && count > 0; i++) { m.calm(); const id = b.plugs.find((q) => !b.m.pop.includes(q)); if (!id) { bot.f(4); continue; } const [x, y] = px(b.plugAt(id)); m.down(x, y); let n = 0; while (now_() === 'glass' && !b.m.pop.includes(id) && n++ < 40) bot.f(); m.up(x, y); if (b.m.pop.includes(id)) count--; } let n = 0; while (b.on && b.tweens.length && n++ < 60) bot.f(); },
+    /** 噴漆前全部拆開，走到噴漆間 */
+    apart(k) { m.tap('噴漆'); m.turn(k); m.lift(); m.pop(); let n = 0; while (s.state().phase === 'bench' && n++ < 100) bot.f(); return s.state().phase; },
+    /** 點桌上的零件，一個一個裝回去。hasty：不等漆乾 */
+    refit(hasty = false, count = 9) { let n = 0; while (!hasty && s.drips.left > 0 && n++ < 400) bot.f(); for (let i = 0; i < 14 && now_() === 'refit' && count > 0; i++) { m.calm(); const id = b.plugs.find((q) => b.m.pop.includes(q)); if (!id) { bot.f(4); continue; } const [x, y] = px(b.plugAt(id)); m.down(x, y); m.up(x, y); if (!b.m.pop.includes(id)) count--; bot.f(9); } },
+    close(k) { m.refit(); m.shut(); m.turn(k); bot.f(6); return now_(); },
+    /** 測試別的東西時跳過拆裝：直接當作拆好了 */
+    bare() { Object.assign(b.m, { open: true, screws: [1, 1], pop: [...b.plugs], goal: 'paint', step: 'refit' }); b.x.paint(); },
+    shutNow() { b.quickClose(); let n = 0; while (b.on && now_() !== 'hub' && now_() !== 'flick' && n++ < 300) bot.f(); return now_(); },
     flick() {
       for (let i = 0; i < 6 && now_() === 'flick' && !m.labels().includes('拆開'); i++) { m.calm(); const w = b.view.car.wheels, [x, y] = px(b.world('chassis', [i % 2 ? w.xr : w.xf, w.y, 0.35])); m.down(x - 40, y - 8); for (let q = 1; q < 6; q++) m.to(x - 40 + q * 24, y - 8); m.up(x + 90, y - 8); bot.f(30); }
       let n = 0; while (now_() === 'flick' && !m.labels().includes('拆開') && n++ < 160) bot.f(); return m.labels();

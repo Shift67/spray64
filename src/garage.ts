@@ -46,7 +46,8 @@ export function migrate() {
 }
 /** 車載入之後才知道原廠裝了什麼 */
 export function modOf(key: string, car: ModCar): ModSave {
-  const it = save.items[key], m = (it.mod = it.mod ? { ...freshMod(car), ...it.mod } : freshMod(car));
+  const it = save.items[key], old = !!it.mod && !it.mod.pop, m = (it.mod = it.mod ? { ...freshMod(car), ...it.mod } : freshMod(car));
+  if (old && save.room === 'booth' && save.bench === key) Object.assign(m, { open: true, screws: [1, 1], pop: Object.keys(car.inserts), goal: 'paint', step: 'refit' }); // 舊版噴到一半的車：當作已經拆好，直接接著噴
   // 委託修理的車：毛病在這時候裝上去，只裝一次
   if (it.fault) { if (it.fault === 'arch' || it.fault === 'side') m.axles = it.fault === 'arch' ? ['big', 'big'] : ['star', 'star']; else m.fault = it.fault as 'bent'; it.fault = undefined; }
   m.did = { wheels: !!m.did.wheels, wing: !!m.did.wing, kit: !!m.did.kit }; m.kits = { ...freshMod(null).kits, ...m.kits }; return m;

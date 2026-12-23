@@ -20,7 +20,8 @@ export function buildMikan() {
   const DX: [number, number] = [-0.95, -0.78], DZ = 0.26, HX: [number, number] = [-0.36, 0.2], HZ = 0.27;
   k.shell('body', { lx: 1, hy: 0.16, lz: LZ, r: 0.06, nx: 110, ny: 36, nz: 40, xs: [...archCuts(W), ...DX, ...HX], zs: [-DZ, DZ, -HZ, HZ], hs: h.hs, flat: true, map: h.map, h: h.h });
   k.hole('body', ...HX, -HZ, HZ);
-  // 座艙：地板、四面牆、椅子、儀表板、方向盤。跟著車殼走
+  // 座艙：地板、四面牆、椅子、儀表板、方向盤、擋風玻璃，噴漆前整組拿出來
+  k.insert('cabin', () => {
   const T = k.at('body', 'top'), rim = (x: number, z: number) => T(x, z)[1], wall = (a: V3, b: V3, sx: number, sz: number) => k.box(MAT.dark, [sx, 0.27, sz], [(a[0] + b[0]) / 2, 0.275, (a[2] + b[2]) / 2], 0.004), zw = Math.abs(T(0, HZ)[2]);
   wall([HX[0], 0, 0], [HX[0], 0, 0], 0.012, zw * 2); wall([HX[1], 0, 0], [HX[1], 0, 0], 0.012, zw * 2); for (const s of [-1, 1]) wall([HX[0], 0, s * zw], [HX[1], 0, s * zw], HX[1] - HX[0], 0.012); k.box(MAT.dark, [HX[1] - HX[0], 0.01, zw * 2], [(HX[0] + HX[1]) / 2, 0.145, 0], 0.003); k.box(MAT.dark, [0.44, 0.1, 0.07], [-0.02, 0.2, 0], 0.02);
   const tan = MAT.seat;
@@ -30,6 +31,8 @@ export function buildMikan() {
   k.box(MAT.black, [0.13, 0.05, zw * 1.9], [-0.4, rim(-0.4, 0) + 0.012, 0], 0.024);
   const low = (t: number): V3 => { const z = lerp(-0.335, 0.335, t); return [0.335 - 0.62 * z * z, rim(0.32, z * 0.98) + 0.004, z]; }, high = (t: number): V3 => { const z = lerp(-0.272, 0.272, t); return [0.135 - 0.5 * z * z, 0.606 - 0.12 * z * z, z]; }, at = (a: number, b: number): V3 => { const p = low(a), q = high(a); return [lerp(p[0], q[0], b), lerp(p[1], q[1], b), lerp(p[2], q[2], b)]; };
   k.patch('glass', CLEAR, at, [0.01, 0.99], [0.01, 0.99], [1, 0.5, 0], 40, 0.1, 20); const n = 12, edge = Array.from({ length: n + 1 }, (_, i) => high(i / n)); k.tube(MAT.black, [low(0), at(0, 0.5), ...edge, at(1, 0.5), low(1)], 0.0105, 0.4);
+
+  });
 
   const F = k.atY('body', 'front'), R = k.atY('body', 'rear'), fo: V3 = [1, 0, 0], ro: V3 = [-1, 0, 0];
   k.patch('trim', MAT.dark, F, [-0.17, 0.17], [0.112, 0.19], fo, 2.6, 1.2, 40); // 笑臉一樣的進氣口

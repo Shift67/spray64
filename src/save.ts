@@ -1,3 +1,4 @@
+import type { Insert } from './cars/kit';
 import type { DecalSave } from './decals';
 import type { Strip } from './film';
 import type { Order } from './orders';
@@ -7,7 +8,7 @@ import type { Order } from './orders';
  * 輪流寫兩格、各帶檢查碼：寫到一半關掉或壞掉一格，另一格還在。
  * 以後加欄位（錢、倉庫、訂單）：加進 Save 和 fresh()，舊存檔讀進來會自動補上。
  */
-export type Step = 'hub' | 'unscrew' | 'lift' | 'pull' | 'wheels' | 'fit' | 'shut' | 'screw' | 'flick' | 'arch' | 'saw' | 'smooth' | 'touch' | 'wing' | 'glue' | 'place' | 'tidy' | 'kits' | 'kitoff' | 'clay' | 'kiton' | 'fluff';
+export type Step = 'hub' | 'unscrew' | 'lift' | 'glass' | 'refit' | 'pull' | 'wheels' | 'fit' | 'shut' | 'screw' | 'flick' | 'arch' | 'saw' | 'smooth' | 'touch' | 'wing' | 'glue' | 'place' | 'tidy' | 'kits' | 'kitoff' | 'clay' | 'kiton' | 'fluff';
 export interface ModSave {
   /** 做到哪一步；這一輪改過輪子、尾翼了沒；跳燈開著嗎 */
   step: Step; did: { wheels: boolean; wing: boolean; kit: boolean }; lamps: boolean;
@@ -29,6 +30,8 @@ export interface ModSave {
   kits: { front: string | null; rear: string | null; skirt: string | null }; kit?: { slot: 'front' | 'rear' | 'skirt'; id: string | null; clay: number };
   /** 委託修理的輪子哪裡壞了：軸彎了、卡毛屑 */
   fault: 'bent' | 'fluff' | null;
+  /** 拆下來放在桌上的玻璃、車燈；這次拆車是為了噴漆嗎；輪子動過、還沒試轉 */
+  pop: Insert[]; goal: 'paint' | ''; test: boolean;
 }
 /** 一台實際的車：自己的收藏，或客人寄來的 */
 export interface Item {
@@ -44,6 +47,8 @@ export interface Item {
   /** 上次離開噴漆間時的漆面、改裝做工，計分用 */
   paint?: { cover: number; thin: number; thick: number; peel: number; muddy: number; clear: number; coat: string; mix: Record<string, number> };
   craft?: { cut: number; bare: number; haze: number; crooked: number; slip: number; rub: boolean };
+  /** 漆還沒乾就去摸，留下幾個指紋 */
+  prints?: number;
   /** 上一罐金油 */
   coat?: string; fault?: string;
   best?: { grade: 'S' | 'A' | 'B' | 'C'; score: number };

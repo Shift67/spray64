@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { CarModel } from '../carModel';
-import { MAT } from '../cars/kit';
+import { MAT, type Insert } from '../cars/kit';
 import type { Film } from '../film';
 import type { ModSave } from '../save';
 import { glow, paintMaterial, plainBase } from '../paintMaterial';
@@ -21,13 +21,15 @@ const SLOTS: KitSlot[] = ['front', 'rear', 'skirt'];
 export class ModView {
   readonly deck: Deck; readonly car: ModCar; readonly screws: THREE.Group[] = [];
   axles: (THREE.Group | null)[] = [null, null]; wing: THREE.Group | null = null; kits: Partial<Record<KitSlot, THREE.Group>> = {}; fluff: THREE.Group;
-  private keys: Record<string, string> = {}; private body: THREE.Mesh; private rest: Float32Array; private arched = -1;
+  /** 在哪裡看這台車。工作桌、噴漆間照實顯示拆掉的東西；首頁、成績、拍照一律裝好 */
+  where: 'show' | 'bench' | 'booth' = 'show';
+  private keys: Record<string, string> = {}; private rest: Float32Array[]; private arched = -1;
 
   constructor(readonly model: CarModel, private skins: SkinSet) {
-    this.car = model.mod!; this.body = model.body; model.body.material = skins.car;
+    this.car = model.mod!; model.body.material = skins.car;
     model.root.traverse((o) => { if (o.userData.wear) (o as THREE.Mesh).material = skins.car; });
     this.deck = new Deck(this.car, skins.work); this.deck.mesh.name = 'trim'; this.car.shell.add(this.deck.mesh);
-    this.rest = (model.body.geometry.attributes.position.array as Float32Array).slice();
+    this.rest = this.car.soft.map((g) => (g.attributes.position.array as Float32Array).slice());
     for (const p of this.car.screws) { const g = screw(); g.name = 'trim'; g.position.set(...p); this.car.chassis.add(g); this.screws.push(g); }
     this.fluff = lint(); this.fluff.position.set(this.car.wheels.xr, this.car.wheels.y, 0.1); this.fluff.visible = false; this.car.chassis.add(this.fluff);
   }
@@ -47,7 +49,13 @@ export class ModView {
       if (this.kits[s]) this.kits[s]!.visible = !off;
     }
     this.fluff.visible = m.fault === 'fluff'; if (this.car.lamps) this.car.lamps.rotation.z = m.lamps ? this.car.lampUp : 0;
-    this.setArch(m); glow.uBloom.value = this.deck.bloom;
+    this.setArch(m); this.dress(m); glow.uBloom.value = this.deck.bloom;
+  }
+  /** 底盤、玻璃、車燈、夾具哪些看得到。拆下來的玻璃在工作桌上由 Bench 擺 */
+  private dress(m: ModSave) {
+    const { chassis, shell, inserts, clamp, linings } = this.car, open = this.where !== 'show' && m.open, booth = open && this.where === 'booth', sock = this.model.root.getObjectByName('socket');
+    chassis.visible = !booth; clamp.visible = booth; if (sock) sock.visible = this.where !== 'bench' && !booth; for (const o of linings) o.visible = open;
+    for (const id of Object.keys(inserts) as Insert[]) { const g = inserts[id]!.group, out = this.where !== 'show' && m.pop.includes(id); g.visible = !(out && booth); if (out && this.where === 'bench') continue; if (g.parent !== shell) shell.add(g); g.position.set(0, 0, 0); g.quaternion.identity(); g.scale.setScalar(1); }
   }
   /** 會上漆的外形變了嗎：變了就要重算噴漆資料 */
   shapeKey(m: ModSave) { return `${m.wing}|${m.pos}|${m.kits.front}|${m.kits.rear}|${m.kits.skirt}|${m.arch.toFixed(2)}|${m.axles}|${m.washers}`; }
@@ -57,15 +65,18 @@ export class ModView {
   setArch(m: ModSave) {
     if (m.arch === this.arched) return;
     this.arched = m.arch;
-    const { wheels: w } = this.car, a = this.body.geometry.attributes.position as THREE.BufferAttribute, p = a.array as Float32Array, R = w.arch, reach = 0.05; p.set(this.rest);
-    for (let q = 0; q < p.length; q += 3) {
-      if (Math.abs(p[q + 2]) < 0.24) continue;
-      for (const i of [0, 1] as const) {
-        const dx = p[q] - (i ? w.xr : w.xf), dy = p[q + 1] - w.y, d = Math.hypot(dx, dy); if (d < R * 0.97 || d > R + reach || dy < -0.03) continue;
-        const k = 1 + (tuning.archGrow * archOpen(m, i) * (1 - (d - R) / reach)) / d; p[q] += dx * (k - 1); p[q + 1] += dy * (k - 1);
+    const { wheels: w } = this.car, R = w.arch, reach = 0.05;
+    this.car.soft.forEach((g, n) => {
+      const a = g.attributes.position as THREE.BufferAttribute, p = a.array as Float32Array; p.set(this.rest[n]);
+      for (let q = 0; q < p.length; q += 3) {
+        if (Math.abs(p[q + 2]) < 0.24) continue;
+        for (const i of [0, 1] as const) {
+          const dx = p[q] - (i ? w.xr : w.xf), dy = p[q + 1] - w.y, d = Math.hypot(dx, dy); if (d < R * 0.94 || d > R + reach || dy < -0.03) continue;
+          const k = 1 + (tuning.archGrow * archOpen(m, i) * Math.min(1, 1 - (d - R) / reach)) / d; p[q] += dx * (k - 1); p[q + 1] += dy * (k - 1);
+        }
       }
-    }
-    a.needsUpdate = true;
+      a.needsUpdate = true;
+    });
   }
 }
 

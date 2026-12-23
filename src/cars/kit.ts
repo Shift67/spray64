@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { CarModel, PartName } from '../carModel';
 import { BODY_ROOM } from '../skin';
+import { Prism, bite, geoOf, soupOf, type Opening, welded } from './cut';
 
 /**
  * 造車工具。車殼 = 幾個倒角方盒各自變形，再加上任意曲面片；每一片是一個 UV 島，
@@ -113,15 +114,16 @@ export interface Loft {
 export function loft(o: Loft) {
   const { wheels: w, rows } = o, n = rows.length - 1, ka = o.archRow / n;
   const raise = (cx: number, x: number) => { const d = (x - cx) / w.arch; return Math.abs(d) >= 1 ? 0 : w.y + (o.arch ? o.arch(cx === w.xf, d) : Math.sqrt(1 - d * d)) * w.arch; };
-  const low = (x: number, zn = 1) => { const flat = o.low?.(x) ?? rows[0].y(x); return lerp(flat, Math.max(flat, Math.min(rows[o.archRow].y(x) - 0.007, Math.max(raise(w.xf, x), raise(w.xr, x)))), smooth(0.62, 0.7, Math.abs(zn))); };
+  let lx = NaN, ys: number[] = [], ws: number[] = []; const at = (x: number) => { if (x === lx) return; ys = rows.map((r) => r.y(x)); ws = rows.map((r) => r.w(x)); lx = x; }; // 同一個 x 會連問幾十次（找高度用的二分法），先記起來
+  const low = (x: number, zn = 1) => { at(x); const flat = o.low?.(x) ?? ys[0]; return lerp(flat, Math.max(flat, Math.min(ys[o.archRow] - 0.007, Math.max(raise(w.xf, x), raise(w.xr, x)))), smooth(0.62, 0.7, Math.abs(zn))); };
   const pick = (f: 'y' | 'w', x: number, h: number) => {
-    const k = clamp(h, 0, 1) * n, i = Math.min(n - 1, Math.floor(k)), t = k - i, a = rows[i][f](x), b = rows[i + 1][f](x); if (!o.soft) return lerp(a, b, t);
-    const m0 = i ? (b - rows[i - 1][f](x)) / 2 : b - a, m1 = i < n - 1 ? (rows[i + 2][f](x) - a) / 2 : b - a, t2 = t * t, t3 = t2 * t;
+    const k = clamp(h, 0, 1) * n, i = Math.min(n - 1, Math.floor(k)), t = k - i; at(x); const L = f === 'y' ? ys : ws, a = L[i], b = L[i + 1]; if (!o.soft) return lerp(a, b, t);
+    const m0 = i ? (b - L[i - 1]) / 2 : b - a, m1 = i < n - 1 ? (L[i + 2] - a) / 2 : b - a, t2 = t * t, t3 = t2 * t;
     return (2 * t3 - 3 * t2 + 1) * a + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * b + (t3 - t2) * m1;
   };
   const map = (x: number, h: number, z: number): V3 => {
     const zn = z / o.lz; let y = pick('y', x, h), W = pick('w', x, h);
-    if (h < ka) { const s = rows[0].y(x), a = rows[o.archRow].y(x), b = low(x, zn), t = (y - s) / (a - s); y = lerp(b, a, t); if (b > s + 1e-4) { let p = 0, q = 1; for (let i = 0; i < 18; i++) { const k = (p + q) / 2; if (pick('y', x, k * ka) < y) p = k; else q = k; } W = pick('w', x, p * ka); } }
+    if (h < ka) { const s = ys[0], a = ys[o.archRow], b = low(x, zn), t = (y - s) / (a - s); y = lerp(b, a, t); if (b > s + 1e-4) { let p = 0, q = 1; for (let i = 0; i < 18; i++) { const k = (p + q) / 2; if (pick('y', x, k * ka) < y) p = k; else q = k; } W = pick('w', x, p * ka); } }
     if (o.lip) for (const cx of [w.xf, w.xr]) { const r = Math.hypot(x - cx, Math.max(0, y - w.y)) / w.arch; W += o.lip * smooth(1 + (o.lipW ?? 0.22), 1.03, r) * smooth(w.y - 0.09, w.y - 0.02, y); }
     y += o.crown(x, zn) * smooth(0.5, 1, h);
     return [x + o.bend(x, y, zn), y, zn * W];
@@ -257,12 +259,17 @@ const lit = (color: number, roughness: number, more: THREE.MeshPhysicalMaterialP
 export const MAT = {
   glass: lit(0x06080a, 0.08), black: std(0x0d0d0e, 0.62), steel: std(0x9a9894, 0.3, 1),
   lens: lit(0xcfd0cd, 0.16, { metalness: 0.55 }), red: lit(0x7a0507, 0.2, { emissive: 0x2a0000 }), amber: lit(0xb85a08, 0.22, { emissive: 0x2a0e00 }),
-  rubber: std(0x111111, 0.82), dull: std(0x8f8d88, 0.62, 0.35), gold: std(0xb98d3a, 0.32, 1), seat: std(0x5a1512, 0.85), plastic: std(0x17181a, 0.58), base: std(0x34363a, 0.6), post: std(0x54575c, 0.55), resin: std(0x8b8d8c, 0.7), metal: std(0xb9b7b2, 0.28, 1), dark: std(0x0a0a0a, 0.7), gun: std(0x3c3d40, 0.36, 1), cream: std(0xcfc8b6, 0.42), bronze: std(0x7a5230, 0.36, 0.9), white: std(0xd9d7d0, 0.4), ink: std(0x141416, 0.34, 0.5), wine: std(0x7c1016, 0.32, 0.6),
+  rubber: std(0x111111, 0.82), dull: std(0x8f8d88, 0.62, 0.35), gold: std(0xb98d3a, 0.32, 1), seat: std(0x5a1512, 0.85), plastic: std(0x17181a, 0.58), base: std(0x34363a, 0.6), inner: std(0xa3a5a6, 0.62, 0.35), post: std(0x54575c, 0.55), resin: std(0x8b8d8c, 0.7), metal: std(0xb9b7b2, 0.28, 1), dark: std(0x0a0a0a, 0.7), gun: std(0x3c3d40, 0.36, 1), cream: std(0xcfc8b6, 0.42), bronze: std(0x7a5230, 0.36, 0.9), white: std(0xd9d7d0, 0.4), ink: std(0x141416, 0.34, 0.5), wine: std(0x7c1016, 0.32, 0.6),
 };
 const GLASS = MAT.glass.clone(); // 自己有框的玻璃，不用再加膠條
-const DOUBLE = std(0x0d0d0e, 0.62); DOUBLE.side = THREE.DoubleSide;
+for (const m of [MAT.glass, GLASS, MAT.lens, MAT.red, MAT.amber]) m.side = THREE.DoubleSide; // 拆下來會看到背面
+const DOUBLE = std(0x2c2e31, 0.6); DOUBLE.side = THREE.DoubleSide;
 const PIPE = MAT.steel.clone(); PIPE.side = THREE.DoubleSide;
 type Mat = THREE.Material;
+/** 從車殼裡面推得出來的零件：四面玻璃、頭燈、尾燈、敞篷車的座艙 */
+export type Insert = 'front' | 'rear' | 'left' | 'right' | 'head' | 'tail' | 'cabin';
+/** 洞比玻璃小一圈多少 */
+export const HOLE = 0.012;
 type Trim = Exclude<PartName, 'body'>;
 
 /** 輪框款式：七輻、八輻短胖、鐵圈加圓蓋、越野深盤、耐力賽中鎖 */
@@ -275,9 +282,15 @@ export class Kit {
   private charts: Chart[] = [];
   private shells = new Map<string, { o: Shell; half: V3; ext: number; sx: number[] }>();
   private lines: { key: string; pts: [number, number][]; w: number; close: boolean }[] = [];
-  private bits = noBits(); private pieces = new Map<Piece, ReturnType<typeof noBits>>(); private main = this.bits;
+  private bits = noBits(); private pieces = new Map<Piece, ReturnType<typeof noBits>>(); private main = this.bits; private fixed = 0; private tag: Insert | null = null;
+  /** 車殼上要開的洞：每片玻璃、每顆燈一個 */
+  readonly openings: Opening[] = [];
   /** 這段時間加進來的東西都算在這個零件上 */
-  as(p: Piece, f: () => void) { let b = this.pieces.get(p); if (!b) this.pieces.set(p, (b = noBits())); this.bits = b; f(); this.bits = this.main; }
+  as(p: Piece, f: () => void) { let b = this.pieces.get(p); if (!b) this.pieces.set(p, (b = noBits())); this.bits = b; this.stay(f); this.bits = this.main; }
+  /** 裡面的燈固定在車殼上，噴漆時不用拆 */
+  stay(f: () => void) { this.fixed++; f(); this.fixed--; }
+  /** 裡面的東西合成一個可以拆下來的零件（敞篷車的座艙） */
+  insert(t: Insert, f: () => void) { this.tag = t; f(); this.tag = null; }
   has(p: Piece) { return this.pieces.has(p); }
   piece(p: Piece) { const g = new THREE.Group(); g.name = 'trim'; return this.bitsInto(g, this.pieces.get(p)); }
 
@@ -343,17 +356,31 @@ export class Kit {
   line(key: string, pts: [number, number][], w = 0.0053, close = false) { this.lines.push({ key, pts, w, close }); }
 
   // ---------- 不上漆的零件 ----------
-  add(part: Trim, m: Mat, ...geos: THREE.BufferGeometry[]) { const l = this.bits[part].get(m); if (l) l.push(...geos); else this.bits[part].set(m, geos); }
+  add(part: Trim, m: Mat, ...geos: THREE.BufferGeometry[]) { if (this.tag) for (const g of geos) g.userData.ins = this.tag; const l = this.bits[part].get(m); if (l) l.push(...geos); else this.bits[part].set(m, geos); }
   /** 貼在殼上的薄片。a、b 的意義由 at 決定 */
-  patch(part: Trim, m: Mat, at: At, a: [number, number], b: [number, number], out: V3, n = 9, lift = 1, cuts = 24) { if (m === MAT.glass) { const da = (a[1] - a[0]) * 0.022, db = (b[1] - b[0]) * 0.045; this.add('trim', MAT.black, patchGeo(at, a[0] - da, a[1] + da, b[0] - db, b[1] + db, LIFT * lift * 0.55, out, n, cuts)); } // 窗框的黑膠條
-    this.add(part, m, patchGeo(at, a[0], a[1], b[0], b[1], LIFT * lift, out, n, cuts)); }
+  patch(part: Trim, m: Mat, at: At, a: [number, number], b: [number, number], out: V3, n = 9, lift = 1, cuts = 24) {
+    const g = patchGeo(at, a[0], a[1], b[0], b[1], LIFT * lift, out, n, cuts); if (part === 'trim' && !this.tag) g.userData.flat = true; const ins = this.plug(part, m, g, cuts, out);
+    if (m === MAT.glass) { const da = (a[1] - a[0]) * 0.022, db = (b[1] - b[0]) * 0.045, s = patchGeo(at, a[0] - da, a[1] + da, b[0] - db, b[1] + db, LIFT * lift * 0.55, out, n, cuts); if (ins) s.userData.ins = ins; this.add(ins ? 'glass' : 'trim', MAT.black, s); } // 窗框的黑膠條，跟著玻璃一起拆
+    this.add(part, m, g); return ins;
+  }
+  /** 玻璃和車燈是從裡面卡上去的：記下洞口，背面補一圈卡榫 */
+  private plug(part: Trim, m: Mat, g: THREE.BufferGeometry, N: number, out: V3): Insert | null {
+    if (this.fixed || this.tag || (part !== 'glass' && part !== 'lights')) return null; const p = g.attributes.position as THREE.BufferAttribute, n = N + 1, v = (i: number, j: number) => new THREE.Vector3().fromBufferAttribute(p, j * n + i), ring: THREE.Vector3[] = [], skin: THREE.Vector3[] = [];
+    for (let i = 0; i < N; i++) ring.push(v(i, 0)); for (let j = 0; j < N; j++) ring.push(v(N, j)); for (let i = N; i > 0; i--) ring.push(v(i, N)); for (let j = N; j > 0; j--) ring.push(v(0, j)); for (let j = 0; j <= N; j += 2) for (let i = 0; i <= N; i += 2) skin.push(v(i, j));
+    return (g.userData.ins = this.opening(part, m, ring, skin, out));
+  }
+  private opening(part: 'glass' | 'lights', m: Mat, ring: THREE.Vector3[], skin: THREE.Vector3[], out: V3): Insert {
+    const o: Opening = { ins: '', ring, skin, out: new THREE.Vector3(...out) }, q = new Prism(o, HOLE), ins: Insert = part === 'lights' ? (q.c.x > 0 ? 'head' : 'tail') : Math.abs(q.n.z) > 0.6 ? (q.n.z > 0 ? 'left' : 'right') : q.n.x > 0 ? 'front' : 'rear'; o.ins = ins; this.openings.push(o);
+    const pos: number[] = [], idx: number[] = [], lip = q.mouth(0.0015); lip.forEach(([x, y], i) => { const z = q.depth(x, y); pos.push(...q.at(x, y, z).toArray(), ...q.at(x, y, z - 0.03).toArray()); const a = i * 2, b = ((i + 1) % lip.length) * 2; idx.push(a, a + 1, b, b, a + 1, b + 1); });
+    const s = new THREE.BufferGeometry(); s.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); s.setIndex(idx); s.computeVertexNormals(); s.userData.ins = ins; this.add(part, m === MAT.glass ? GLASS : m, s); return ins;
+  }
   /** 任意四邊形的薄片：四個角照順序給（座標意義由 at 決定），車窗才有尖角和斜邊 */
   pane(part: Trim, m: Mat, at: At, q: [number, number][], out: V3, n = 16, lift = 1, cuts = 24) {
-    this.patch(part, m, (s, t) => { const f = (i: 0 | 1) => lerp(lerp(q[0][i], q[1][i], s), lerp(q[3][i], q[2][i], s), t); return at(f(0), f(1)); }, [0, 1], [0, 1], out, n, lift, cuts);
+    return this.patch(part, m, (s, t) => { const f = (i: 0 | 1) => lerp(lerp(q[0][i], q[1][i], s), lerp(q[3][i], q[2][i], s), t); return at(f(0), f(1)); }, [0, 1], [0, 1], out, n, lift, cuts);
   }
   /** 車窗：黑膠條一圈，玻璃在裡面。seal：膠條多寬（四邊形的比例） */
   win(at: At, q: [number, number][], out: V3, seal = 0.05, n = 18, cuts = 30, lift = 0.8) {
-    const c = [0, 1].map((i) => q.reduce((s, p) => s + p[i as 0 | 1], 0) / 4), k = 1 - seal; this.pane('trim', MAT.black, at, q, out, n, lift, cuts); this.pane('glass', GLASS, at, q.map(([a, b]) => [lerp(c[0], a, k), lerp(c[1], b, k * 0.985)] as [number, number]), out, n, lift + 0.7, cuts);
+    const c = [0, 1].map((i) => q.reduce((s, p) => s + p[i as 0 | 1], 0) / 4), k = 1 - seal, ins = this.pane('glass', GLASS, at, q.map(([a, b]) => [lerp(c[0], a, k), lerp(c[1], b, k * 0.985)] as [number, number]), out, n, lift + 0.7, cuts); this.tag ??= ins; this.pane('trim', MAT.black, at, q, out, n, lift, cuts); if (this.tag === ins) this.tag = null;
   }
   box(m: Mat, [w, h, d]: V3, [x, y, z]: V3, r = 0.008, turn: V3 = [0, 0, 0]) {
     const g = new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2.01, h / 2.01, d / 2.01)).rotateX(turn[0]).rotateY(turn[1]).rotateZ(turn[2]); this.add('trim', m, g.translate(x, y, z));
@@ -365,8 +392,9 @@ export class Kit {
   /** 朝前（dir = 1）或朝後（-1）的圓燈，附外圈 */
   lamp(m: Mat, [x, y, z]: V3, r: number, dir: 1 | -1, ring: Mat = MAT.steel, deep = 0.02) {
     const c = new THREE.SphereGeometry(r, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.32, 1).rotateZ((-dir * Math.PI) / 2).translate(x + dir * deep * 0.5, y, z);
-    this.add('lights', m, c, new THREE.CylinderGeometry(r, r, deep, 28).rotateZ(Math.PI / 2).translate(x, y, z));
-    this.add('trim', ring, new THREE.TorusGeometry(r * 1.03, r * 0.1, 8, 32).rotateY(Math.PI / 2).translate(x + dir * deep * 0.5, y, z));
+    const all = [c, new THREE.CylinderGeometry(r, r, deep, 28).rotateZ(Math.PI / 2).translate(x, y, z), new THREE.TorusGeometry(r * 1.03, r * 0.1, 8, 32).rotateY(Math.PI / 2).translate(x + dir * deep * 0.5, y, z)];
+    if (this.fixed || this.tag) { this.add('lights', m, all[0], all[1]); this.add('trim', ring, all[2]); return; }
+    const loop = Array.from({ length: 28 }, (_, i) => { const a = (i / 28) * Math.PI * 2; return new THREE.Vector3(x, y + Math.sin(a) * r, z + Math.cos(a) * r); }), ins = this.opening('lights', m, loop, loop, [dir, 0, 0]); for (const g of all) g.userData.ins = ins; this.add('lights', m, all[0], all[1]); this.add('lights', ring, all[2]);
   }
   pipe([x, y, z]: V3, r: number, len = 0.09, turn = 0) {
     const s = x < 0 ? -1 : 1, put = (m: Mat, g: THREE.BufferGeometry) => this.add('trim', m, g.rotateZ(Math.PI / 2).rotateY(turn).translate(x, y, z));
@@ -384,7 +412,7 @@ export class Kit {
       const g = new THREE.SphereGeometry(1, 28, 18), p = g.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < p.count; i++) { let X = p.getX(i), Y = p.getY(i), Z = p.getZ(i); const e = 1 / Math.pow(Math.abs(Y) ** 4 + Math.abs(Z) ** 4, 0.25), q = Math.hypot(Y, Z); if (q > 1e-4) { const k = q * Math.min(1.12, e * q > 0 ? e : 1); Y = (Y / q) * k * (0.6 + 0.4 * q); Z = (Z / q) * k * (0.6 + 0.4 * q); } X = X < 0 ? Math.max(X, -0.35) : X; p.setXYZ(i, x + X * a, y + Y * b, s * z + Z * c); }
       g.computeVertexNormals(); this.add('trim', MAT.black, g);
-      this.add('lights', MAT.lens, new RoundedBoxGeometry(0.003, b * 1.35, c * 1.45, 2, 0.0014).translate(x - a * 0.36, y, s * z));
+      this.add('trim', MAT.lens, new RoundedBoxGeometry(0.003, b * 1.35, c * 1.45, 2, 0.0014).translate(x - a * 0.36, y, s * z));
       this.add('trim', MAT.black, new RoundedBoxGeometry(a * 0.7, 0.01, 0.075, 2, 0.004).rotateX(s * 0.42).translate(x - a * 0.05, y - b * 0.72 - 0.012, s * (z - c * 0.55 - 0.024)));
     }
   }
@@ -446,11 +474,12 @@ export class Kit {
   // ---------- 完成 ----------
   /** room：排版用到貼圖的哪個高度，下面留給改裝件；pad：島距，改裝件縮進小格子裡所以要更寬 */
   finish(more: Partial<CarModel> = {}, room = BODY_ROOM, pad = 12 / 1024): CarModel {
+    if (this.openings.length) this.pierce();
     const { charts } = this, { rects, scale } = pack(charts, pad, room); // 島距 12px（規格至少 8px）
     // 合併，接縫處法線焊接
-    const pos: number[] = [], uv: number[] = [], index: number[] = [];
+    const pos: number[] = [], uv: number[] = [], index: number[] = [], panels: { key: string; from: number; to: number }[] = [];
     for (const c of charts) {
-      const base = pos.length / 3, r = rects.get(c.key)!;
+      const base = pos.length / 3, r = rects.get(c.key)!; panels.push({ key: c.key, from: index.length / 3, to: (index.length + c.idx.length) / 3 });
       for (const v of c.verts) pos.push(...v);
       for (const [u, v] of c.uv) uv.push(r.x + u * scale, r.y + v * scale);
       for (const i of c.idx) index.push(base + i);
@@ -458,7 +487,7 @@ export class Kit {
     const shell = new THREE.BufferGeometry();
     shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     shell.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    shell.setIndex(index);
+    shell.setIndex(index); shell.userData.panels = panels;
     weldNormals(shell);
     // 地面 y = 0 → 車身置中
     shell.translate(0, -0.3, 0);
@@ -468,15 +497,24 @@ export class Kit {
   }
   /** 不上漆的零件。同材質的合成一塊，畫起來才快 */
   bitsInto(root: THREE.Object3D, bits = this.bits) {
+    const outs = new Map<string, THREE.Group>();
     for (const part of Object.keys(bits) as Trim[]) {
-      if (!bits[part].size) continue;
-      const g = new THREE.Group(); g.name = part; root.add(g);
-      for (const [m, geos] of bits[part]) {
-        for (const o of geos) { for (const k of Object.keys(o.attributes)) if (k !== 'position' && k !== 'normal') o.deleteAttribute(k); if (!o.index) o.setIndex([...Array(o.attributes.position.count).keys()]); }
-        g.add(new THREE.Mesh(mergeGeometries(geos)!.translate(0, -0.3, 0), m));
+      const sets = new Map<string, Map<Mat, THREE.BufferGeometry[]>>();
+      for (const [m, geos] of bits[part]) for (const o of geos) {
+        for (const k of Object.keys(o.attributes)) if (k !== 'position' && k !== 'normal') o.deleteAttribute(k); if (!o.index) o.setIndex([...Array(o.attributes.position.count).keys()]);
+        const t: string = o.userData.ins ?? '', s = sets.get(t) ?? new Map<Mat, THREE.BufferGeometry[]>(), l = s.get(m) ?? []; l.push(o); s.set(m, l); sets.set(t, s);
+      }
+      for (const [t, s] of sets) {
+        const g = new THREE.Group(); g.name = part; let to = root; if (t) { to = outs.get(t) ?? new THREE.Group(); if (!outs.has(t)) { to.name = 'insert'; to.userData.insert = t; outs.set(t, to as THREE.Group); root.add(to); } } to.add(g);
+        for (const [m, geos] of s) g.add(new THREE.Mesh(mergeGeometries(geos)!.translate(0, -0.3, 0), m));
       }
     }
     return root;
+  }
+  /** 貼在車殼上的黑色飾板，遇到玻璃和車燈的地方一起挖洞 */
+  private pierce() {
+    const all = this.openings.map((o) => new Prism(o, HOLE));
+    for (const [m, geos] of this.main.trim) this.main.trim.set(m, geos.map((g) => { if (!g.userData.flat) return g; const s = soupOf(g), n = s.tris.length; for (const q of all) bite(s, q, () => true); return s.tris.length === n ? g : geoOf(s, false); }).filter((g) => g.index?.count !== 0));
   }
 
   /** 縫線直接畫在 UV 上 */
@@ -511,13 +549,7 @@ export function roundRect(a0: number, a1: number, b0: number, b1: number, ra: nu
 /** 位置相同的頂點共用法線（面積加權），接縫看不出來 */
 function weldNormals(g: THREE.BufferGeometry) {
   const p = g.attributes.position as THREE.BufferAttribute, idx = g.index!;
-  const map = new Map<string, number>(), id = new Int32Array(p.count), acc: THREE.Vector3[] = [];
-  for (let i = 0; i < p.count; i++) {
-    const k = `${Math.round(p.getX(i) * 2e4)},${Math.round(p.getY(i) * 2e4)},${Math.round(p.getZ(i) * 2e4)}`;
-    let n = map.get(k);
-    if (n === undefined) { n = acc.length; map.set(k, n); acc.push(new THREE.Vector3()); }
-    id[i] = n;
-  }
+  const { W: id, n: count } = welded(p.array), acc = Array.from({ length: count }, () => new THREE.Vector3());
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   for (let i = 0; i < idx.count; i += 3) {
     const [i0, i1, i2] = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)];

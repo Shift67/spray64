@@ -106,6 +106,10 @@ export const tuning = {
   // ---------- 改車：螺絲 ----------
   /** 一顆螺絲要轉幾圈。調高：轉比較久；調低：兩下就好。 */
   screwTurns: 3,
+  /** 玻璃、車燈要按住幾秒才推得出來。調高：更費力；調低：一碰就掉。 */
+  pushSeconds: 0.5,
+  /** 裝回去時，手指離洞口多近就自己吸上去（px）。調高：更好裝；調低：要對得更準。 */
+  snapPx: 64,
   /** 起子離螺絲多近（px）會卡進去。調高：隨便放都對得準；調低：要對很準，容易滑掉。 */
   screwSnap: 26,
   /** 卡進去之後手指能離多遠（px）。調高：畫多大圈都行；調低：圈畫太大就滑掉。 */
@@ -170,6 +174,8 @@ export const tuning = {
   evenCurve: 1.2,
   /** 兩色混濁的面積全滿時扣幾分。調高：混色很傷；調低：不太影響。 */
   muddyPenalty: 60,
+  /** 漆沒乾就去摸，每個指紋扣幾分。調高：更怕手癢；調低：不太影響。 */
+  printPenalty: 3,
   /** 每道垂流扣幾分。調高：流一點就很傷；調低：垂流不太影響。 */
   dripPenalty: 4,
   /** 整台都是橘皮時扣幾分。調高：噴太遠很傷；調低：不太影響。 */
@@ -215,9 +221,9 @@ export const ranges: Record<TuningKey, [number, number, number]> = {
   maxFilm: [1.5, 6, 0.1], seeThrough: [0.2, 1.2, 0.05], fullGloss: [0.3, 1.5, 0.05], dryTime: [1, 20, 0.5], wetGloss: [0.02, 0.3, 0.01], dryGloss: [0.02, 0.5, 0.01], wetDeepen: [0, 0.6, 0.02], leveling: [0, 40, 1], peelStart: [10, 25, 1], peelBump: [0, 5, 0.1],
   sagAt: [1, 4, 0.1], clearHeavy: [0.1, 1.5, 0.05], sagWarn: [0.8, 4, 0.05], dripChance: [0, 5, 0.05], dripGap: [0.02, 0.4, 0.01], dripSpeed: [0.02, 1.5, 0.02], dripAccel: [0.1, 6, 0.1], dripLength: [0.03, 1, 0.01], dripSize: [0.008, 0.05, 0.001], dripBump: [0, 8, 0.1],
   boothWidth: [0.5, 1.2, 0.02], zoomMax: [1, 6, 0.1], zoomFine: [0, 1, 0.05], moveSeconds: [0.2, 2, 0.05], whirlSeconds: [0.3, 2, 0.05], homeSpin: [0, 60, 1], peelDrag: [0.3, 3, 0.1],
-  screwTurns: [1, 8, 0.5], screwSnap: [8, 60, 1], screwReach: [50, 300, 5], sawLength: [2, 25, 0.5], sawFollow: [0, 1.5, 0.02], sawWander: [0, 0.3, 0.01], sawSafe: [0, 120, 2], sawStub: [0, 0.02, 0.0005], sandRate: [0.002, 0.05, 0.001], sandSize: [0.02, 0.15, 0.005], puttyRate: [0.004, 0.08, 0.002], archRate: [0.05, 1, 0.01], archGrow: [0, 0.03, 0.001],
+  screwTurns: [1, 8, 0.5], pushSeconds: [0.1, 1.5, 0.05], snapPx: [20, 140, 2], screwSnap: [8, 60, 1], screwReach: [50, 300, 5], sawLength: [2, 25, 0.5], sawFollow: [0, 1.5, 0.02], sawWander: [0, 0.3, 0.01], sawSafe: [0, 120, 2], sawStub: [0, 0.02, 0.0005], sandRate: [0.002, 0.05, 0.001], sandSize: [0.02, 0.15, 0.005], puttyRate: [0.004, 0.08, 0.002], archRate: [0.05, 1, 0.01], archGrow: [0, 0.03, 0.001],
   glueRate: [0.2, 3, 0.05], glueMin: [0, 1, 0.05], glueMax: [0.8, 3, 0.05], pressSeconds: [0.3, 5, 0.1], wheelCoast: [0.5, 8, 0.1], wheelRub: [0.05, 1, 0.01], washer: [0.005, 0.05, 0.001],
-  coverFrom: [0, 0.9, 0.01], coverFull: [0.5, 1, 0.01], tooThin: [0.2, 1, 0.05], tooThick: [1, 3, 0.05], evenFrom: [0, 0.8, 0.01], evenFull: [0.3, 1, 0.01], evenCurve: [0.5, 4, 0.1], dripPenalty: [0, 10, 0.5], peelPenalty: [0, 40, 1], muddyPenalty: [0, 200, 5], cutBad: [0.05, 3, 0.05], hazeBad: [0.1, 6, 0.1], spinSeconds: [1, 10, 0.5],
+  coverFrom: [0, 0.9, 0.01], coverFull: [0.5, 1, 0.01], tooThin: [0.2, 1, 0.05], tooThick: [1, 3, 0.05], evenFrom: [0, 0.8, 0.01], evenFull: [0.3, 1, 0.01], evenCurve: [0.5, 4, 0.1], printPenalty: [0, 10, 0.5], dripPenalty: [0, 10, 0.5], peelPenalty: [0, 40, 1], muddyPenalty: [0, 200, 5], cutBad: [0.05, 3, 0.05], hazeBad: [0.1, 6, 0.1], spinSeconds: [1, 10, 0.5],
   carWidth: [0.4, 1, 0.01], zoomFollow: [0, 1, 0.05], carRaise: [-0.2, 0.25, 0.01], blur: [0, 2, 0.05], focusRange: [0.2, 3, 0.05],
   lamp: [0, 250, 1], fill: [0, 3, 0.05], reflection: [0, 2, 0.05], exposure: [0.3, 2, 0.05],
 };

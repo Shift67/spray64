@@ -51,7 +51,7 @@ export const KITS: Record<string, AeroKit> = {
 };
 export const freshMod = (car: ModCar | null): ModSave => ({
   step: 'hub', did: { wheels: false, wing: false, kit: false }, lamps: false, screws: [0, 0], open: false, axles: ['stock', 'stock'], washers: false, rims: null, arch: 0,
-  wing: car?.wing ?? null, pos: [0, 0], pick: null, glue: [0, 0], cut: 0, off: 0, field: '', slips: 0, spill: 0, kits: { front: null, rear: null, skirt: null }, fault: null,
+  wing: car?.wing ?? null, pos: [0, 0], pick: null, glue: [0, 0], cut: 0, off: 0, field: '', slips: 0, spill: 0, kits: { front: null, rear: null, skirt: null }, fault: null, pop: [], goal: '', test: false,
 });
 /** 公厘：1:64 的車長約 65mm */
 export const mm = (v: number) => v * 32.7;

@@ -1,6 +1,9 @@
 import type * as THREE from 'three';
 import type { V3, Wheels } from '../cars/kit';
-import type { Rim } from '../cars/kit';
+import type { Insert, Rim } from '../cars/kit';
+
+/** 從車殼裡面推出來的零件：中心、朝外的方向、多大（車身座標） */
+export interface Plug { group: THREE.Group; at: THREE.Vector3; out: THREE.Vector3; size: THREE.Vector3 }
 
 export type KitSlot = 'front' | 'rear' | 'skirt';
 /** 可以拆的車要多給的東西。座標都是車身座標（輪胎踩地的那一面是 y = -0.3） */
@@ -24,4 +27,12 @@ export interface ModCar {
   ray(from: V3, dir: V3): V3 | null; sill: number;
   /** 底盤最低的地方（不算輪子） */
   low: number;
+  /** 噴漆前要拆下來的玻璃、車燈、座艙 */
+  inserts: Partial<Record<Insert, Plug>>;
+  /** 空車殼插在握把上時，從裡面頂住的夾具 */
+  clamp: THREE.Group;
+  /** 車殼的四份網格：完整外形（計算用）、挖過洞的、內壁、洞口的邊。輪拱磨開時要一起變形 */
+  soft: THREE.BufferGeometry[];
+  /** 內壁、洞口的邊：拆開才看得到 */
+  linings: THREE.Mesh[];
 }

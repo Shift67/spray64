@@ -59,6 +59,8 @@ async function boot() {
     const it = item(), key = cur; yield* painter.load(car, isBare(it)); if (key !== cur) return; drips.sync(film.gather()); drips.recolor(film.gather()); drips.dryNow(); drips.count = it.drips; strips.set(it.strips); booth.keep = unpackKeep(it.keep, drips.n);
     for (const d of decals.splice(0)) d.dispose(); for (const s of it.decals) { const d = new Decal(s); car.body.add(d.mesh); d.lay(drips); decals.push(d); }
   }
+  /** 首頁和拍照看裝好的整台車，噴漆間看拆開的 */
+  const dress = (where: 'show' | 'booth') => { if (view && item()?.mod) { view.where = where; view.sync(item().mod); painter.stale = true; } };
   function prep() { need = true; if (phase === 'bench' && view && item()?.order) { view.deck.update(); item().craft = craftOf(view.car, item().mod, view.deck); pinNote(); } }
   function workFrame() {
     if (need && phase !== 'home' && !(phase === 'bench' && !bench.still)) { need = false; const k = view ? view.shapeKey(item().mod) : cur, now = partsOf(); for (const s of Object.keys(now) as Slot[]) if (now[s] !== parts[s]) { film.wipe(SLOT_UV[s]); saveFilm(); } parts = now; if (`${cur}|${k}` !== loadedShape) { loadedShape = `${cur}|${k}`; job = prepare(); } }
@@ -72,7 +74,7 @@ async function boot() {
   /** 把握把上的車換成這台，漆也換成它的 */
   function mountCar(key: string, { model, paint }: { model: CarModel; paint: Uint8Array | null }) {
     if (car) stage.mount.remove(car.root); car?.root.removeFromParent(); for (const d of decals.splice(0)) d.dispose(); cur = key; car = model; view = mods.get(model) ?? null; shape = shapes.get(infoOf(key).id)!; stage.mount.add(car.root); car.root.visible = true; car.root.position.set(0, -PIVOT_Y, 0); car.root.rotation.set(0, 0, 0);
-    grooves.draw(car); film.clear(); film.setBase(baseOf(item().tint)); drips.reset(); strips.list = item().strips; if (paint) film.import(paint); if (view) { const m = modOf(key, model.mod!); view.sync(m); view.deck.load(m.field); view.deck.bloom = 1; glow.uBloom.value = 1; }
+    grooves.draw(car); film.clear(); film.setBase(baseOf(item().tint)); drips.reset(); strips.list = item().strips; if (paint) film.import(paint); if (view) { const m = modOf(key, model.mod!); view.where = 'show'; view.sync(m); view.deck.load(m.field); view.deck.bloom = 1; glow.uBloom.value = 1; }
     parts = partsOf(); loadedShape = `${cur}|${view ? view.shapeKey(item().mod) : cur}`; need = false; job = prepare(); if (!item().order) save.car = key; painter.stale = true; if (phase === 'home') reframe();
   }
 
@@ -118,7 +120,7 @@ async function boot() {
   /** 右上角的問號：現在這個畫面怎麼玩 */
   function helpNow() { return phase === 'bench' ? helpFor(bench.m.step) : HELP[phase === 'booth' ? booth.topic : phase === 'unbox' ? 'unbox' : phase === 'home' ? 'home' : 'result']; }
   const next = (painted = false) => { const o = order(); return o ? orders.todo(o, cur, painted) : null; };
-  const onStand = () => { stage.bench(false); stage.mount.add(car.root); car.root.visible = true; car.root.position.set(0, -PIVOT_Y, 0); car.root.rotation.set(0, 0, 0); lens.d = 0; painter.stale = true; };
+  const onStand = () => { dress('show'); stage.bench(false); stage.mount.add(car.root); car.root.visible = true; car.root.position.set(0, -PIVOT_Y, 0); car.root.rotation.set(0, 0, 0); lens.d = 0; painter.stale = true; };
 
   // ---------- 首頁 ----------
   let want = '', rest = 9, eager = false; const soon = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
@@ -131,7 +133,7 @@ async function boot() {
   /** 首頁以外的都收起來 */
   function tidy() { painter.up(); ui.hideResult(); ui.dim(false); ui.canLeave(false); ui.noHint(); pages.pin(null, () => {}); glow.uMiss.value = 0; glow.uShine.value = -1; shine = -1; booth.leave(); }
   async function goHome(again: boolean) {
-    if (phase === 'home') return; if (phase === 'bench') { bench.leave(); writeUp(); onStand(); control.pose(tuning.startYaw, tuning.startPitch); } if (phase === 'booth') { tidy(); writeUp(); }
+    if (phase === 'home') return; if (phase === 'bench') { bench.leave(); writeUp(); onStand(); control.pose(tuning.startYaw, tuning.startPitch); } if (phase === 'booth') { tidy(); writeUp(); dress('show'); }
     if (phase === 'unbox') { unbox.leave(); onStand(); } const from = cur, done = phase === 'result'; tidy(); review = null; card = null; save.bench = null; save.room = null; commit(); phase = 'home'; rest = 0; zoom = 1; spot = null; void flushFilm();
     const key = save.items[from] && !save.items[from].order ? from : save.items[save.car] ? save.car : save.shelf[0]; home.show(true); keepsake.show(true); home.select(key); home.ready(); reframe(); want = key;
     if (key !== from) { want = ''; await pick(key); } else turnTo(tuning.startYaw, tuning.startPitch); if (again && done) (from === key ? begin : openMail)();
@@ -145,12 +147,12 @@ async function boot() {
   function pinNote() { const o = order(); pages.pin(o, () => note()); } const order = () => (item()?.order ? save.orders.find((o) => String(o.id) === item().order) ?? null : null);
 
   // ---------- 工作桌 ----------
-  const bench = new Bench({ stage, camera, sound, ring: ui.ring, photo: snapshot, painter, prep, todo: next, saveFilm, useCan: (c) => c === MIX || has(c.id) > 0, paint() { bench.leave(); writeUp(); onStand(); control.pose(tuning.startYaw, 20); toBooth(); }, done: complete });
+  const bench = new Bench({ stage, camera, sound, ring: ui.ring, photo: snapshot, painter, prep, todo: next, saveFilm, mark() { item().prints = (item().prints ?? 0) + 1; saveFilm(); }, useCan: (c) => c === MIX || has(c.id) > 0, paint() { bench.leave(); writeUp(); onStand(); control.pose(tuning.startYaw, 20); toBooth(); }, done: complete });
   function toBench() { phase = 'bench'; save.room = 'bench'; ui.canLeave(true); bench.enter(cur, car, view!, shape.roof); painter.stale = true; pinNote(); for (const d of decals) d.mesh.visible = true; }
 
   // ---------- 噴漆間 ----------
-  const booth = new Booth({ painter, strips, sound, camera, decals, body: () => car.body, roof: () => shape.roof, look(yaw, pitch, at, z) { zoom = z; spot = at; turnTo(yaw, pitch); }, zoomed: () => zoom > 1.12, whole() { zoom = 1; spot = null; booth.fresh(); }, hint: ui.hint, ring: ui.ring, need: (c) => Math.max(0.1, painter.area * (c.kind === 'clear' ? ECONOMY.clearArea : ECONOMY.canArea)), saveFilm, clearFilm() { film.clear(); drips.reset(); strips.set(item().strips); dirtyAt = 0; const key = cur; void queue(() => dropFilm(key)); commit(); }, done: fromBooth, todo: next });
-  function toBooth() { phase = 'booth'; save.bench = cur; save.room = 'booth'; ui.canLeave(true); zoom = 1; spot = null; lens.d = 0; painter.scale = 1; if (car.mod?.lamps) car.mod.lamps.rotation.z = 0; need = true; booth.enter(item()); if (!move) turnTo(tuning.startYaw, 20); pinNote(); commit(); }
+  const booth = new Booth({ painter, strips, sound, camera, decals, body: () => car.body, roof: () => shape.roof, look(yaw, pitch, at, z) { zoom = z; spot = at; turnTo(yaw, pitch); }, zoomed: () => zoom > 1.12, whole() { zoom = 1; spot = null; booth.fresh(); }, hint: ui.hint, ring: ui.ring, need: (c) => Math.max(0.1, painter.area * (c.kind === 'clear' ? ECONOMY.clearArea : ECONOMY.canArea)), saveFilm, clearFilm() { film.clear(); drips.reset(); strips.set(item().strips); dirtyAt = 0; const key = cur; void queue(() => dropFilm(key)); commit(); }, apart() { fromBooth(); bench.apart(); }, done: fromBooth, todo: next });
+  function toBooth() { phase = 'booth'; save.bench = cur; save.room = 'booth'; ui.canLeave(true); zoom = 1; spot = null; lens.d = 0; painter.scale = 1; if (car.mod?.lamps) car.mod.lamps.rotation.z = 0; need = true; dress('booth'); booth.enter(item(), !view || item().mod.open); if (!move) turnTo(tuning.startYaw, 20); pinNote(); commit(); }
   function fromBooth() { if (phase !== 'booth') return; booth.leave(); writeUp(); void flushFilm(); ui.noHint(); glow.uMiss.value = 0; if (view) toBench(); else complete(); }
   function back() { if (phase === 'booth' && view) fromBooth(); else void goHome(false); }
   function boothFrame(dt: number) { const z = zoom; painter.scale = 1 / (1 + (z - 1) * tuning.zoomFine); booth.frame(dt, film.ready && !job); glow.uMiss.value += (booth.blink(dt) - glow.uMiss.value) * (1 - Math.exp(-dt * 14)); }

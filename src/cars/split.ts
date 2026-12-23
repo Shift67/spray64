@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { MeshBVH } from 'three-mesh-bvh';
-import { Kit, MAT, type Rim, type V3, type Wheels } from './kit';
+import { HOLE, Kit, MAT, type Insert, type Rim, type V3, type Wheels } from './kit';
+import { Prism, bite, geoOf, openEdges, soupOf, thicken, welded } from './cut';
 import type { CarModel } from '../carModel';
 import type { KitSlot, ModCar } from '../mod/car';
 
@@ -15,6 +16,29 @@ export interface Split {
   open?: boolean;
   /** 前後螺絲的 x。沒寫就在兩個輪軸內側：那裡不會被前下巴和套件蓋住 */
   posts?: [number, number];
+}
+/** 鐵殼多厚 */
+const SKIN = 0.02;
+/** 把實心的車殼挖空：窗洞、燈洞、座艙底下的開口，再補上內壁和洞口的厚度 */
+function hollow(k: Kit, whole: THREE.BufferGeometry, bvh: MeshBVH) {
+  const s = soupOf(whole), panels = whole.userData.panels as { key: string; from: number; to: number }[], is = (re: RegExp) => { const on = panels.map((p) => re.test(p.key)); return (t: number) => on[t]; }, main = is(/^(body|cabin)-/), down = new THREE.Vector3(0, -0.3, 0), move = (l: THREE.Vector3[]) => l.map((p) => p.clone().add(down)); panels.forEach((p, i) => s.tag.fill(i, p.from, p.to));
+  const { W } = welded(s.P), edges = openEdges(s, W, is(/^body-/)), inner = openEdges(s, W, is(/^cabin-/)); for (const o of k.openings) edges.push(...bite(s, new Prism({ ...o, ring: move(o.ring), skin: move(o.skin) }, HOLE), main));
+  // 座艙底下本來蓋著一片車身上表面，不挖掉的話從車窗看進去是一塊平板
+  const cab = panels.filter((p) => p.key.startsWith('cabin'));
+  if (cab.length) {
+    const ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, -1, 0)), over = (x: number, z: number) => { ray.origin.set(x, 2, z); const h = bvh.raycastFirst(ray, THREE.DoubleSide); return h && cab.some((p) => h.faceIndex! >= p.from && h.faceIndex! < p.to) ? h.point.y : null; };
+    let a = 9, b = -9; for (let x = -1; x <= 1; x += 0.01) if (over(x, 0) !== null) { a = Math.min(a, x); b = Math.max(b, x); } const mid = (a + b) / 2, ring: THREE.Vector3[] = [];
+    for (let i = 0; i < 72; i++) { const t = (i / 72) * Math.PI * 2, dx = Math.cos(t), dz = -Math.sin(t); let r = 0; while (r < 1 && over(mid + dx * (r + 0.04), dz * (r + 0.04)) !== null) r += 0.04; let lo = r, hi = r + 0.04; for (let j = 0; j < 9; j++) { const m = (lo + hi) / 2; if (over(mid + dx * m, dz * m) !== null) lo = m; else hi = m; } ring.push(new THREE.Vector3(mid + dx * lo, 0, dz * lo)); }
+    inner.push(...bite(s, new Prism({ ins: '', ring, skin: ring, out: new THREE.Vector3(0, 1, 0) }, 0.022), is(/^body-top$/), false));
+  }
+  return { cut: geoOf(s), ...thicken(s, edges, inner, main, SKIN) };
+}
+/** 空車殼插在握把上用的夾具：一根桿子，前後兩塊軟墊從裡面頂住 */
+function clampOf(cut: THREE.BufferGeometry) {
+  const g = new THREE.Group(), P = cut.attributes.position, I = cut.index!, up = (x: number) => { let y = 9; for (let t = 0; t < I.count; t += 3) { const a = I.getX(t), b = I.getX(t + 1), c = I.getX(t + 2), ax = P.getX(a), bx = P.getX(b), cx = P.getX(c); if (Math.min(ax, bx, cx) > x || Math.max(ax, bx, cx) < x) continue; const az = P.getZ(a), bz = P.getZ(b), cz = P.getZ(c), d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz), u = ((bz - cz) * (x - cx) + (cx - bx) * -cz) / d, v = ((cz - az) * (x - cx) + (ax - cx) * -cz) / d; if (d && u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6) y = Math.min(y, u * P.getY(a) + v * P.getY(b) + (1 - u - v) * P.getY(c)); } return (y > 8 ? 0.1 : y) - SKIN - 0.004; }, A = -0.62, B = 0.5, a = up(A), b = up(B), y = Math.min(a, b) - 0.07, put = (m: THREE.Material, q: THREE.BufferGeometry, x: number, h: number) => { const o = new THREE.Mesh(q, m); o.position.set(x, h, 0); g.add(o); };
+  put(MAT.steel, new THREE.LatheGeometry([[0.052, 0], [0.066, 0], [0.066, 0.05], [0.03, 0.07], [0.026, y + 0.27]].map(([r, h]) => new THREE.Vector2(r, h)), 32), 0, -0.27); put(MAT.gun, new RoundedBoxGeometry(B - A + 0.06, 0.03, 0.06, 2, 0.006), (A + B) / 2, y);
+  for (const [x, h] of [[A, a], [B, b]]) { put(MAT.gun, new THREE.CylinderGeometry(0.014, 0.014, h - y, 14).translate(0, (h - y) / 2, 0), x, y); put(MAT.rubber, new RoundedBoxGeometry(0.1, 0.022, 0.2, 2, 0.008), x, h - 0.011); }
+  g.name = 'clamp'; g.visible = false; return g;
 }
 /** 把一台車拆成車殼和底盤，補上底板、輪軸座、螺絲。每台車共用同一套拆法 */
 export function moddable(k: Kit, w: Wheels, o: Split): CarModel {
@@ -45,15 +69,18 @@ export function moddable(k: Kit, w: Wheels, o: Split): CarModel {
   }
   p.bitsInto(chassis); const low = new THREE.Box3().setFromObject(chassis).min.y;
 
-  const bvh = new MeshBVH(body.geometry, { indirect: true }), ray = new THREE.Ray();
+  // 噴漆的計算一律用沒挖洞的整片外形（whole），畫面上看到的是挖過洞的
+  const whole = body.geometry, bvh = new MeshBVH(whole, { indirect: true }), ray = new THREE.Ray(), made = hollow(k, whole, bvh), lining = new THREE.Mesh(made.lining, MAT.inner), rim = new THREE.Mesh(made.rim, new THREE.MeshBasicMaterial() as THREE.Material), clamp = clampOf(made.cut);
+  body.geometry = made.cut; body.userData.whole = whole; rim.userData.wear = true; lining.name = rim.name = 'trim'; shell.add(lining, rim, clamp); for (const o of [lining, rim, clamp]) o.traverse((q) => { q.userData.ghost = true; });
+  const inserts: ModCar['inserts'] = {}; for (const g of shell.children) if (g.userData.insert) { const id = g.userData.insert as Insert, out = new THREE.Vector3(), box = new THREE.Box3().setFromObject(g); for (const q of k.openings) if (q.ins === id) out.add(new Prism(q, HOLE).n); if (out.lengthSq() < 0.1) out.set(0, 1, 0); inserts[id] = { group: g as THREE.Group, at: box.getCenter(new THREE.Vector3()), out: out.normalize(), size: box.getSize(new THREE.Vector3()) }; }
   const cast = (from: V3, dir: V3): V3 | null => { ray.origin.set(...from); ray.direction.set(...dir).normalize(); const h = bvh.raycastFirst(ray, THREE.DoubleSide); return h ? [h.point.x, h.point.y, h.point.z] : null; };
   const top: ModCar['top'] = (x, q) => {
     ray.origin.set(x, 2, q); ray.direction.set(0, -1, 0); const h = bvh.raycastFirst(ray, THREE.DoubleSide); if (!h) return null;
-    const { position: P, normal: N, uv: U } = body.geometry.attributes, { a, b: e, c: f } = h.face!, w3 = new THREE.Vector3(), v = [a, e, f].map((i) => new THREE.Vector3().fromBufferAttribute(P, i)); if (!THREE.Triangle.getBarycoord(h.point, v[0], v[1], v[2], w3)) return null;
+    const { position: P, normal: N, uv: U } = whole.attributes, { a, b: e, c: f } = h.face!, w3 = new THREE.Vector3(), v = [a, e, f].map((i) => new THREE.Vector3().fromBufferAttribute(P, i)); if (!THREE.Triangle.getBarycoord(h.point, v[0], v[1], v[2], w3)) return null;
     const n = THREE.Triangle.getInterpolatedAttribute(N as THREE.BufferAttribute, a, e, f, w3, new THREE.Vector3()).normalize(), t = THREE.Triangle.getInterpolatedAttribute(U as THREE.BufferAttribute, a, e, f, w3, new THREE.Vector2()); return { p: [h.point.x, h.point.y, h.point.z], n: [n.x, n.y, n.z], uv: [t.x, t.y] };
   };
   const [x0, x1, z, mx] = o.deck; let last = 0; const at = (x: number, q: number): V3 => { const p = cast([x, 2, q], [0, -1, 0]); if (p) last = p[1]; return [x, p?.[1] ?? last, q]; };
-  const mod: ModCar = { shell, chassis, lamps: null, lampUp: 0, screws, wheels: { ...w, y: w.y - 0.3 }, stock: { rim: o.rim, w: o.tyre, knobs: !!o.knobs }, side, deck: { x0, x1, z, at, mount: at(mx, 0) }, wing: o.wing ?? null, pieces, ray: cast, top, sill: o.sill - 0.3, low };
+  const mod: ModCar = { shell, chassis, lamps: null, lampUp: 0, screws, wheels: { ...w, y: w.y - 0.3 }, stock: { rim: o.rim, w: o.tyre, knobs: !!o.knobs }, side, deck: { x0, x1, z, at, mount: at(mx, 0) }, wing: o.wing ?? null, pieces, ray: cast, top, sill: o.sill - 0.3, low, inserts, clamp, soft: [whole, made.cut, made.lining, made.rim], linings: [lining, rim] };
   return { ...model, mod };
 }
 

@@ -98,13 +98,13 @@ export class Film {
       ...PASS,
       uniforms: {
         ...gun, ...this.base, tState: { value: null }, tColor: { value: null }, tFinIn: { value: null }, tMask: { value: this.mask.texture }, tDrip: { value: this.dripRt.texture }, uDrip: { value: false }, uPalette: { value: PALETTE }, uPeel: { value: 0 }, uKind: { value: 0 }, uSheen: { value: 1 }, uSeal: { value: 0 },
-        uDry: { value: 0 }, uLevel: { value: 0 }, uTake: { value: 1 }, uMax: { value: 4 }, uFill: { value: 0 }, uRubN: { value: 0 }, uRub: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uRubMuch: { value: 0 }, uWipe: { value: new THREE.Vector4() },
+        uDry: { value: 0 }, uLevel: { value: 0 }, uTake: { value: 1 }, uMax: { value: 4 }, uFill: { value: 0 }, uRubN: { value: 0 }, uRub: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uRubMuch: { value: 0 }, uPress: { value: 0 }, uWipe: { value: new THREE.Vector4() },
       },
       fragmentShader: /* glsl */ `
         precision highp float; precision highp sampler2D;
         layout(location = 0) out vec4 oState; layout(location = 1) out vec4 oColor; layout(location = 2) out vec4 oFin;
         uniform sampler2D tState, tColor, tFinIn, tMask, tDrip; uniform bool uDrip; uniform vec4 uPalette[${PALETTE.length}]; uniform float uPeel, uSheen, uSeal; uniform int uKind;
-        uniform float uDry, uMax, uLevel, uTake, uFill; uniform vec4 uPaint, uLo, uHi; uniform float uSplit, uGrip; uniform int uRubN; uniform vec4 uRub[8]; uniform float uRubMuch; uniform vec4 uWipe;
+        uniform float uDry, uMax, uLevel, uTake, uFill; uniform vec4 uPaint, uLo, uHi; uniform float uSplit, uGrip; uniform int uRubN; uniform vec4 uRub[8]; uniform float uRubMuch, uPress; uniform vec4 uWipe;
         ${SPRAY}
         void main(){
           ivec2 at = ivec2(gl_FragCoord.xy); vec4 P = texelFetch(tPos, at, 0);
@@ -147,7 +147,8 @@ export class Film {
           if (add > 0. && uFill <= 0.) fin += (hash(vec2(at) + uSeed * 97.) - .5) / 255.;   // 這張只有 8 位元：每格一點點的量要靠抖動才累積得起來
           if (uRubN > 0) {                                                // 砂紙、鋸子：把漆磨掉
             float w = 0.; for (int i = 0; i < uRubN; i++) { float d = distance(P.xyz, uRub[i].xyz) / uRub[i].w; if (d < 1.) w = max(w, 1. - d * d); }
-            float left = max(0., 1. - w * uRubMuch); st.r *= left; st.a *= left; fin.r *= left; fin.b *= left; fin.a *= left;
+            if (uPress > 0.) { st.a = max(st.a, w * uPress); st.b = max(st.b, w * .8); fin.g *= 1. - w * .85; fin.b *= 1. - w; }   // 指紋：壓出一圈一圈凸起來的霧面
+            else { float left = max(0., 1. - w * uRubMuch); st.r *= left; st.a *= left; fin.r *= left; fin.b *= left; fin.a *= left; }
           }
           if (uDrip && open > .5) {
             vec4 d = texelFetch(tDrip, at, 0); float h = max(d.r, d.b);
@@ -210,9 +211,9 @@ export class Film {
   }
   /** 整台一次上好（膠帶以外），立刻乾。做出廠塗裝、測試用 */
   fill(can: Can, level = 1) { const u = this.sim.uniforms; this.load1(can); u.uCount.value = 0; u.uPeel.value = 0; u.uFill.value = level; this.step(0); u.uFill.value = 0; this.step(tuning.dryTime); }
-  /** 磨掉漆。spots：車身座標加半徑 */
-  rub(spots: THREE.Vector4[], much: number) {
-    const u = this.sim.uniforms; u.uCount.value = 0; u.uRubMuch.value = Math.min(1, much);
+  /** 磨掉漆。spots：車身座標加半徑。press：不磨，改成壓出紋路 */
+  rub(spots: THREE.Vector4[], much: number, press = 0) {
+    const u = this.sim.uniforms; u.uCount.value = 0; u.uRubMuch.value = Math.min(1, much); u.uPress.value = press;
     for (let i = 0; i < spots.length; i += 8) { const part = spots.slice(i, i + 8); part.forEach((s, k) => u.uRub.value[k].copy(s)); u.uRubN.value = part.length; this.step(0); }
     u.uRubN.value = 0;
   }

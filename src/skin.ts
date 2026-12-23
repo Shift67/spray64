@@ -26,10 +26,11 @@ export function skinOf(body: THREE.Mesh, root: THREE.Object3D) {
   const inv = body.matrixWorld.clone().invert(), m = new THREE.Matrix4(), nm = new THREE.Matrix3(), v = new THREE.Vector3(), list = [body];
   root.traverse((o) => { if (o !== body && (o as THREE.Mesh).isMesh && o.userData.coat) list.push(o as THREE.Mesh); });
   let verts = 0, corners = 0;
-  for (const o of list) { const g = o.geometry; verts += g.attributes.position.count; corners += g.index ? g.index.count : g.attributes.position.count; }
+  const geo = (o: THREE.Mesh): THREE.BufferGeometry => o.userData.whole ?? o.geometry; // 挖了窗洞的車殼，用沒挖洞的外形算
+  for (const o of list) { const g = geo(o); verts += g.attributes.position.count; corners += g.index ? g.index.count : g.attributes.position.count; }
   const pos = new Float32Array(verts * 3), nrm = new Float32Array(verts * 3), uv = new Float32Array(verts * 2), idx = new Uint32Array(corners); let at = 0, k = 0;
   for (const o of list) {
-    const { position: P, normal: N, uv: U } = o.geometry.attributes, I = o.geometry.index; m.multiplyMatrices(inv, o.matrixWorld); nm.getNormalMatrix(m);
+    const { position: P, normal: N, uv: U } = geo(o).attributes, I = geo(o).index; m.multiplyMatrices(inv, o.matrixWorld); nm.getNormalMatrix(m);
     for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m).toArray(pos, (at + i) * 3); v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize().toArray(nrm, (at + i) * 3); uv[(at + i) * 2] = U.getX(i); uv[(at + i) * 2 + 1] = U.getY(i); }
     if (I) for (let i = 0; i < I.count; i++) idx[k++] = at + I.getX(i); else for (let i = 0; i < P.count; i++) idx[k++] = at + i;
     if (isLoose(o)) loose.push([at, at + P.count]);

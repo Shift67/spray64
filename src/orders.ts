@@ -86,15 +86,15 @@ export function describe(k: Task) {
   return { paint: `車身噴${name}`, coat: `最後上${name}`, rough: '要有橘皮砂質感（噴遠一點）', decal: `貼水貼「${name}」`, wheels: `輪框換「${name}」`, wing: `尾翼換「${name}」`, nowing: '尾翼拿掉', kit: `裝「${name}」`, fix: '輪子怪怪的，幫我看' }[k.kind];
 }
 /** 這台車接下來該做什麼。go：工作桌上要亮起來的按鈕；can：噴漆間要拿的罐子 */
-export interface Todo { title: string; text: string; tip: string; go: string[]; can?: string; kind?: Task['kind'] }
+export interface Todo { /** 這台還沒做的有哪幾種 */ left: Task['kind'][]; title: string; text: string; tip: string; go: string[]; can?: string; kind?: Task['kind'] }
 const ORDER: Task['kind'][] = ['fix', 'wheels', 'nowing', 'wing', 'kit', 'paint', 'rough', 'decal', 'coat'];
 /** painted：噴漆間裡看到顏色已經噴滿了，還沒寫進存檔 */
 export function todo(o: Order, key: string, painted = false): Todo {
   const car = o.cars.indexOf(key), left = o.tasks.filter((k) => !done(o, k) && !(painted && k.kind === 'paint' && o.cars[k.car] === key)), mine = left.filter((k) => k.car === car).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)), k = mine[0], title = `${o.who}的委託，還剩 ${left.length} 件事`, wing = save.items[key]?.mod?.wing;
-  if (!k) return left.length ? { title, text: '這台好了，換下一台', tip: '點左上角的紙條，選另一台', go: [] } : { title: `${o.who}的委託`, text: '都做好了，可以寄回去', tip: '按「交件」收錢，或再修漂亮一點', go: ['交件'] };
-  const go = { fix: ['撥輪子'], wheels: ['輪框'], nowing: ['鋸尾翼'], wing: [wing ? '鋸尾翼' : '裝尾翼'], kit: ['套件'] }[k.kind as 'fix'] ?? ['噴漆・水貼'];
-  const tip = { fix: '先撥撥看，找出哪裡卡住', wheels: '點「輪框」開始拆', nowing: '點「鋸尾翼」', wing: wing ? '要先鋸掉現在這片，才能黏新的' : '點「裝尾翼」', kit: '點「套件」', paint: '點「噴漆・水貼」', rough: '噴漆時把距離切到「遠」', decal: '點「噴漆・水貼」，再選水貼', coat: '點「噴漆・水貼」，最後噴' }[k.kind];
-  return { title, text: `接下來：${describe(k)}`, tip, go, can: k.kind === 'paint' || k.kind === 'coat' ? k.id : undefined, kind: k.kind };
+  if (!k) return left.length ? { left: [], title, text: '這台好了，換下一台', tip: '點左上角的紙條，選另一台', go: [] } : { left: [], title: `${o.who}的委託`, text: '都做好了，可以寄回去', tip: '按「交件」收錢，或再修漂亮一點', go: ['交件'] };
+  const go = { fix: ['撥輪子'], wheels: ['輪框'], nowing: ['鋸尾翼'], wing: [wing ? '鋸尾翼' : '裝尾翼'], kit: ['套件'], decal: ['水貼'] }[k.kind as 'fix'] ?? ['噴漆'];
+  const tip = { fix: '先撥撥看，找出哪裡卡住', wheels: '點「輪框」開始拆', nowing: '點「鋸尾翼」', wing: wing ? '要先鋸掉現在這片，才能黏新的' : '點「裝尾翼」', kit: '點「套件」', paint: '點「噴漆」，先拆底盤和玻璃', rough: '噴漆時把距離切到「遠」', decal: '點「水貼」', coat: '點「噴漆」，最後噴' }[k.kind];
+  return { left: mine.map((q) => q.kind), title, text: `接下來：${describe(k)}`, tip, go, can: k.kind === 'paint' || k.kind === 'coat' ? k.id : undefined, kind: k.kind };
 }
 export interface Bill { tip: string[]; grade: Grade; score: number; rows: [string, string][]; total: number; quip: string; missed: string[]; money: number }
 const HAPPY = ['我要跟朋友說是我自己改的。', '收到了，我先坐下來冷靜一下。', '完美。我老婆問多少錢，我說你送的。', '這真的是最後一台，下禮拜再寄一台給你。'], FINE = ['可以可以，比我想的好。', '遠看很帥，近看我就不近看了。', '不錯，擺第二排剛好。'], SAD = ['我寄錯人了嗎？', '好，我知道了，我沒有生氣。', '謝謝，我會放在比較暗的地方。'];
