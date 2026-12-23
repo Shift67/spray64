@@ -122,7 +122,7 @@ module.exports = ({ P, ok, info, arg, toBooth, spray, touchUp, face6 }) => {
       if (process.env.SHOT) { await L.ev(() => { mod.touch(2); T.f(130); step(0.05); }); await L.shot(process.env.SHOT + '-t.png'); }
       await L.ev(() => { mod.tap('好了'); mod.calm(); mod.tap('不裝尾翼'); mod.calm(); }); await booth(); const a = await patch(L); if (process.env.SHOT) await L.shot(process.env.SHOT + '-a.png');
       await L.ev(() => { const s = __spray; s.save.parts.mix = 9; s.painter.can = window.mix_; T.fill(0, 1, 0.8, 330); T.f(130); T.fill(0, 1, 0.8, 330); T.f(130); delete s.save.parts.mix; });
-      const b = await patch(L); if (process.env.SHOT) await L.shot(process.env.SHOT + '-b.png'); const keys = Object.keys(a).filter((k) => b[k]), d = keys.map((i) => Math.max(...[0, 1, 2].map((k) => Math.abs(a[i][k] - b[i][k])))).sort((p, q) => p - q), n = d.length; info.diff = { n, half: d[n >> 1], p80: d[Math.floor(n * 0.8)], top: d[n - 1] };
+      const b = await patch(L); if (process.env.SHOT) await L.shot(process.env.SHOT + '-b.png'); const keys = Object.keys(a).filter((k) => b[k] && (tint !== 'panda' || a[k][0] > 90)) /* 雙色車只比白色那半，切口在白色上 */, d = keys.map((i) => Math.max(...[0, 1, 2].map((k) => Math.abs(a[i][k] - b[i][k])))).sort((p, q) => p - q), n = d.length; info.diff = { n, half: d[n >> 1], p80: d[Math.floor(n * 0.8)], top: d[n - 1] };
       if (coat) ok(near.sheen < 0.75 && near.clear > 0.5, `旁邊上過消光金油，調出來也要是消光的：${JSON.stringify(near)}`); else ok(n > 15 && d[n >> 1] <= 3 && d[Math.floor(n * 0.8)] <= 8, `補上去看得出來：${JSON.stringify(info.diff)}`);
     },
   };
