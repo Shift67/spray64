@@ -153,7 +153,7 @@ function makeEnvironment(renderer: THREE.WebGLRenderer) {
   // 冷色補光
   add(new THREE.PlaneGeometry(2.4, 7), glow(0.7, 0.95, 1.4), [12, 3, 5]);
   const pm = new THREE.PMREMGenerator(renderer);
-  const tex = pm.fromScene(s, 0, 0.1, 50, { size: 512 }).texture;
+  const tex = pm.fromScene(s, 0.008, 0.1, 50, { size: 512 }).texture; // 稍微糊一點點：平的引擎蓋會把倒影放大，太利就看得到一格一格
   pm.dispose();
   return tex;
 }

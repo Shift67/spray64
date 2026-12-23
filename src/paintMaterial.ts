@@ -48,6 +48,13 @@ export function paintMaterial(film: Film, more: THREE.MeshPhysicalMaterialParame
       // 漆面高度：漆膜 + 橘皮紋 + 垂流痕跡與圓珠 + 膠帶的厚度
       float coatHeight(vec2 uv){ vec4 f = texture2D(tFilm, uv);
         return f.r * smoothstep(.1, .5, f.r) + f.b * smoothstep(.15, .6, f.r) * uPeelBump * texture2D(tPeel, uv).r + uDripBump * max(f.a, texture2D(tDrip, uv).b) + 1.2 * texture2D(tMask, uv).r; }`);
+    // 車縫的起伏改成看斜角四格再相減：原本只往旁邊看一個像素，放大時亮邊會變成一點一點的
+    s.fragmentShader = s.fragmentShader.replace('#include <bumpmap_pars_fragment>', `#include <bumpmap_pars_fragment>
+      #ifdef USE_BUMPMAP
+      vec2 grooveSlope(){ vec2 a = dFdx(vBumpMapUv), b = dFdy(vBumpMapUv); float e = max(1. / 1024., .5 * max(length(a), length(b)));
+        vec4 h = vec4(texture2D(bumpMap, vBumpMapUv + vec2(e, e)).x, texture2D(bumpMap, vBumpMapUv + vec2(e, -e)).x, texture2D(bumpMap, vBumpMapUv + vec2(-e, e)).x, texture2D(bumpMap, vBumpMapUv - vec2(e, e)).x);
+        vec2 g = vec2(h.x + h.y - h.z - h.w, h.x - h.y + h.z - h.w) * bumpScale / (4. * e); return vec2(dot(g, a), dot(g, b)); }
+      #endif`).replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('dHdxy_fwd()', 'grooveSlope()'));
     put('map_fragment', /* glsl */ `
       ${work ? 'float touched = max(max(vLook.x, vLook.y), max(vLook.z * uBloom, vLook.w)); if (touched < .06) discard;' : ''}
       vec4 film = texture2D(tFilm, vFilm), coat = texture2D(tPaint, vFilm), fin = texture2D(tFin, vFilm), bead = texture2D(tDrip, vFilm);
@@ -77,6 +84,7 @@ export function paintMaterial(film: Film, more: THREE.MeshPhysicalMaterialParame
       { vec2 q = gl_FragCoord.xy / uView; float b = (q.x + (1. - q.y) * .35 - uShine * 1.7 + .15) / .05; if (uShine >= 0.) totalEmissiveRadiance += vec3(.32) * exp(-b * b); }`);
     // 漆膜高低差變成法線起伏；金屬亮粉讓法線微微散開
     put('clearcoat_normal_fragment_maps', /* glsl */ `
+      vec3 lean = normal - nonPerturbedNormal, seam = max(abs(dFdx(lean)), abs(dFdy(lean))); // 縫線旁邊法線轉得很急：亮線比一個像素還細，會斷成一點一點
       {
         vec2 dx = dFdx(vFilm), dy = dFdy(vFilm); float h0 = coatHeight(vFilm), hx = coatHeight(vFilm + dx) - h0, hy = coatHeight(vFilm + dy) - h0;
         vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1) * faceDirection;
@@ -84,8 +92,10 @@ export function paintMaterial(film: Film, more: THREE.MeshPhysicalMaterialParame
         normal = normalize(normal + near * glint * .22 * (vec3(hash3(flake + 7.), hash3(flake + 13.), hash3(flake + 29.)) - .5));
       }`);
     put('lights_physical_fragment', /* glsl */ `
-      material.clearcoat = look.coat * plain;
-      material.clearcoatRoughness = max(.02, look.blur);`);
+      float gap = min(groove.g * 1.25, 1.); // 縫的底部照不到燈
+      material.clearcoat = look.coat * plain * gap; material.specularColor *= gap;
+      float turn = min(max(max(seam.x, seam.y), seam.z), .35);
+      material.clearcoatRoughness = min(max(.02, look.blur) + turn, 1.); material.roughness = min(material.roughness + turn, 1.);`);
   };
   return m;
 }

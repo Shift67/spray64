@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { MeshBVH } from 'three-mesh-bvh';
 import type { CarModel, PartName } from '../carModel';
 import { BODY_ROOM } from '../skin';
 import { Prism, bite, geoOf, soupOf, type Opening, welded } from './cut';
@@ -285,7 +286,9 @@ export class Kit {
   private lines: { key: string; pts: [number, number][]; w: number; close: boolean }[] = [];
   private bits = noBits(); private pieces = new Map<Piece, ReturnType<typeof noBits>>(); private main = this.bits; private fixed = 0; private tag: Insert | null = null;
   /** 車殼上要開的洞：每片玻璃、每顆燈一個 */
-  readonly openings: Opening[] = [];
+  readonly openings: Opening[] = []; private backs: ['glass' | 'lights', Mat][] = [];
+  /** 最後真的要挖的洞，和拿來找擋住什麼的車殼（都已經下移 0.3） */
+  holes: Prism[] = []; bvh: MeshBVH | null = null;
   /** 這段時間加進來的東西都算在這個零件上 */
   as(p: Piece, f: () => void) { let b = this.pieces.get(p); if (!b) this.pieces.set(p, (b = noBits())); this.bits = b; this.stay(f); this.bits = this.main; }
   /** 裡面的燈固定在車殼上，噴漆時不用拆 */
@@ -383,9 +386,7 @@ export class Kit {
     return (g.userData.ins = this.opening(part, m, ring, skin, out));
   }
   private opening(part: 'glass' | 'lights', m: Mat, ring: THREE.Vector3[], skin: THREE.Vector3[], out: V3): Insert {
-    const o: Opening = { ins: '', ring, skin, out: new THREE.Vector3(...out) }, q = new Prism(o, HOLE), ins: Insert = part === 'lights' ? (q.c.x > 0 ? 'head' : 'tail') : Math.abs(q.n.z) > 0.6 ? (q.n.z > 0 ? 'left' : 'right') : q.n.x > 0 ? 'front' : 'rear'; o.ins = ins; this.openings.push(o);
-    const pos: number[] = [], idx: number[] = [], lip = q.mouth(0.0015); lip.forEach(([x, y], i) => { const z = q.sunk(x, y); pos.push(...q.at(x, y, z).toArray(), ...q.at(x, y, z - 0.03).toArray()); const a = i * 2, b = ((i + 1) % lip.length) * 2; idx.push(a, a + 1, b, b, a + 1, b + 1); });
-    const s = new THREE.BufferGeometry(); s.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); s.setIndex(idx); s.computeVertexNormals(); s.userData.ins = ins; this.add(part, m === MAT.glass ? GLASS : m, s); return ins;
+    const o: Opening = { ins: '', ring, skin, out: new THREE.Vector3(...out) }, q = new Prism(o, HOLE), ins: Insert = part === 'lights' ? (q.c.x > 0 ? 'head' : 'tail') : Math.abs(q.n.z) > 0.6 ? (q.n.z > 0 ? 'left' : 'right') : q.n.x > 0 ? 'front' : 'rear'; o.ins = ins; this.openings.push(o); this.backs.push([part, m === MAT.glass ? GLASS : m]); return ins;
   }
   /** 任意四邊形的薄片：四個角照順序給（座標意義由 at 決定），車窗才有尖角和斜邊 */
   pane(part: Trim, m: Mat, at: At, q: [number, number][], out: V3, n = 16, lift = 1, cuts = 24) {
@@ -503,7 +504,6 @@ export class Kit {
   // ---------- 完成 ----------
   /** room：排版用到貼圖的哪個高度，下面留給改裝件；pad：島距，改裝件縮進小格子裡所以要更寬 */
   finish(more: Partial<CarModel> = {}, room = BODY_ROOM, pad = 12 / 1024): CarModel {
-    if (this.openings.length) this.pierce();
     const { charts } = this, { rects, scale } = pack(charts, pad, room); // 島距 12px（規格至少 8px）
     // 合併，接縫處法線焊接
     const pos: number[] = [], uv: number[] = [], index: number[] = [], panels: { key: string; from: number; to: number }[] = [];
@@ -517,9 +517,9 @@ export class Kit {
     shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     shell.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     shell.setIndex(index); shell.userData.panels = panels;
-    weldNormals(shell);
+    weldNormals(shell); easeNormals(shell); if (this.openings.length) this.pierce(shell);
     // 地面 y = 0 → 車身置中
-    shell.translate(0, -0.3, 0);
+    shell.translate(0, -0.3, 0); this.bvh?.refit(); for (const q of this.holes) q.c.y -= 0.3;
     const root = new THREE.Group(), body = new THREE.Mesh(shell, new THREE.MeshStandardMaterial() as THREE.Material);
     body.name = 'body'; root.add(body); this.bitsInto(root);
     return { root, body, grooves: (c2, soft) => this.draw(c2, rects, scale, soft), ...more };
@@ -540,10 +540,16 @@ export class Kit {
     }
     return root;
   }
-  /** 貼在車殼上的黑色飾板，遇到玻璃和車燈的地方一起挖洞 */
-  private pierce() {
-    const all = this.openings.map((o) => new Prism(o, HOLE));
-    for (const [m, geos] of this.main.trim) this.main.trim.set(m, geos.map((g) => { if (!g.userData.flat) return g; const s = soupOf(g), n = s.tris.length; for (const q of all) bite(s, q, () => true); return s.tris.length === n ? g : geoOf(s, false); }).filter((g) => g.index?.count !== 0));
+  /** 決定每個洞口：玻璃被車身、進氣箱蓋住的地方，洞往內讓開。再補玻璃背面的卡榫，貼在車殼上的黑色飾板一起挖洞 */
+  private pierce(shell: THREE.BufferGeometry) {
+    const bvh = (this.bvh = new MeshBVH(shell, { indirect: true })), fam = new Uint8Array(shell.index!.count / 3), ray = new THREE.Ray(); for (const p of shell.userData.panels as { key: string; from: number; to: number }[]) fam.fill(p.key.startsWith('cabin-') ? 2 : p.key.startsWith('body-') ? 1 : 3, p.from, p.to);
+    const all = (this.holes = this.openings.map((o, i) => {
+      const q = new Prism(o, HOLE), see = (x: number, y: number) => { ray.origin.copy(q.at(x, y, q.depth(x, y) + 0.12)); ray.direction.copy(q.n).negate(); const h = bvh.raycastFirst(ray, THREE.DoubleSide); return h && h.distance < 0.17 ? fam[h.faceIndex!] : 0; };
+      const vote = [0, 0, 0, 0]; for (const [x, y] of q.deep) vote[see(x, y)]++; q.home = vote[2] > vote[1] ? 2 : 1; q.clear((x, y) => { const f = see(x, y); return f > 0 && f !== q.home; });
+      const pos: number[] = [], idx: number[] = [], lip = q.mouth(0.0015); lip.forEach(([x, y], j) => { const z = q.sunk(x, y); pos.push(...q.at(x, y, z).toArray(), ...q.at(x, y, z - 0.03).toArray()); const a = j * 2, b = ((j + 1) % lip.length) * 2; idx.push(a, a + 1, b, b, a + 1, b + 1); });
+      const s = new THREE.BufferGeometry(); s.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); s.setIndex(idx); s.computeVertexNormals(); s.userData.ins = o.ins; this.add(...this.backs[i], s); return q;
+    }));
+    for (const [m, geos] of this.main.trim) this.main.trim.set(m, geos.map((g) => { if (!g.userData.flat) return g; const s = soupOf(g), n = s.tris.length; for (const q of all) bite(s, q, () => true, 0.02, 0.5); return s.tris.length === n ? g : geoOf(s, false); }).filter((g) => g.index?.count !== 0));
   }
 
   /** 縫線直接畫在 UV 上 */
@@ -568,8 +574,8 @@ export class Kit {
   }
 }
 
-/** 縫線一筆畫完，或是由寬到窄疊五筆：凹凸用的那張邊緣要柔，斜的縫線反光才不會一格一格 */
-const HARD = [[0, 1]], SOFT = [[3.6, 0.2], [2.6, 0.25], [1.6, 0.33], [0.6, 0.5], [-0.4, 1]];
+/** 縫線一筆畫完，或是由寬到窄疊八筆（每筆一樣深）：凹凸用的那張邊緣要柔，斜的縫線反光才不會一格一格 */
+const HARD = [[0, 1]], SOFT = [...Array(8).keys()].map((i) => [3.6 - i * 0.57, 1 / (8 - i)]);
 /** 圓角矩形的縫線 */
 export function roundRect(a0: number, a1: number, b0: number, b1: number, ra: number, rb: number): [number, number][] {
   const out: [number, number][] = [];
@@ -591,6 +597,18 @@ function weldNormals(g: THREE.BufferGeometry) {
   const n = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) { const v = a.copy(acc[id[i]]).normalize(); n.set([v.x, v.y, v.z], i * 3); }
   g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
+}
+
+/** 法線跟鄰居磨平一點，倒影才不會一塊一塊；轉角超過 18 度的稜線不動 */
+function easeNormals(g: THREE.BufferGeometry, times = 4) {
+  const { W, n } = welded(g.attributes.position.array), own = g.attributes.normal as THREE.BufferAttribute, I = g.index!.array, hard = Math.cos(0.32); let A = new Float32Array(n * 3); for (let i = 0; i < W.length; i++) A.set([own.getX(i), own.getY(i), own.getZ(i)], W[i] * 3);
+  for (let r = 0; r < times; r++) {
+    const B = A.slice(); for (let t = 0; t < I.length; t += 3) for (let k = 0; k < 3; k++) for (const o of [1, 2]) {
+      const a = W[I[t + k]] * 3, b = W[I[t + ((k + o) % 3)]] * 3, d = A[a] * A[b] + A[a + 1] * A[b + 1] + A[a + 2] * A[b + 2]; if (d < hard) continue; const f = ((d - hard) / (1 - hard)) * 0.5; for (let c = 0; c < 3; c++) B[a + c] += A[b + c] * f;
+    }
+    for (let i = 0; i < n; i++) { const l = Math.hypot(B[i * 3], B[i * 3 + 1], B[i * 3 + 2]) || 1; for (let c = 0; c < 3; c++) B[i * 3 + c] /= l; } A = B;
+  }
+  for (let i = 0; i < W.length; i++) own.setXYZ(i, A[W[i] * 3], A[W[i] * 3 + 1], A[W[i] * 3 + 2]);
 }
 
 /** 鎖上去的寬體輪拱（跟車殼一起上漆）：剖面 [半徑, 外凸量]，從鎖點法蘭到輪拱內緣。輪軸以下直直往下，在 foot 的高度切平 */

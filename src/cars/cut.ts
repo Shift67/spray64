@@ -13,16 +13,16 @@ export function geoOf(s: Soup, uv = true) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(s.P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(s.N, 3)); if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(s.U, 2)); g.setIndex(s.tris); return g;
 }
 
-/** 沿著外框往裡面打的一根柱子。inset：洞比玻璃小一圈，玻璃才蓋得住 */
+/** 沿著外框往裡面打的一根柱子。inset：洞比玻璃小一圈，玻璃才蓋得住；home：玻璃長在哪一片殼上，1 車身、2 座艙 */
 export class Prism {
-  readonly c = new V(); readonly n = new V(); readonly u = new V(); readonly v = new V(); planes: [number, number, number][] = []; hull: P2[] = []; inset = 0; private deep: [number, number, number][] = [];
-  constructor(o: Opening, want: number, readonly tol = 0.035) {
+  readonly c = new V(); readonly n = new V(); readonly u = new V(); readonly v = new V(); planes: [number, number, number][] = []; hull: P2[] = []; inset = 0; thin = 0; home = 1; deep: [number, number, number][] = [];
+  constructor(o: Opening, want: number) {
     const { c, n, u, v } = this; for (const p of o.ring) c.add(p); c.divideScalar(o.ring.length);
     o.ring.forEach((p, i) => { const q = o.ring[(i + 1) % o.ring.length]; n.x += (p.y - q.y) * (p.z + q.z); n.y += (p.z - q.z) * (p.x + q.x); n.z += (p.x - q.x) * (p.y + q.y); }); n.normalize(); if (n.dot(o.out) < 0) n.negate();
     u.set(0, 1, 0); if (Math.abs(n.y) > 0.9) u.set(1, 0, 0); u.cross(n).normalize(); v.crossVectors(n, u);
     this.hull = tidy(hullOf(o.ring.map((p) => { const [x, y] = this.flat(p); return [x, y] as P2; }))); this.deep = o.skin.map((p) => this.flat(p));
     const edges = this.hull.map((p, i) => { const q = this.hull[(i + 1) % this.hull.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, a = (q[1] - p[1]) / l, b = -(q[0] - p[0]) / l; return [a, b, a * p[0] + b * p[1]] as [number, number, number]; });
-    const thin = Math.min(...edges.map(([a, b, d]) => d - Math.min(...this.hull.map(([x, y]) => a * x + b * y)))); this.inset = Math.min(want, thin * 0.2);
+    const thin = (this.thin = Math.min(...edges.map(([a, b, d]) => d - Math.min(...this.hull.map(([x, y]) => a * x + b * y))))); this.inset = Math.min(want, thin * 0.2);
     // 玻璃的邊往內凹的地方，洞口跟著往內退，才不會在玻璃和車殼之間留一條縫
     const bow = edges.map(() => 0); for (const p of o.ring) { const [x, y] = this.flat(p); let k = 0, near = 9; edges.forEach(([a, b, d], i) => { const q = d - a * x - b * y; if (q < near) { near = q; k = i; } }); bow[k] = Math.max(bow[k], near); }
     this.planes = edges.map(([a, b, d], i) => [a, b, d - this.inset - Math.min(bow[i], thin * 0.3)]);
@@ -36,6 +36,23 @@ export class Prism {
   /** 內縮之後真正的洞口，逆時針 */
   mouth(more = 0): P2[] { let poly: P2[] = [[-9, -9], [9, -9], [9, 9], [-9, 9]]; for (const [a, b, d] of this.planes) { const out: P2[] = []; poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length], s = a * p[0] + b * p[1] - d + more, t = a * q[0] + b * q[1] - d + more; if (s <= 0) out.push(p); if (s < 0 !== t < 0 && s !== t) { const k = s / (s - t); out.push([p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]); } }); poly = out; } return poly; }
   at(x: number, y: number, z: number) { return this.c.clone().addScaledVector(this.u, x).addScaledVector(this.v, y).addScaledVector(this.n, z); }
+  /** 洞口被別的東西蓋住的那一邊往內讓開。hid：從外面看這一點，擋在前面的是不是別片 */
+  clear(hid: (x: number, y: number) => boolean) {
+    const room = this.thin * 0.45;
+    for (let turn = 0; turn < 6; turn++) {
+      const poly = this.mouth(); let best = -1, least = 9, need = 0;
+      this.planes.forEach(([a, b, d], k) => {
+        const on = poly.filter(([x, y]) => Math.abs(a * x + b * y - d) < 1e-7); if (on.length < 2) return; const [p, r] = on, len = Math.hypot(r[0] - p[0], r[1] - p[1]), n = Math.max(4, Math.ceil(len / 0.012)); let far = 0;
+        for (let j = 0; j <= n; j++) {
+          const t = 0.02 + (0.96 * j) / n, x = p[0] + (r[0] - p[0]) * t, y = p[1] + (r[1] - p[1]) * t, bad = (s: number) => hid(x - a * s, y - b * s); if (!bad(0.0005)) continue;
+          let hi = 0.004; while (hi < room && bad(hi)) hi += 0.004; if (hi >= room) return; // 往這個方向讓不開，換別邊讓
+          let lo = hi - 0.004; for (let q = 0; q < 4; q++) { const m = (lo + hi) / 2; if (bad(m)) lo = m; else hi = m; } far = Math.max(far, hi);
+        }
+        if (far && far * len < least) { least = far * len; best = k; need = far; }
+      });
+      if (best < 0) return; this.planes[best][2] -= need + 0.003;
+    }
+  }
 }
 /** 凸包，逆時針 */
 function hullOf(pts: P2[]) {
@@ -49,8 +66,8 @@ function tidy(h: P2[]) {
 
 /** 兩個頂點編號合成一個數字當鑰匙，比字串快很多 */
 const pair = (a: number, b: number) => (a < b ? a * 4194304 + b : b * 4194304 + a);
-/** 用柱子把網格挖穿。回傳洞口的邊（方向：剩下的板件在左手邊） */
-export function bite(s: Soup, q: Prism, may: (tag: number) => boolean, deep = true): [number, number][] {
+/** 用柱子把網格挖穿。tol：離玻璃多遠的面才算同一層；face：面要多正對著洞。回傳洞口的邊（方向：剩下的板件在左手邊） */
+export function bite(s: Soup, q: Prism, may: (tag: number) => boolean, tol = 0.09, face = 0.2): [number, number][] {
   const { P, N, U, tris, tag } = s, { c, u, v, n, planes } = q, n0 = P.length / 3, X: number[] = new Array(n0), Y: number[] = new Array(n0), Z: number[] = new Array(n0), edges: [number, number][] = [];
   const put = (i: number) => { const x = P[i * 3] - c.x, y = P[i * 3 + 1] - c.y, z = P[i * 3 + 2] - c.z; X[i] = x * u.x + y * u.y + z * u.z; Y[i] = x * v.x + y * v.y + z * v.z; Z[i] = x * n.x + y * n.y + z * n.z; }; for (let i = 0; i < n0; i++) put(i);
   let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const [x, y] of q.hull) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
@@ -67,8 +84,8 @@ export function bite(s: Soup, q: Prism, may: (tag: number) => boolean, deep = tr
     const a = tris[t], b = tris[t + 1], e = tris[t + 2]; // 先用外框篩掉九成九的三角形
     if ((X[a] > x1 && X[b] > x1 && X[e] > x1) || (X[a] < x0 && X[b] < x0 && X[e] < x0) || (Y[a] > y1 && Y[b] > y1 && Y[e] > y1) || (Y[a] < y0 && Y[b] < y0 && Y[e] < y0)) continue;
     const g = tag[t / 3]; if (!may(g)) continue; let far = false; for (let k = 0; k < planes.length && !far; k++) far = off(a, k) >= 0 && off(b, k) >= 0 && off(e, k) >= 0; if (far) continue;
-    const ax = P[a * 3], ay = P[a * 3 + 1], az = P[a * 3 + 2], bx = P[b * 3] - ax, by = P[b * 3 + 1] - ay, bz = P[b * 3 + 2] - az, cx = P[e * 3] - ax, cy = P[e * 3 + 1] - ay, cz = P[e * 3 + 2] - az, nx = by * cz - bz * cy, ny = bz * cx - bx * cz, nz = bx * cy - by * cx; if (nx * n.x + ny * n.y + nz * n.z < 0.2 * Math.hypot(nx, ny, nz)) continue;
-    if (deep && Math.abs((Z[a] + Z[b] + Z[e]) / 3 - q.depth((X[a] + X[b] + X[e]) / 3, (Y[a] + Y[b] + Y[e]) / 3)) > q.tol) continue;
+    const ax = P[a * 3], ay = P[a * 3 + 1], az = P[a * 3 + 2], bx = P[b * 3] - ax, by = P[b * 3 + 1] - ay, bz = P[b * 3 + 2] - az, cx = P[e * 3] - ax, cy = P[e * 3 + 1] - ay, cz = P[e * 3 + 2] - az, nx = by * cz - bz * cy, ny = bz * cx - bx * cz, nz = bx * cy - by * cx; if (nx * n.x + ny * n.y + nz * n.z < face * Math.hypot(nx, ny, nz)) continue;
+    if (tol < 9 && Math.abs((Z[a] + Z[b] + Z[e]) / 3 - q.depth((X[a] + X[b] + X[e]) / 3, (Y[a] + Y[b] + Y[e]) / 3)) > tol) continue;
     // 先看有沒有真的切到
     let poly = [a, b, e], mark = [false, false, false]; const chips: number[][] = [];
     for (let k = 0; k < planes.length && poly.length > 2; k++) {
@@ -112,10 +129,20 @@ export function openEdges(s: Soup, W: Int32Array, may: (tag: number) => boolean)
 
 /** 鐵殼的厚度：內壁（跟外殼同一份頂點編號）和洞口那一圈邊。邊緣的漆色跟著旁邊的車身 */
 export function thicken(s: Soup, edges: [number, number][], hidden: [number, number][], lined: (tag: number) => boolean, t: number) {
-  const n = s.P.length / 3, P = new Float32Array(n * 3), N = new Float32Array(n * 3), tri: number[] = []; for (let i = 0; i < n * 3; i++) { P[i] = s.P[i] - s.N[i] * t; N[i] = -s.N[i]; }
+  const n = s.P.length / 3, P = new Float32Array(n * 3), N = new Float32Array(n * 3), tri: number[] = [], D = calm(s, lined, 10); for (let i = 0; i < n * 3; i++) { P[i] = s.P[i] - D[i] * t; N[i] = -s.N[i]; }
   s.tag.forEach((g, i) => { if (lined(g)) tri.push(s.tris[i * 3], s.tris[i * 3 + 2], s.tris[i * 3 + 1]); });
   const lining = new THREE.BufferGeometry(); lining.setAttribute('position', new THREE.BufferAttribute(P, 3)); lining.setAttribute('normal', new THREE.BufferAttribute(N, 3)); lining.setIndex(tri); const walls = band(s, hidden, P);
   const all = mergeGeometries([lining, walls.deleteAttribute('uv')])!; return { lining: all, rim: band(s, edges, P) };
+}
+/** 每個點往內推的方向，跟鄰居磨平幾次：輪拱唇邊的法線轉得很急，直接推的話內壁會折起來、從外面凸出來 */
+function calm(s: Soup, lined: (tag: number) => boolean, times: number) {
+  const { W, n } = welded(s.P); let A = new Float32Array(n * 3); for (let i = 0; i < W.length; i++) for (let c = 0; c < 3; c++) A[W[i] * 3 + c] = s.N[i * 3 + c];
+  const T: number[] = []; s.tag.forEach((g, i) => { if (lined(g)) for (let k = 0; k < 3; k++) T.push(W[s.tris[i * 3 + k]]); });
+  for (let r = 0; r < times; r++) {
+    const B = A.slice(); for (let i = 0; i < T.length; i += 3) for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) B[T[i + k] * 3 + c] += A[T[i + ((k + 1) % 3)] * 3 + c] + A[T[i + ((k + 2) % 3)] * 3 + c];
+    for (let i = 0; i < n; i++) { const l = Math.hypot(B[i * 3], B[i * 3 + 1], B[i * 3 + 2]) || 1; for (let c = 0; c < 3; c++) B[i * 3 + c] /= l; } A = B;
+  }
+  const out = new Float32Array(W.length * 3); for (let i = 0; i < W.length; i++) for (let c = 0; c < 3; c++) out[i * 3 + c] = A[W[i] * 3 + c]; return out;
 }
 /** 沿著邊緣補上厚度那一圈 */
 function band(s: Soup, edges: [number, number][], P: Float32Array) {

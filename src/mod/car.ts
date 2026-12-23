@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { Prism } from '../cars/cut';
 import type { V3, Wheels } from '../cars/kit';
 import type { Insert, Rim } from '../cars/kit';
 
@@ -35,6 +36,8 @@ export interface ModCar {
   clamp: THREE.Group;
   /** 車殼的四份網格：完整外形（計算用）、挖過洞的、內壁、洞口的邊。輪拱磨開時要一起變形 */
   soft: THREE.BufferGeometry[];
+  /** 挖出來的洞。自動檢查用：開口的邊都要落在洞口的線上 */
+  holes: Prism[];
   /** 內壁、洞口的邊：拆開才看得到 */
   linings: THREE.Mesh[];
 }

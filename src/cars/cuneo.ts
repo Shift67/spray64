@@ -39,7 +39,7 @@ export function buildCuneo() {
     k.win(cab(f), [[-0.24, 0.33], [0.07, 0.29], [-0.08, 0.9], [-0.42, 0.86]], o, 0.09, 30, 24);
     // 肩上的方形進氣箱：前面開口，往後收掉
     k.shell(`scoop${s > 0 ? 'l' : 'r'}`, { lx: 0.18, hy: 0.05, lz: 0.055, r: 0.006, nx: 10, ny: 6, nz: 6, map: (x, y, z) => { const t = (x + 0.18) / 0.36, top = lerp(0.392, 0.474, t); return [x - 0.44 - 0.035 * Math.max(0, y) * t, lerp(0.372, top, y), s * (lerp(0.33, 0.342, t) - 0.055 * Math.max(0, y)) + z * lerp(0.75, 1, t)]; } });
-    const mouth = k.at(s > 0 ? 'scoopl' : 'scoopr', 'front'); k.pane('trim', MAT.black, mouth, [[-0.046, 0.24], [0.046, 0.24], [0.046, 0.9], [-0.046, 0.9]], [1, 0.2, 0], 20, 1, 10); for (const b of [0.42, 0.58, 0.74]) k.pane('trim', MAT.gun, mouth, [[-0.044, b], [0.044, b], [0.044, b + 0.05], [-0.044, b + 0.05]], [1, 0.2, 0], 20, 2, 6);
+    const mouth = k.at(s > 0 ? 'scoopl' : 'scoopr', 'front'); k.pane('trim', MAT.black, mouth, [[-0.046, 0.24], [0.046, 0.24], [0.046, 0.9], [-0.046, 0.9]], [1, 0.2, 0], 20, 1, 10); for (const [b, a] of [[0.42, -0.002], [0.58, -0.009], [0.74, -0.019]]) { const [p, q] = s > 0 ? [a, 0.044] : [-0.044, -a]; k.pane('trim', MAT.gun, mouth, [[p, b], [q, b], [q, b + 0.05], [p, b + 0.05]], [1, 0.2, 0], 20, 2, 6); } // 橫桿只做到座艙旁邊，才不會從車殼穿出來
   }
 
   const F = k.atY('body', 'front'), R = k.atY('body', 'rear'), fo: V3 = [1, 0, 0], ro: V3 = [-1, 0, 0];

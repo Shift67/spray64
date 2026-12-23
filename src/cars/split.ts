@@ -21,17 +21,17 @@ export interface Split {
 const SKIN = 0.02;
 /** 把實心的車殼挖空：窗洞、燈洞、座艙底下的開口，再補上內壁和洞口的厚度 */
 function hollow(k: Kit, whole: THREE.BufferGeometry, bvh: MeshBVH) {
-  const s = soupOf(whole), panels = whole.userData.panels as { key: string; from: number; to: number }[], is = (re: RegExp) => { const on = panels.map((p) => re.test(p.key)); return (t: number) => on[t]; }, main = is(/^(body|cabin)-/), down = new THREE.Vector3(0, -0.3, 0), move = (l: THREE.Vector3[]) => l.map((p) => p.clone().add(down)); panels.forEach((p, i) => s.tag.fill(i, p.from, p.to));
-  const { W } = welded(s.P), edges = openEdges(s, W, is(/^body-/)), inner = openEdges(s, W, is(/^cabin-/)); for (const o of k.openings) edges.push(...bite(s, new Prism({ ...o, ring: move(o.ring), skin: move(o.skin) }, HOLE), main));
+  const s = soupOf(whole), panels = whole.userData.panels as { key: string; from: number; to: number }[], is = (re: RegExp) => { const on = panels.map((p) => re.test(p.key)); return (t: number) => on[t]; }, main = is(/^(body|cabin)-/); panels.forEach((p, i) => s.tag.fill(i, p.from, p.to));
+  const { W } = welded(s.P), edges = openEdges(s, W, is(/^body-/)), inner = openEdges(s, W, is(/^cabin-/)); for (const q of k.holes) edges.push(...bite(s, q, is(q.home === 2 ? /^cabin-/ : /^body-/)));
   // 座艙底下本來蓋著一片車身上表面，不挖掉的話從車窗看進去是一塊平板
-  const cab = panels.filter((p) => p.key.startsWith('cabin'));
+  const cab = panels.filter((p) => p.key.startsWith('cabin')), holes = [...k.holes];
   if (cab.length) {
     const ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, -1, 0)), over = (x: number, z: number) => { ray.origin.set(x, 2, z); const h = bvh.raycastFirst(ray, THREE.DoubleSide); return h && cab.some((p) => h.faceIndex! >= p.from && h.faceIndex! < p.to) ? h.point.y : null; };
     let a = 9, b = -9; for (let x = -1; x <= 1; x += 0.01) if (over(x, 0) !== null) { a = Math.min(a, x); b = Math.max(b, x); } const mid = (a + b) / 2, ring: THREE.Vector3[] = [];
-    for (let i = 0; i < 72; i++) { const t = (i / 72) * Math.PI * 2, dx = Math.cos(t), dz = -Math.sin(t); let r = 0; while (r < 1 && over(mid + dx * (r + 0.04), dz * (r + 0.04)) !== null) r += 0.04; let lo = r, hi = r + 0.04; for (let j = 0; j < 9; j++) { const m = (lo + hi) / 2; if (over(mid + dx * m, dz * m) !== null) lo = m; else hi = m; } ring.push(new THREE.Vector3(mid + dx * lo, 0, dz * lo)); }
-    inner.push(...bite(s, new Prism({ ins: '', ring, skin: ring, out: new THREE.Vector3(0, 1, 0) }, 0.022), is(/^body-top$/), false));
+    let r = 0; for (let i = 0; i < 180; i++) { const t = (i / 180) * Math.PI * 2, dx = Math.cos(t), dz = -Math.sin(t), on = (q: number) => over(mid + dx * q, dz * q) !== null; while (r > 0 && !on(r)) r = Math.max(0, r - 0.03); while (r < 1 && on(r + 0.03)) r += 0.03; let lo = r, hi = r + 0.03; for (let j = 0; j < 8; j++) { const m = (lo + hi) / 2; if (on(m)) lo = m; else hi = m; } ring.push(new THREE.Vector3(mid + dx * lo, 0, dz * lo)); }
+    const q = new Prism({ ins: '', ring, skin: ring, out: new THREE.Vector3(0, 1, 0) }, 0.012); inner.push(...bite(s, q, is(/^body-top$/), 9)); holes.push(q); // 剩下的邊藏在座艙的鐵殼厚度裡
   }
-  return { cut: geoOf(s), ...thicken(s, edges, inner, main, SKIN) };
+  return { cut: geoOf(s), holes, ...thicken(s, edges, inner, main, SKIN) };
 }
 /** 空車殼插在握把上用的夾具：一根桿子，前後兩塊軟墊從裡面頂住 */
 function clampOf(cut: THREE.BufferGeometry) {
@@ -49,7 +49,7 @@ export function moddable(k: Kit, w: Wheels, o: Split): CarModel {
 
   const c = new Kit(), side = w.z - 0.074, y = Math.max(o.sill + 0.026, w.y - 0.028), G = w.arch + 0.006, half = Math.min(o.half - 0.06, w.z), wide = o.half - 0.045;
   // 噴漆的計算一律用沒挖洞的整片外形（whole），畫面上看到的是挖過洞的
-  const whole = body.geometry, bvh = new MeshBVH(whole, { indirect: true }), ray = new THREE.Ray();
+  const whole = body.geometry, bvh = k.bvh ?? new MeshBVH(whole, { indirect: true }), ray = new THREE.Ray();
   /** 底板的前後緣照著車身縮進去，不然會從車頭車尾凸出來 */
   const end = (d: 1 | -1, z: number) => { let x = 0.9; for (const s of [-1, 1]) for (const h of [y, y - 0.024]) { ray.origin.set(d * 2, h - 0.3, s * z); ray.direction.set(-d, 0, 0); const p = bvh.raycastFirst(ray, THREE.DoubleSide); if (p) x = Math.min(x, p.point.x * d - 0.035); } return Math.max(x, (d > 0 ? w.xf : -w.xr) + G + 0.012) * d; }; // 車尾下緣比底板高的時候，射線會從底下穿過去
   const plan = ([[end(1, half * 0.4), half * 0.4], [end(1, half - 0.06), half - 0.06], [w.xf + G, half - 0.01], [w.xf + G, side], [w.xf - G, side], [w.xf - G, wide], [w.xr + G, wide], [w.xr + G, side], [w.xr - G, side], [w.xr - G, half - 0.01], [end(-1, half - 0.05), half - 0.05], [end(-1, half * 0.4), half * 0.4]] as [number, number][]);
@@ -92,7 +92,7 @@ export function moddable(k: Kit, w: Wheels, o: Split): CarModel {
   const [x0, x1, z, mx] = o.deck; let last = 0; const at = (x: number, q: number): V3 => { const p = cast([x, 2, q], [0, -1, 0]); if (p) last = p[1]; return [x, p?.[1] ?? last, q]; };
   // 車尾在這個寬度往前縮了多少：圓屁股的車，尾翼兩端要跟著往前收
   const back = (q: number) => { const y = cast([mx, 2, 0], [0, -1, 0])![1], edge = (s: number) => { for (let x = mx - 0.13; x < mx + 0.05; x += 0.004) { const p = cast([x, 2, s], [0, -1, 0]); if (p && p[1] > y - 0.055) return x; } return mx + 0.05; }; return Math.max(0, edge(q) - edge(0)); };
-  const mod: ModCar = { shell, chassis, lamps: null, lampUp: 0, screws, wheels: { ...w, y: w.y - 0.3 }, stock: { rim: o.rim, w: o.tyre, knobs: !!o.knobs }, side, deck: { x0, x1, z, at, mount: at(mx, 0), back }, wing: o.wing ?? null, tips: rear, pieces, ray: cast, top, sill: o.sill - 0.3, low, inserts, clamp, soft: [whole, made.cut, made.lining, made.rim], linings: [lining, rim] };
+  const mod: ModCar = { shell, chassis, lamps: null, lampUp: 0, screws, wheels: { ...w, y: w.y - 0.3 }, stock: { rim: o.rim, w: o.tyre, knobs: !!o.knobs }, side, deck: { x0, x1, z, at, mount: at(mx, 0), back }, wing: o.wing ?? null, tips: rear, pieces, ray: cast, top, sill: o.sill - 0.3, low, inserts, clamp, soft: [whole, made.cut, made.lining, made.rim], linings: [lining, rim], holes: made.holes };
   return { ...model, mod };
 }
 

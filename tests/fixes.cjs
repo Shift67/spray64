@@ -23,6 +23,21 @@ module.exports = ({ P, ok, info, arg, toBooth, spray, touchUp, face6 }) => {
       // 換輪框順便噴漆：只拆一次
       info.once = await L.ev(() => { mod.calm(); mod.tap('輪框'); let opens = 0; mod.turn(2); mod.lift(); opens++; mod.pull(); mod.calm(); mod.tap('細網'); mod.fit(); const lab = mod.labels(); mod.tap('接著噴漆'); mod.calm(); mod.pop(); let n = 0; while (__spray.state().phase === 'bench' && n++ < 100) bot.f(); const at = __spray.state().phase; T.f(10); T.press('噴好了'); T.f(4); const end = mod.close(2); return { opens, lab, at, end, wheels: __spray.bench.m.axles }; }); ok(info.once.at === 'booth' && info.once.end === 'flick' && info.once.wheels[0] === 'mesh', `換輪框接著噴漆，應該只拆一次、裝好後試轉：${JSON.stringify(info.once)}`);
     },
+    /** 玻璃、車燈的洞：每一段開口的邊，不是落在切割線上，就是板件原本的邊。落在別的地方就是鋸齒 */
+    async holes(L) {
+      await P.arm(L); info.r = {};
+      for (const id of (arg || 'r9,hachi,mochi,tofu,kuma,sanma,mikan,kagami,cuneo').split(',')) {
+        await P.car(L, id); const r = (info.r[id] = await L.ev(() => {
+          const { Vector3, Line3 } = __spray.THREE, m = __spray.car().mod, [whole, made] = m.soft, at = (g, i) => new Vector3().fromBufferAttribute(g.attributes.position, i);
+          const edges = (g) => { const p = g.attributes.position.array, I = g.index.array, key = (i) => [0, 1, 2].map((c) => Math.round(p[i * 3 + c] * 2e4)).join(), all = new Map(); for (let t = 0; t < I.length; t += 3) for (let k = 0; k < 3; k++) { const a = I[t + k], b = I[t + ((k + 1) % 3)], A = key(a), B = key(b); if (A === B) continue; const e = A < B ? A + '|' + B : B + '|' + A, l = all.get(e); l ? l.push(t / 3) : all.set(e, [a, b, t / 3]); } return [...all.values()]; };
+          const panel = (f) => whole.userData.panels.findIndex((q) => f >= q.from && f < q.to), line = new Line3(), near = new Vector3();
+          const seams = edges(whole).filter((e) => e.length === 3 || new Set(e.slice(2).map(panel)).size > 1).map(([a, b]) => [at(whole, a), at(whole, b)]), old = (v) => seams.some(([a, b]) => Math.abs(v.x - a.x) < 0.12 && line.set(a, b).closestPointToPoint(v, true, near).distanceTo(v) < 6e-5);
+          const cut = (a, b) => m.holes.some((q) => { const A = q.flat(a), B = q.flat(b); return q.planes.some(([x, y, d]) => Math.abs(x * A[0] + y * A[1] - d) < 4e-5 && Math.abs(x * B[0] + y * B[1] - d) < 4e-5); });
+          let n = 0, len = 0, sum = 0; for (const e of edges(made)) { if (e.length > 3) continue; const a = at(made, e[0]), b = at(made, e[1]), l = a.distanceTo(b); sum++; if (l < 1e-4 || cut(a, b) || (old(a) && old(b))) continue; n++; len += l; }
+          return { teeth: n, long: +len.toFixed(3), edges: sum, holes: m.holes.length };
+        })); ok(r.edges > 100 && r.holes > 5, `${id} 沒有量到洞口：${JSON.stringify(r)}`); ok(r.teeth === 0, `${id} 洞口有鋸齒：${r.teeth} 段，共長 ${r.long}`);
+      }
+    },
     /** 金油蓋在乾掉的色漆上：正常掃一遍不會流，停在同一點才會。色漆疊色漆也一樣 */
     async clear(L) {
       await P.arm(L); await P.car(L, arg || 'r9', 'zinc'); await toBooth(L); const n = () => L.ev(() => __spray.drips.count), film = () => L.ev(() => { const d = __spray.drips, a = [...d.film].filter((v) => v > 0.3).sort((p, q) => p - q); return a[a.length >> 1]; });

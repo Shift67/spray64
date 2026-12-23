@@ -310,7 +310,8 @@ function unpackKeep(s: string, n: number) { if (!s) return null; const b = atob(
 
 /** 門縫線：一張變暗、一張凹凸（邊緣柔一點）。畫布和貼圖只有一份，換車時重畫 */
 function grooveMaps(renderer: THREE.WebGLRenderer) {
-  const make = (soft: boolean) => { const cv = document.createElement('canvas'); cv.width = cv.height = 1024; const ctx = cv.getContext('2d')!, t = new THREE.CanvasTexture(cv); t.flipY = false; t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy()); return { t, draw(car: CarModel) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 1024, 1024); car.grooves?.(ctx, soft); t.needsUpdate = true; } }; };
+  const make = (soft: boolean) => { const cv = document.createElement('canvas'); cv.width = cv.height = 1024; const ctx = cv.getContext('2d')!, t = new THREE.CanvasTexture(cv); t.flipY = false; t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy()); const pen = (g: CanvasRenderingContext2D, car: CarModel) => { g.fillStyle = '#fff'; g.fillRect(0, 0, 1024, 1024); car.grooves?.(g, soft); };
+    return { t, draw(car: CarModel) { ctx.setTransform(1, 0, 0, 1, 0, 0); if (soft) { const big = document.createElement('canvas'), g = big.getContext('2d')!; big.width = big.height = 2048; g.scale(2, 2); pen(g, car); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(big, 0, 0, 1024, 1024); big.width = big.height = 0; } else pen(ctx, car); t.needsUpdate = true; } }; }; // 凹凸那張畫大一倍再縮小，邊緣才夠平滑
   const line = make(false), dent = make(true); line.t.colorSpace = THREE.SRGBColorSpace;
   return { maps: { map: line.t, bumpMap: dent.t, bumpScale: 1.5 }, draw(car: CarModel) { line.draw(car); dent.draw(car); } };
 }
