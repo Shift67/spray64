@@ -4,7 +4,7 @@ import { tuning } from './tuning';
 
 const D = Math.PI / 180;
 export interface Room { x: number; y: number; w: number; h: number }
-interface Hooks { camera: THREE.PerspectiveCamera; dir: THREE.Vector3; up: THREE.Vector3; shape(): Shape; room(): Room; angles(): { yaw: number; pitch: number } }
+interface Hooks { camera: THREE.PerspectiveCamera; dir: THREE.Vector3; up: THREE.Vector3; /** 空車殼（含尾翼）；只有車身 */ shape(): Shape; body(): Shape; room(): Room; angles(): { yaw: number; pitch: number } }
 
 /** 噴漆間的鏡頭：一進去就拉近，噴到邊緣自己跟著走。只算「看哪裡、多近」，真正擺鏡頭的是 main */
 export class BoothCam {
@@ -46,14 +46,14 @@ export class BoothCam {
   /** 一個 px 等於車上多長 */
   private get unit() { return (2 * Math.tan((this.x.camera.fov * D) / 2) * this.d) / innerHeight; }
   private measure() {
-    const { camera, dir, up } = this.x, s = this.x.shape(), { yaw, pitch } = this.x.angles(), r = (this.r = this.x.room()), W = r.w / innerWidth, H = r.h / innerHeight, fit = (w: number, h: number) => fitCar(s, camera, dir, up, yaw, pitch, w, h).d;
-    this.all = fit((tuning.boothWidth / tuning.carWidth) * W, 1.12 * H); this.near = Math.min(this.all, fit(99, (tuning.boothHeight / 0.74) * H)); if (this.wish) this.zoom = Math.max(1, (this.wish * this.near) / this.all);
+    const { camera, dir, up } = this.x, s = this.x.shape(), { yaw, pitch } = this.x.angles(), r = (this.r = this.x.room()), W = r.w / innerWidth, H = r.h / innerHeight, fit = (w: number, h: number, q = s) => fitCar(q, camera, dir, up, yaw, pitch, w, h).d;
+    this.all = fit((tuning.boothWidth / tuning.carWidth) * W, 1.12 * H); this.near = Math.min(this.all, fit(99, (tuning.boothHeight / 0.74) * H, this.x.body())); if (this.wish) this.zoom = Math.max(1, (this.wish * this.near) / this.all);
     this.d = this.whole ? this.all : this.near / this.zoom; this.rot.makeRotationFromEuler(new THREE.Euler(pitch * D, yaw * D, 0, 'XYZ'));
   }
-  /** 看的地方移一點，但不超出車的範圍 */
+  /** 看的地方移一點，但不超出車的範圍。看整台時固定在正中間 */
   private shift(dx: number, dy: number) {
     const { dir, up } = this.x, s = this.x.shape(), { yaw, pitch } = this.x.angles(), r = this.r, v = this.v.set(this.spot.x, this.spot.y - s.mid, this.spot.z).applyMatrix4(this.rot), e = reachOf(s, dir, up, yaw, pitch, this.d), u = this.unit;
-    const keep = (at: number, lo: number, hi: number, half: number) => { const a = lo + half * 0.84, b = hi - half * 0.84; return a > b ? (lo + hi) / 2 : THREE.MathUtils.clamp(at, a, b); };
+    const m = this.whole ? 1 : 0.84, keep = (at: number, lo: number, hi: number, half: number) => { const a = lo + half * m, b = hi - half * m; return a > b ? (lo + hi) / 2 : THREE.MathUtils.clamp(at, a, b); };
     this.x0 = keep(v.x + dx, e.l, e.r, (r.w / 2) * u); this.y0 = keep(v.dot(up) + dy, e.b, e.t, (r.h / 2) * u);
     if (dx || dy) this.spot.copy(up).multiplyScalar(this.y0).setX(this.x0).applyMatrix4(new THREE.Matrix4().copy(this.rot).invert()).setY(this.spot.y + s.mid);
   }

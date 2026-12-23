@@ -19,6 +19,9 @@ const WIDTHS: [string, number][] = [['細', 0.009], ['中', 0.024], ['粗', 0.05
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
 /** 正在用的這罐剩多少（0..1）、另外還有幾罐沒開 */
 export const fuelOf = (id: string) => { const n = has(id), spare = Math.max(0, Math.ceil(n) - 1); return { left: n - spare, spare }; };
+export const isLow = (id: string) => { const { left, spare } = fuelOf(id); return !spare && left <= 0.2; };
+/** 剩多少，用寫的。噴漆間、商店、倉庫都用這一句 */
+export function fuelText(id: string) { const { left, spare } = fuelOf(id), pc = Math.ceil(left * 100); return pc <= 0 ? '空了' : `剩 ${pc}%${spare ? `・備用 ${spare} 罐` : ''}`; }
 /** 噴漆罐：瓶身裡漆的高度就是剩多少，標籤寫種類 */
 export function canSvg(c: Can, left = 1) {
   const flat = c.kind === 'clear' ? '#2b2f31' : c.hex, light = parseInt(c.hex.slice(1, 3), 16) * 0.3 + parseInt(c.hex.slice(3, 5), 16) * 0.6 + parseInt(c.hex.slice(5, 7), 16) * 0.1 > 140, ink = c.kind === 'clear' ? '#fff' : light ? '#111' : '#fff';
@@ -65,8 +68,8 @@ export class Booth {
   private wait(what: string) { this.waiting = this.x.painter.drips.left > 0 ? what : ''; }
   /** 這罐剩多少：字和瓶子裡的高度一起變 */
   private gauge() {
-    const c = this.x.painter.can, { left, spare } = fuelOf(c.id), pc = Math.ceil(left * 100), low = !spare && left <= 0.2; this.fuel.hidden = this.tool !== 'gun'; if (this.fuel.hidden) return;
-    const text = pc <= 0 ? `${c.name}　空了` : `${c.name}　剩 ${pc}%${spare ? `・備用 ${spare} 罐` : low ? '・這罐快空了' : ''}`; if (this.fuel.textContent !== text) { this.fuel.textContent = text; this.fuel.classList.toggle('low', low); }
+    const c = this.x.painter.can, { left, spare } = fuelOf(c.id), pc = Math.ceil(left * 100), low = isLow(c.id); this.fuel.hidden = this.tool !== 'gun'; if (this.fuel.hidden) return;
+    const text = `${c.name}　${fuelText(c.id)}${low && pc > 0 ? '・這罐快空了' : ''}`; if (this.fuel.textContent !== text) { this.fuel.textContent = text; this.fuel.classList.toggle('low', low); }
     const now = `${c.id} ${pc} ${spare}`, was = this.gauged; if (now === was) return; this.gauged = now;
     if (!this.x.painter.gun && was.startsWith(`${c.id} `) && pc <= 0) { this.fresh(); return; } // 剛好用完：換成「買一罐」
     const b = this.row.querySelector<HTMLElement>(`.can[data-id=${c.id}]`); if (!b) return; const t = document.createElement('template'); t.innerHTML = canSvg(c, left); b.querySelector('svg')?.replaceWith(t.content.firstElementChild!); b.classList.toggle('low', low);
@@ -78,7 +81,7 @@ export class Booth {
   private chip(text: string, on: boolean | null, fn: () => void, cls = 'chip') { const b = el('button', cls, text); if (on !== null) b.setAttribute('aria-pressed', String(on)); b.onclick = fn; return b; }
   private held = 0; private marked = '';
   /** 說一句話。secs：這幾秒內不要被下面的自動建議蓋掉 */
-  private tell(t: string, secs = 0) { if (this.say.textContent !== t) this.say.textContent = t; this.say.hidden = !t; this.held = performance.now() + secs * 1000; }
+  private tell(s: string, secs = 0) { const t = say(s); if (this.say.textContent !== t) this.say.textContent = t; this.say.hidden = !t; this.held = performance.now() + secs * 1000; }
   /** 看現在的狀況，說下一步該做什麼；要按的那顆亮起來 */
   private advise() {
     if (this.tool !== 'gun') { this.glow(''); return; } const { painter } = this.x, { drips } = painter, c = painter.can, pc = (v: number) => `${Math.max(1, Math.round(v * 100))}%`;
@@ -95,7 +98,7 @@ export class Booth {
     if (p < 0.02) { this.tell(`這台大約用 ${this.x.need(c).toFixed(1)} 罐，你有 ${(Math.round(has(c.id) * 10) / 10).toFixed(1)} 罐`); this.glow(''); return; }
     if (w?.kind === 'decal') { this.tell('換水貼，貼上客人要的那張'); this.glow('decal'); return; }
     if (w?.kind === 'rough' && colored > 0.5) { this.tell('客人要砂質感，距離切「遠」再噴一層'); this.glow(''); return; }
-    const part = c.kind === 'primer' ? p : colored; if (part < 0.02) { this.tell('噴滿整台，拖空白處可以轉車'); this.glow(''); return; } if (part < 0.93) { this.tell(`還有 ${pc(1 - part)} 沒噴到，可以按「找漏噴」`); this.glow(''); return; }
+    const part = c.kind === 'primer' ? p : colored; if (part < 0.02) { this.tell('噴滿整台，[轉車]'); this.glow(''); return; } if (part < 0.93) { this.tell(`還有 ${pc(1 - part)} 沒噴到，可以按「找漏噴」`); this.glow(''); return; }
     if (c.kind === 'primer') { this.tell('底漆好了，換一罐色漆'); this.glow(want?.id ?? ''); return; }
     if (s.thin > 0.12) { this.tell(`${pc(s.thin)} 還太薄，再噴一層就飽滿`); this.glow(''); return; }
     this.tell(drips.count ? '噴好了。流漆會扣分，下次薄一點' : '很均勻，可以按「噴好了」'); this.glow('done');
@@ -105,9 +108,9 @@ export class Booth {
   fresh() {
     const { x, tool } = this, was = this.row.scrollLeft, out: HTMLElement[] = []; this.row.className = `row ${tool}`;
     if (tool === 'gun') {
-      if (performance.now() > this.held) this.tell(this.x.closer() && !save.seen.pan ? '按住車身噴，噴到邊緣畫面會跟著走' : say('按車身噴漆，[轉車]'), this.x.painter.gun ? 0 : 1.6); out.push(this.chip(`距離 ${REACH[this.reach][0]}`, null, () => this.setReach((this.reach + 1) % 3)));
+      if (performance.now() > this.held) this.tell(this.x.closer() && !save.seen.pan ? '按住車身噴，噴到邊緣畫面會跟著走' : '按車身噴漆，[轉車]', this.x.painter.gun ? 0 : 1.6); out.push(this.chip(`距離 ${REACH[this.reach][0]}`, null, () => this.setReach((this.reach + 1) % 3)));
       const now = x.painter.can; if (has(now.id) <= 0) { const b = this.chip(`買一罐 $${priceOf(now.id)}`, null, () => { if (!buy(now.id)) { this.tell('錢不夠，先換別罐', 3); return; } commit(); x.sound.ding([2, 4]); x.sound.shake(); this.tell(`買好了，還有 $${save.money}`, 2.5); this.fresh(); }, 'accent'); b.disabled = save.money < priceOf(now.id); out.push(b); }
-      for (const c of this.cans()) { const b = el('button', 'can'), { left, spare } = fuelOf(c.id); b.innerHTML = canSvg(c, left); b.append(el('span', '', c.name)); if (spare) b.append(el('em', '', `×${spare + 1}`)); b.classList.toggle('low', !spare && left <= 0.2); b.dataset.id = c.id; b.classList.toggle('next', c.id === this.marked); b.setAttribute('aria-pressed', String(c === x.painter.can)); b.setAttribute('aria-label', `${c.name}（${c.type}）`); b.onclick = () => this.pick(c); out.push(b); }
+      for (const c of this.cans()) { const b = el('button', 'can'), { left, spare } = fuelOf(c.id); b.innerHTML = canSvg(c, left); b.append(el('span', '', c.name)); if (spare) b.append(el('em', '', `×${spare + 1}`)); b.classList.toggle('low', isLow(c.id)); b.dataset.id = c.id; b.classList.toggle('next', c.id === this.marked); b.setAttribute('aria-pressed', String(c === x.painter.can)); b.setAttribute('aria-label', `${c.name}（${c.type}）`); b.onclick = () => this.pick(c); out.push(b); }
       out.push(this.chip(performance.now() < this.sure ? '真的洗掉？' : '洗掉重噴', null, () => { if (performance.now() < this.sure) { this.sure = 0; x.clearFilm(); this.item.drips = 0; this.item.prints = 0; this.item.painted = false; this.item.keep = ''; this.keep = null; x.sound.rub(0); this.fresh(); } else { this.sure = performance.now() + 3000; this.fresh(); setTimeout(() => { if (this.tool === 'gun' && !this.root.hidden) this.fresh(); }, 3100); } }));
     } else if (tool === 'tape' || tool === 'peel') {
       const n = x.strips.list.length; this.tell(tool === 'peel' ? (n ? `按住膠帶拉開，還剩 ${n} 條` : '膠帶都撕掉了') : n ? '貼住的地方不會上漆，噴完再撕' : '在車上拖一條，貼住不想上漆的地方');
@@ -116,7 +119,7 @@ export class Booth {
       for (const p of PATTERNS) out.push(this.chip(p.name, null, () => { const add = x.strips.pattern(p.id, x.roof()); if (x.strips.list.length + add.length > MAX_STRIPS) { this.tell('膠帶貼滿了，先撕幾條'); return; } this.wider(true); add.forEach((s) => x.strips.add(s)); x.sound.rip(0.6); this.taped(); }));
     } else if (this.decal) {
       const d = this.decal;
-      if (this.pressing) { this.tell(d.left > 0.2 ? '用手指把氣泡壓掉' : '貼好了'); out.push(this.chip('貼好了', null, () => { this.settleDecal(); this.fresh(); }, 'accent')); }
+      if (this.pressing) { this.tell(d.left > 0.2 ? '用[手指]把氣泡壓掉' : '貼好了'); out.push(this.chip('貼好了', null, () => { this.settleDecal(); this.fresh(); }, 'accent')); }
       else { this.tell('拖到要貼的位置'); out.push(this.chip('左轉', null, () => this.turnDecal(1)), this.chip('右轉', null, () => this.turnDecal(-1)), this.chip('大', null, () => this.sizeDecal(1.15)), this.chip('小', null, () => this.sizeDecal(1 / 1.15)), this.chip('不貼了', null, () => { this.dropDecal(); }), this.chip('貼上', null, () => this.stick(), 'accent')); }
     } else {
       const own = Object.keys(DECALS).filter((id) => has(id) > 0); this.tell(own.length ? '挑一張水貼' : '沒有水貼，去商店買'); if (this.x.decals.length) out.push(this.chip('撕掉上一張', null, () => { const d = x.decals.pop()!; d.dispose(); this.item.decals.pop(); commit(); x.sound.rip(0.4); this.fresh(); }));

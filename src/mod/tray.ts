@@ -1,3 +1,4 @@
+import { say } from '../device';
 /** 工作桌下方那排：工具、零件、下一步。直式在下面，手機橫放在右邊 */
 export interface TrayItem { text: string; kind: 'accent' | 'line' | 'part' | 'can'; color?: string; warn?: boolean; run(): void; sub?: string; img?: string; count?: number; on?: boolean; off?: boolean; /** 紙條上接下來要做的，框會亮 */ next?: boolean }
 export type HintKind = 'cw' | 'ccw' | 'up' | 'down' | 'saw' | 'hold' | 'flick' | 'tap' | 'slide';
@@ -6,9 +7,9 @@ export function buildTray() {
   const root = document.getElementById('bench')!, tray = root.querySelector<HTMLElement>('.tray')!, hint = document.getElementById('hint')!, cap = document.getElementById('say')!, line = cap.querySelector('b')!, job = cap.querySelector('small')!, tip = cap.querySelector('em')!, bar = cap.querySelector('i')!;
   return {
     /** 這一步要做什麼，一句話；done 是做到哪（0..1） */
-    say(text: string | null, done = -1) { cap.hidden = !text; if (text && line.textContent !== text) line.textContent = text; bar.parentElement!.hidden = done < 0; bar.style.transform = `scaleX(${Math.max(0, done)})`; },
+    say(s: string | null, done = -1) { const text = s && say(s); cap.hidden = !text; if (text && line.textContent !== text) line.textContent = text; bar.parentElement!.hidden = done < 0; bar.style.transform = `scaleX(${Math.max(0, done)})`; },
     /** 小字：做到第幾步、訣竅 */
-    note(a = '', b = '') { job.textContent = a; tip.textContent = b; },
+    note(a = '', b = '') { job.textContent = a; tip.textContent = say(b); },
     show(v: boolean) { root.hidden = !v; if (!v) cap.hidden = true; if (!v) hint.setAttribute('hidden', ''); },
     set(items: TrayItem[]) {
       tray.replaceChildren(...items.map((it) => {

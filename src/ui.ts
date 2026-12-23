@@ -1,6 +1,7 @@
 import type { Grade } from './review';
 import type { Help } from './guide';
 import { onSave } from './save';
+import { say } from './device';
 /** 成績面板要的字：每一列 [項目, 內容] */
 export interface Report { grade: Grade; quip: string; sub: string; rows: [string, string][]; again: string; other: string; tip?: string[] }
 
@@ -15,7 +16,7 @@ export function buildUi(on: { mute(v: boolean): void; save(): void; again(): voi
   const kept = document.createElement('span'); kept.className = 'kept'; kept.setAttribute('role', 'status'); let lastKept = 0;
   onSave((ok) => { kept.classList.toggle('bad', !ok); if (!ok) { kept.textContent = '這個瀏覽器存不了進度'; return; } if (performance.now() - lastKept < 12000 && kept.textContent === '已存檔') return; lastKept = performance.now(); kept.textContent = '已存檔'; replay(kept); });
   const help = button('?', 'help', () => showHelp()), book = document.getElementById('help') as HTMLDialogElement; help.setAttribute('aria-label', '說明');
-  function showHelp() { const h = on.help(), l = book.querySelector('ol')!, p = book.querySelector('p')!; book.querySelector('h2')!.textContent = h.title; l.replaceChildren(...h.how.map((t) => { const e = document.createElement('li'); e.textContent = t; return e; })); p.textContent = h.score ?? ''; p.hidden = !h.score; book.showModal(); book.scrollTop = 0; }
+  function showHelp() { const h = on.help(), l = book.querySelector('ol')!, p = book.querySelector('p')!; book.querySelector('h2')!.textContent = h.title; l.replaceChildren(...h.how.map(say).filter(Boolean).map((t) => { const e = document.createElement('li'); e.textContent = t; return e; })); p.textContent = say(h.score ?? ''); p.hidden = !h.score; book.showModal(); book.scrollTop = 0; }
   book.querySelector('button')!.onclick = () => book.close(); book.addEventListener('click', (e) => { if (e.target === book) book.close(); }); book.addEventListener('close', () => on.helped());
   top.append(back, kept, help, mute); addEventListener('keydown', (e) => { if (e.key === 'Escape' && !back.hidden && !document.querySelector('dialog[open]')) back.click(); });
   const panel = document.getElementById('result')!, saveB = button('存成品圖', 'accent', on.save), again = button('', 'line', on.again), other = button('', 'line', on.other), acts = document.createElement('div'); acts.className = 'acts'; acts.append(saveB, again, other);

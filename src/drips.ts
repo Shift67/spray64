@@ -185,9 +185,9 @@ export class Drips {
     return out;
   }
   private exposed(p: THREE.Vector3, n: THREE.Vector3, looks: THREE.Vector3[]) {
+    // 正上方緊貼著車窗、黑車頂的就不用再試了，一條射線解決。距離抓寬會誤刪尾燈、輪拱旁邊看得到的點。最薄的貼片只高 0.002，要從更低的地方往上看
+    if (this.solid.raycastFirst(this.sight.set(this.sight.origin.copy(p).addScaledVector(n, 0.001), n), THREE.DoubleSide, 0, 0.007)) return false;
     this.sight.origin.copy(p).addScaledVector(n, 0.002); // 比車窗貼片（0.004）低，壓在窗下的才會被擋住
-    // 正上方緊貼著車窗的就不用再試了，一條射線解決。距離抓寬會誤刪尾燈、輪拱旁邊看得到的點
-    if (this.solid.raycastFirst(this.sight.set(this.sight.origin, n), THREE.DoubleSide, 0, 0.006)) return false;
     const open = (d: THREE.Vector3) => d.dot(n) >= 0.38 && !this.solid.raycastFirst(this.sight.set(this.sight.origin, d), THREE.DoubleSide);
     // 最正對的方向先試，看得到的點幾乎都一次就過
     let best = looks[0];

@@ -52,7 +52,7 @@ async function boot() {
   painter.use = (can, dt) => { if (can === MIX) return 1; const n = has(can.id); if (n <= 0) return 0; give(can.id, -dt / ECONOMY.canSeconds); return n < 0.06 ? (Math.random() < 0.45 + n * 8 ? 1 : 0.05) : 1; };
 
   // ---------- 車 ----------
-  let phase: 'home' | 'bench' | 'booth' | 'unbox' | 'spin' | 'result' = 'home', cur = '', car!: CarModel, view: ModView | null = null, shape!: Shape, bare!: Shape, shownName = ''; const shapes = new Map<string, Shape>(), bares = new Map<string, Shape>(), mods = new Map<CarModel, ModView>(), decals: Decal[] = [], item = () => save.items[cur] as Item;
+  let phase: 'home' | 'bench' | 'booth' | 'unbox' | 'spin' | 'result' = 'home', cur = '', car!: CarModel, view: ModView | null = null, shape!: Shape, bare!: Shape, torso!: Shape, shownName = ''; const shapes = new Map<string, Shape>(), bares = new Map<string, Shape[]>(), mods = new Map<CarModel, ModView>(), decals: Decal[] = [], item = () => save.items[cur] as Item;
   /** 換車、換零件後噴漆資料要算一陣子，拆到每一格做一點；算完才能噴 */
   let job: Iterator<unknown> | null = null, need = false, loadedShape = '', parts: Record<Slot, string> = { wing: '', front: '', rear: '', skirt: '' };
   const partsOf = (): typeof parts => { const m = item()?.mod; return { wing: m?.wing ?? '', front: m?.kits.front ?? '', rear: m?.kits.rear ?? '', skirt: m?.kits.skirt ?? '' }; };
@@ -69,12 +69,12 @@ async function boot() {
     for (const t = performance.now(), budget = phase === 'home' ? 5 : 14; job && performance.now() - t < budget; ) if (job.next().done) { job = null; painter.stale = true; if (phase === 'bench') bench.filmReady(); }
   }
   async function bring(key: string) {
-    const c = infoOf(key), model = await loadCar(c); if (!shapes.has(c.id)) { model.root.updateMatrixWorld(true); if (model.mod) mods.set(model, new ModView(model, skins)); else model.body.material = skins.car; model.body.castShadow = true; model.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.receiveShadow = true; }); if (model.mod) mods.get(model)!.sync(modOf(key, model.mod)); shapes.set(c.id, measure(model.root, model.body)); bares.set(c.id, measure(model.root, model.body, (o) => o === model.mod?.chassis || o === model.mod?.clamp || o.name === 'socket')); }
+    const c = infoOf(key), model = await loadCar(c); if (!shapes.has(c.id)) { model.root.updateMatrixWorld(true); if (model.mod) mods.set(model, new ModView(model, skins)); else model.body.material = skins.car; model.body.castShadow = true; model.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.receiveShadow = true; }); if (model.mod) mods.get(model)!.sync(modOf(key, model.mod)); shapes.set(c.id, measure(model.root, model.body)); bares.set(c.id, [measure(model.root, model.body, (o) => o === model.mod?.chassis || o === model.mod?.clamp || o.name === 'socket'), measure(model.body, model.body)]); }
     return { model, paint: await getFilm(key) };
   }
   /** 把握把上的車換成這台，漆也換成它的 */
   function mountCar(key: string, { model, paint }: { model: CarModel; paint: Uint8Array | null }) {
-    if (car) stage.mount.remove(car.root); car?.root.removeFromParent(); for (const d of decals.splice(0)) d.dispose(); cur = key; car = model; view = mods.get(model) ?? null; shape = shapes.get(infoOf(key).id)!; bare = bares.get(infoOf(key).id)!; stage.mount.add(car.root); car.root.visible = true; car.root.position.set(0, -PIVOT_Y, 0); car.root.rotation.set(0, 0, 0);
+    if (car) stage.mount.remove(car.root); car?.root.removeFromParent(); for (const d of decals.splice(0)) d.dispose(); cur = key; car = model; view = mods.get(model) ?? null; shape = shapes.get(infoOf(key).id)!; [bare, torso] = bares.get(infoOf(key).id)!; stage.mount.add(car.root); car.root.visible = true; car.root.position.set(0, -PIVOT_Y, 0); car.root.rotation.set(0, 0, 0);
     grooves.draw(car); film.clear(); film.setBase(baseOf(item().tint)); drips.reset(); strips.list = item().strips; if (paint) film.import(paint); if (view) { const m = modOf(key, model.mod!); view.where = 'show'; view.sync(m); view.deck.load(m.field); view.deck.bloom = 1; glow.uBloom.value = 1; }
     parts = partsOf(); loadedShape = `${cur}|${view ? view.shapeKey(item().mod) : cur}`; need = false; job = prepare(); if (!item().order) save.car = key; painter.stale = true; if (phase === 'home') reframe();
   }
@@ -93,7 +93,7 @@ async function boot() {
   let dist = 0, refDist = 8, homeDist = 8, room = { x: 0, y: 0, w: innerWidth, h: innerHeight }, settled = false; const tall = () => innerWidth / innerHeight < 0.9;
   /** 鏡頭看著車中心（高 m）往右 x、往上 y 的地方，退 d */
   const lens = { x: 0, y: 0, m: 0, d: 0, raise: 0, shift: 0 }, inside = (r: typeof room, d: number, x = 0, y = 0, m = shape.mid) => ({ x, y, m, d, raise: 0.5 - (r.y + r.h / 2) / innerHeight, shift: 0.5 - (r.x + r.w / 2) / innerWidth });
-  const cam = new BoothCam({ camera, dir: camDir, up: camUp, shape: () => bare, room: () => booth.room(), angles: () => control.angles });
+  const cam = new BoothCam({ camera, dir: camDir, up: camUp, shape: () => bare, body: () => torso, room: () => booth.room(), angles: () => control.angles });
   function lensTo(dt: number) {
     if (phase === 'home') return inside(room, homeDist); const { yaw, pitch } = control.angles;
     if (phase === 'booth') { const q = cam.frame(dt, booth.reaching); return inside(booth.room(), q.d, q.x, q.y, bare.mid); }
