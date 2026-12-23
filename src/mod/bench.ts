@@ -558,8 +558,8 @@ export class Bench {
         drag: (t, dx, _dy, dt) => {
           const s = m(); if (!s.wing) return;
           const v = Math.abs(dx) / this.ref / dt, over = Math.max(0, v - 2.6), was = s.cut, step = (Math.abs(dx) / this.ref / tuning.sawLength) * Math.min(1, 3.2 / Math.max(v, 1e-3));
-          // 鋸片跟著手的高低走；拉太快會自己飄
-          wob = clamp(wob + (Math.random() - 0.5) * over * tuning.sawWander * Math.sqrt(dt), -0.01, 0.01);
+          // 鋸片跟著手的高低走；拉太快會自己飄，但往下最多飄到快碰到漆，不會因為拉太快就鋸進去
+          wob = clamp(wob + (Math.random() - 0.5) * over * tuning.sawWander * Math.sqrt(dt), -tuning.sawStub * 0.8, 0.01);
           // 手抖一點點不算；明顯往下壓才會切到漆
           const off = ref - this.tip(t).y, free = off > 0 ? 24 : tuning.sawSafe, want = clamp((Math.sign(off) * Math.max(0, Math.abs(off) - free) / this.scale) * tuning.sawFollow + wob, -0.026, 0.026); this.tray.say(off < -free ? tx.sawLow : tx.saw, s.cut); s.off += (want - s.off) * (1 - Math.exp(-step * 26));
           s.cut = Math.min(1, s.cut + step); side = clamp(side + dx / this.scale, -0.24, 0.24);

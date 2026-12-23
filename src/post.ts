@@ -33,7 +33,7 @@ export class Post {
   private main = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   private small = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   private blur = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
-  private glass = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  private glass = new THREE.WebGLRenderTarget(1, 1, { colorSpace: THREE.SRGBColorSpace, samples: 4 }); // 用螢幕色階存，暗部夠細，又比浮點省一半記憶體
   private none = new THREE.DataTexture(new Uint8Array(4), 1, 1); private solid = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
   private tri = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
   private quad = new THREE.Scene().add(this.tri);
