@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import pkg from './package.json' with { type: 'json' };
 
@@ -28,9 +28,23 @@ ${read('./src/guide-page.html')}</main>
   },
 });
 
+/** 只有 pages.dev 那版才有的東西：廣告碼、計數、隱私頁、ads.txt、4388 徽章。都放在 pages-dev/，GitHub Pages 那版不會有 */
+const pagesDev = (): Plugin => ({
+  name: 'pages-dev',
+  enforce: 'post',
+  generateBundle: { order: 'post', handler(_, bundle) {
+    if (new URL(SITE).hostname !== 'spray64.pages.dev') return;
+    const head = read('./pages-dev/head.html'), body = read('./pages-dev/body.html');
+    for (const [name, where, add] of [['index.html', '</head>', head], ['index.html', '</body>', body], ['guide.html', '</head>', head]] as const) {
+      const f = bundle[name]; if (f?.type !== 'asset') throw new Error(`沒有 ${name}`); const t = String(f.source), i = t.lastIndexOf(where); if (i < 0) throw new Error(`${name} 沒有 ${where}`); f.source = t.slice(0, i) + add + t.slice(i);
+    }
+    for (const name of readdirSync(new URL('./pages-dev/files', import.meta.url))) this.emitFile({ type: 'asset', fileName: name, source: readFileSync(new URL(`./pages-dev/files/${name}`, import.meta.url)) });
+  } },
+});
+
 export default defineConfig({
   base: './',
-  plugins: [guide()],
+  plugins: [guide(), pagesDev()],
   // 首頁的版本號：改 package.json 的 version 就好
   define: { __VERSION__: JSON.stringify(pkg.version) },
   build: { target: 'es2022', chunkSizeWarningLimit: 1500 },

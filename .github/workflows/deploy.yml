@@ -5,14 +5,17 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  pages: write
-  id-token: write
 concurrency:
   group: pages
   cancel-in-progress: true
 jobs:
+  # GitHub Pages：跟 pages.dev 分開跑，那邊失敗也照樣更新
   deploy:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -29,3 +32,41 @@ jobs:
           path: dist
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # pages.dev：先檢查線上有的新版都有，再部署到現有的專案
+  pages-dev:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          SITE_URL: https://spray64.pages.dev/
+      - name: 檢查線上有的新版都有
+        run: node scripts/check-pages.mjs dist https://spray64.pages.dev
+      - name: 找現有的 Cloudflare 專案
+        id: project
+        run: node scripts/pages-project.mjs spray64.pages.dev >> "$GITHUB_OUTPUT"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: 部署
+        run: npx --yes wrangler@4.177.0 pages deploy dist --project-name="$NAME" --branch="$BRANCH" --commit-hash="$GITHUB_SHA"
+        env:
+          NAME: ${{ steps.project.outputs.name }}
+          BRANCH: ${{ steps.project.outputs.branch }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  same-version:
+    needs: [deploy, pages-dev]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/same-version.mjs https://shift67.github.io/spray64/ https://spray64.pages.dev/

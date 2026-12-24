@@ -4,7 +4,7 @@
 
 - 遊玩：https://shift67.github.io/spray64/ （加 `?debug=1` 開調整面板）
 - 開發：`npm install`、`npm run dev`；推到 `main` 會自動部署
-- 部署到別的網址：`SITE_URL=https://spray64.pages.dev/ npm run build`，產出在 `dist`。不設也能玩，只是分享圖和標準網址會指向 GitHub Pages
+- 推到 `main` 會同時更新 GitHub Pages 和 https://spray64.pages.dev/ 。只有 pages.dev 才有的東西（廣告碼、`ev.js`、隱私頁、`ads.txt`、4388 徽章）放在 `pages-dev/`，要改就改這裡，不要直接改線上。部署前 `scripts/check-pages.mjs` 會檢查線上有的新版都有，少一樣就停
 - 玩法說明：只改 `src/guide-page.html`，遊戲裡的視窗和 `guide.html` 會一起更新
 - 驗收測試：先 `npm run build`，再 `npm test`（自動玩家真的噴完整局，要有全域的 Playwright，全部約 25 分鐘；`npm test -- 1` 只跑第一組）
 - 手感數值：`src/tuning.ts`
