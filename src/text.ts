@@ -134,7 +134,7 @@ const zh = {
     wait: { tape: '貼膠帶', decal: '貼水貼', clear: '上金油' }, dried: (what: string) => `乾了，可以${what}了`,
     /** 噴的時候就看得到分數 */
     marks: (cover: number, even: number, clean: number) => `面積 ${cover}/45　厚度 ${even}/35　乾淨 ${clean}/20`,
-    ready: '準備中', all: '整台', evenOk: '厚度很勻', off: (thin: string, thick: string) => `還沒噴夠 ${thin}・太厚 ${thick}`, runs: (n: number) => `流漆 ${n} 道`,
+    ready: '準備中', all: '整台', evenOk: '厚度很勻', off: (thin: string, thick: string) => [thin !== '0%' ? `沒噴夠 ${thin}` : '', thick !== '0%' ? `太厚 ${thick}` : ''].filter(Boolean).join('・'), runs: (n: number) => `流漆 ${n} 道`,
     /** 噴的當下 */
     now: { empty: '這罐空了', runs: '濕漆太厚了，快移開，不然會流', hot: '太厚了，快移開，不然會流', far: '離太遠，漆面會變粗', move: '手一直動，來回噴', pan: '按住車身噴，噴到邊緣畫面會跟著走', aim: '按車身噴漆，[轉車]' },
     /** 停手的時候：接下來該做什麼 */

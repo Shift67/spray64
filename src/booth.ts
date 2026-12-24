@@ -66,7 +66,7 @@ export class Booth {
   dim(v: boolean) { this.root.classList.toggle('dim', v); }
   private foot: DOMRect | null = null;
   /** 留給車的空位。漆罐攤開的時候照原本的算，車才不會跳 */
-  room() { const f = this.all && this.foot ? this.foot : (this.foot = this.root.querySelector('.foot')!.getBoundingClientRect()), W = size.w, H = size.safe, y = rem(112); if (sideways()) return { x: 64, y: 8, w: Math.max(200, f.left - 72), h: H - 16 }; return f.left > W * 0.4 ? { x: 16, y, w: f.left - 32, h: H - y - 16 } : { x: 0, y, w: W, h: Math.max(200, f.top - y - rem(14)) }; }
+  room() { const f = this.all && this.foot ? this.foot : (this.foot = this.root.querySelector('.foot')!.getBoundingClientRect()), W = size.w, H = size.safe, y = rem(92); if (sideways()) return { x: 64, y: 8, w: Math.max(200, f.left - 72), h: H - 16 }; return f.left > W * 0.4 ? { x: 16, y, w: f.left - 32, h: H - y - 16 } : { x: 0, y, w: W, h: Math.max(200, f.top - y - rem(14)) }; }
   /** 架上的：有剩的、手上這罐、客人要的（用完了可以當場買） */
   private cans() { if (this.x.simple()) return [this.x.painter.can]; const want = this.x.todo()?.can; return CANS.filter((c) => has(c.id) > 0 || c === this.x.painter.can || c.id === want); }
   /** 還濕就先別急：倒數給玩家看 */
