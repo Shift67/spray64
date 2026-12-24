@@ -94,10 +94,10 @@ async function boot() {
   function saveFilm() { dirtyAt = performance.now() + 120; }
   /** 寫漆膜一律排隊：同時寫兩份的話，舊的可能比較晚寫完，把新的蓋掉 */
   const queue = <T>(f: () => Promise<T>) => (storing = storing.then(f).catch((e) => console.error(e)));
-  let writing = 0, hurry = 0; // 還有幾份沒寫完；當場寫過幾次
+  let writing = 0, hurry = 0, rushed = false; // 還有幾份沒寫完；當場寫過幾次
   function flushFilm() { if (!dirtyAt) return storing; dirtyAt = 0; const key = cur, was = hurry; writing++; return queue(async () => { try { const d = await film.export(); return save.items[key] ? await putFilm(key, d, () => was === hurry || key !== cur) : null; } finally { writing--; } }); }
   /** 重新整理、關分頁、切到別的 App：剛噴的還沒寫進去，就當場寫完 */
-  function flushNow() { if ((!dirtyAt && !writing) || !film.ready || job || !save.items[cur]) return; hurry++; putFilmNow(cur, film.exportNow()); dirtyAt = document.hidden ? performance.now() : 0; }
+  function flushNow() { if ((!dirtyAt && !writing) || !film.ready || job || !save.items[cur]) return; hurry++; putFilmNow(cur, film.exportNow()); dirtyAt = 0; rushed = true; }
   /** 收工：把漆面、做工記在車上，計分用 */
   function writeUp() { const it = item(); if (!it) return; if (film.ready && !job && drips.n) { drips.sync(film.gather()); it.keep = packKeep(booth.keep); if (it.painted) { it.drips = drips.count; it.paint = drips.summary(booth.keep, booth.coatOf(it)); } } if (view) { view.deck.update(); it.craft = craftOf(view.car, it.mod, view.deck); } commit(); }
 
@@ -298,7 +298,7 @@ async function boot() {
   });
   const pause = () => { if (phase === 'bench') bench.release(); if (phase === 'booth' && painter.gun) { ui.dim(false); booth.up(); } flushNow(); commit(); };
   addEventListener('pagehide', pause); addEventListener('beforeinstallprompt', (e) => e.preventDefault()); // 不要讓瀏覽器自己跳出「安裝」蓋住按鈕
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); renderer.setAnimationLoop(null); } else if (!sick) { last = performance.now(); renderer.setAnimationLoop(frame); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); renderer.setAnimationLoop(null); } else if (!sick) { if (rushed) { rushed = false; dirtyAt ||= performance.now(); } /* 切回來了：換成壓縮過的那種存法 */ last = performance.now(); renderer.setAnimationLoop(frame); } });
 
   if (debug) {
     const [{ openDebugPanel }, { checkUv }, { MeshBVH }] = await Promise.all([import('./debugPanel'), import('./uvCheck'), import('three-mesh-bvh')]), checked = new Map<CarModel, ReturnType<typeof checkUv>>(), uvOf = () => { let u = checked.get(car); if (!u) checked.set(car, (u = checkUv((car.body.userData.whole as THREE.BufferGeometry | undefined) ?? car.body.geometry))); return u; };

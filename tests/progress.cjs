@@ -31,6 +31,13 @@ module.exports = ({ P, ok, info, arg, toBooth, face6, spray }) => ({
       await L.p.reload(); await L.ready(); const b = await L.ev(async () => { await calm(); return [__spray.state().phase, __spray.drips.progress(), __spray.painter.can.id]; }); (info.r ??= []).push([g, a, b]); ok(a[1] > a[0] + 0.1, '沒噴到'); ok(b[0] === 'booth' && Math.abs(b[1] - a[1]) < 0.02, `放手 ${g} 毫秒後重新整理，漆從 ${a[1]} 變 ${b[1]}`); ok(b[2] === 'navy', `選的顏色變成 ${b[2]}`); await P.arm(L, false); yaw = 180;
     }
   },
+  /** 按著噴的時候重新整理，連續很多次都不能掉漆（只試一兩次抓不到，以前大約四次掉一次） */
+  async refreshMany(L) {
+    await P.arm(L); await P.car(L, 'r9', 'zinc'); await toBooth(L); info.r = []; for (let i = 0; i < 9; i++) {
+      const a = await L.ev((i) => { T.face(i * 70, 12); T.f(3); const was = __spray.drips.progress(), [x0, y0, x1, y1] = T.box(), y = y0 + (y1 - y0) * (0.3 + 0.1 * (i % 5)) + T.lift; T.raw('pointerdown', x0 + 40, y); for (let k = 0; k < 14; k++) { T.raw('pointermove', x0 + 40 + ((x1 - x0 - 80) * k) / 14, y); T.f(); } return [was, __spray.drips.progress()]; }, i);
+      await L.p.reload(); await L.ready(); const b = await L.ev(async () => { await calm(); return __spray.drips.progress(); }); info.r.push([...a, b]); ok(Math.abs(b - a[1]) < 0.02, `第 ${i + 1} 次重新整理，漆從 ${a[1].toFixed(3)} 變 ${b.toFixed(3)}`); await P.arm(L, false);
+    }
+  },
   /** 噴漆圈每一格都跟著手指，鏡頭在動也一樣；左右沒有偏、固定在手指上方 */
   async follow(L) {
     await P.arm(L); await P.car(L, 'r9', 'zinc'); await toBooth(L); const r = await L.ev(() => { const s = __spray, ring = document.getElementById('ring'), at = () => { const m = ring.style.transform.match(/-?[\d.]+/g).map(Number); return [m[0], m[1]]; }, [x0, y0, x1, y1] = T.box(), y = Math.min(T.H * 0.6, (y0 + y1) / 2 + T.lift), xs = [], lo = Math.max(30, x0 + 30), hi = Math.min(T.W - 30, x1 - 30); let worst = 0, sprays = 0; T.raw('pointerdown', (lo + hi) / 2, y); T.f(); for (let i = 0; i < 60; i++) { const x = (lo + hi) / 2 + ((hi - lo) / 2) * Math.sin(i / 5); T.raw('pointermove', x, y); T.f(); if (s.painter.gun) sprays++; const q = at(); worst = Math.max(worst, Math.abs(q[0] - x), Math.abs(q[1] - (y - T.lift))); xs.push(q[0]); } T.raw('pointerup', x0, y); return { worst, sprays, lift: T.lift }; });

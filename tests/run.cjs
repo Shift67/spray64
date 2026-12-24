@@ -1,7 +1,7 @@
 // 自動驗收：npm test，或只跑一組 npm test -- 2。需要全域的 Playwright，網站先用 npm run preview -- --port 4180 開好。一次平行跑四個
 const { spawn } = require('node:child_process'), path = require('node:path');
 const GROUPS = [
-  [['steady', 'phone', 'r9'], ['steady', 'phone', 'cuneo'], ['peel', 'phone', 'hachi'], ['peel', 'wide', 'kagami'], ['peel', 'pad', 'kuma'], ['refreshNow', 'phone', '-1,0'], ['refreshNow', 'phone', '250,1500'], ['follow', 'phone'], ['follow', 'wide'], ['guide', 'phone'], ['guide', 'mini'], ['guide', 'wide']],
+  [['steady', 'phone', 'r9'], ['steady', 'phone', 'cuneo'], ['peel', 'phone', 'hachi'], ['peel', 'wide', 'kagami'], ['peel', 'pad', 'kuma'], ['refreshNow', 'phone', '-1,0'], ['refreshNow', 'phone', '250,1500'], ['refreshMany', 'phone'], ['refreshMany', 'wide'], ['follow', 'phone'], ['follow', 'wide'], ['guide', 'phone'], ['guide', 'mini'], ['guide', 'wide']],
   [['paint', 'phone', 'sanma,near'], ['paint', 'phone', 'r9,sloppy'], ['paint', 'phone', 'mochi,normal'], ['honest', 'phone'], ['tape', 'phone'], ['clear', 'phone', 'r9'], ['dry', 'phone']],
   [['paint', 'phone', 'r9,careful'], ['decal', 'phone'], ['flush', 'phone'], ['resume', 'phone'], ['resume', 'wide', 'gl'], ['pen', 'phone'], ['stick', 'phone', 'kagami'], ['same', 'phone', 'mikan'], ['same', 'phone', 'r9'], ['kits', 'phone', 'r9,hachi,mochi'], ['kits', 'phone', 'tofu,kuma,sanma'], ['kits', 'phone', 'mikan,kagami,cuneo']],
   [['wing', 'phone', 'hachi,0'], ['wing', 'wide', 'r9,2'], ['wing', 'phone', 'kagami,1'], ['rub', 'phone', 'hachi'], ['rub', 'wide', 'kuma'], ['fault', 'phone', 'fluff'], ['fault', 'phone', 'bent'], ['kit', 'phone', 'r9'], ['kit', 'wide', 'cuneo'], ['economy', 'small'], ['shop', 'phone'], ['save', 'phone']],
