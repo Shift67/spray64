@@ -16,7 +16,7 @@ const zh = {
   /** index.html 裡本來就有的字：給螢幕朗讀的說明、按鈕上的字 */
   html: {
     label: { '#view': '桌上的模型車。按住車身拖曳噴漆，拖空白處轉車；改裝時用手指轉螺絲、鋸、磨、上膠', '#home .cars': '選一台車', '#note': '紙條', '#result': '成績' } as Record<string, string>,
-    text: { '#keep-open': '設定', '#help .accent': '知道了' } as Record<string, string>,
+    text: { '#keep-open': '設定', '#help .accent': '知道了', '#home .by': `v${__VERSION__}　by 大鼻子哥布林` } as Record<string, string>,
   },
   /** [放大] 這種字換成什麼：用手指、用滑鼠、用筆 */
   device: {

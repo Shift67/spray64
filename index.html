@@ -53,6 +53,7 @@
   #home { container: home / size; }
   #home.off { opacity: 0; } #home:not(.off) button { pointer-events: auto; }
   #home h1 { margin: 0; font-size: 1.25rem; line-height: 1; font-weight: 700; align-self: flex-start; } #home h1 svg { display: block; width: min(10.5rem, calc(100vw - 14.75rem)); margin-bottom: .625rem; } #home h1 span { letter-spacing: .08em; white-space: nowrap; }
+  .by { margin: .5rem 0 0; font-size: .75rem; line-height: 1.2; color: #b5afa8; white-space: nowrap; }
   .deck { container-type: inline-size; }
   .name { display: flex; align-items: baseline; gap: .625rem; min-height: 2.125rem; white-space: nowrap; } .name b { font-size: 1.375rem; font-size: clamp(1.125rem, (100cqw - 7.8125rem) / 8.4, 1.625rem); line-height: 2.125rem; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .name span { font-size: .9375rem; color: #b5afa8; } .name em { margin-left: auto; font-size: 2.125rem; line-height: 1; font-weight: 800; font-style: normal; color: #E5381B; }
   .cars { display: flex; margin: .625rem 0 .875rem; min-height: 3.5rem; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
@@ -227,10 +228,13 @@
 <button id="pin" hidden></button>
 <div id="bench" hidden><div class="tray"></div></div>
 <main id="home">
+  <header>
   <h1 aria-label="1:64 模型車改裝工坊">
     <svg viewBox="0 0 168 66" fill="#fff" aria-hidden="true"><path d="M14 0H27V60H11V17L0 27V14zM73 0H82.500V37H79V47H82.500V60H73L63 50V10zM85.500 0H103V15H85.500zM85.500 24H95L105 34V50L95 60H85.500V47H91V37H85.500zM112 0H128V30H139.500V45H112zM142.500 0H158.500V60H142.500zM161.500 30H168V45H161.500z"/><path fill="#E5381B" d="M45 9a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM37 43a8 8 0 1 1 16 0c0 5-4.500 5.500-4.500 10V61.500a3.500 3.500 0 0 1-7 0V53c0-4.500-4.500-5-4.500-10z"/></svg>
     <span aria-hidden="true">模型車改裝工坊</span>
   </h1>
+  <p class="by"></p>
+  </header>
   <section class="deck">
     <p class="lead" hidden></p>
     <div class="name" aria-live="polite"><b></b><span></span><em hidden></em></div>
