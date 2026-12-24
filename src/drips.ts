@@ -101,9 +101,13 @@ export class Drips {
 
   // ---------- 進度 ----------
   /** 整台車看起來蓋住了多少（0..1）。貼著膠帶的地方先不算 */
-  progress() { let sum = 0, n = 0; for (let i = 0; i < this.n; i++) if (!this.mask[i]) { n++; sum += opacity(this.film[i]); } return n ? sum / n : 0; }
+  progress() { let sum = 0, n = 0; for (let i = 0; i < this.n; i++) if (!this.spared(i)) { n++; sum += opacity(this.film[i]); } return n ? sum / n : 0; }
+  /** 貼過膠帶、故意留著底色的點。撕掉之後也不算漏噴 */
+  keep: Uint8Array | null = null;
+  /** 這一點不用噴：現在貼著、或之前貼過膠帶，而且底下沒有漆。已經噴好的地方貼上膠帶照樣算，數字才不會倒退 */
+  private spared(i: number) { return !!(this.mask[i] || this.keep?.[i]) && this.film[i] < tuning.tooThin; }
   /** 還露底的點 */
-  bare(i: number) { return !this.mask[i] && this.film[i] < tuning.tooThin * 0.85; }
+  bare(i: number) { return !this.mask[i] && !this.keep?.[i] && this.film[i] < tuning.tooThin * 0.85; }
   /** 從哪個方向看過去，看得到最多沒噴到的地方。回傳車該轉到的角度和那一塊的中心 */
   private told = new Set<number>();
   findMiss() {
@@ -137,7 +141,7 @@ export class Drips {
   /** 讀檔之後：從貼圖上的顏色認出每一點是哪一罐 */
   recolor(d: Float32Array) { for (let i = 0; i < this.n; i++) if (d[i * GATHER] > 0.05) { const o = i * GATHER, q = nearestCan(d[o + 4], d[o + 5], d[o + 6]); this.paint[i] = Math.max(0, q.can); } }
   /** 垂直往車身看的那些點平均多厚：太薄、太厚各佔多少 */
-  spread() { let n = 0, thin = 0, thick = 0; for (let i = 0; i < this.n; i++) if (!this.mask[i]) { n++; if (this.film[i] < tuning.tooThin) thin++; else if (this.film[i] > tuning.tooThick) thick++; } return n ? { thin: thin / n, thick: thick / n } : { thin: 1, thick: 0 }; }
+  spread() { let n = 0, thin = 0, thick = 0; for (let i = 0; i < this.n; i++) if (!this.spared(i)) { n++; if (this.film[i] < tuning.tooThin) thin++; else if (this.film[i] > tuning.tooThick) thick++; } return n ? { thin: thin / n, thick: thick / n } : { thin: 1, thick: 0 }; }
   /** 整台車的漆面摘要，計分用。keep：故意貼膠帶留著底色的點 */
   summary(keep: Uint8Array | null, coat: string) {
     let n = 0, cover = 0, thin = 0, thick = 0, peel = 0, wet = 0, muddy = 0, clear = 0; const mix: Record<string, number> = {}, r = (v: number) => Math.round(v * 1000) / 1000;

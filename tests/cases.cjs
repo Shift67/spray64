@@ -11,6 +11,7 @@ const spray = async (L, views, gap, v) => { for (const [y, q] of views) await L.
 const finish = (L, dry = true) => L.ev(async (dry) => { T.press('噴好了'); await calm(3); let k = 0; while (dry && __spray.drips.left > 0 && k++ < 400) T.f(); mod.shutNow(); mod.tap('完成'); let n = 0; while (__spray.state().phase !== 'result' && n++ < 300) T.f(); const r = __spray.state().review; return { grade: r.grade, score: r.score, rows: r.rows.map((q) => q.join(' ')) }; }, dry);
 
 const CASES = {
+  ...require('./progress.cjs')({ P, ok, info, arg, toBooth, face6, spray }),
   /** 噴一台：sloppy 亂噴、normal 六面各掃一遍就交、careful 看著整台仔細噴、near 拉近了仔細噴 */
   async paint(L) {
     const [car, style] = arg.split(','); await P.arm(L); await P.car(L, car, 'zinc'); await toBooth(L); if (style === 'sloppy') await spray(L, [[-36, 20], [144, 20]], 1.6, 700); else if (style === 'normal') await spray(L, face6, 1.05, 580); else { const views = /kagami|cuneo/.test(car) ? face6.slice(0, 5) : face6; /* 扁車六面都掃，車尾會疊太厚 */ if (style === 'near') for (const [y, q] of views) await L.ev(([y, q]) => T.near(y, q, 0.8, 330), [y, q]); else await spray(L, views, 0.8, 330); await touchUp(L, 8); }

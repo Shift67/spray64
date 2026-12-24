@@ -53,8 +53,10 @@
   #home { container: home / size; }
   #home.off { opacity: 0; } #home:not(.off) button { pointer-events: auto; }
   #home h1 { margin: 0; font-size: 1.25rem; line-height: 1; font-weight: 700; align-self: flex-start; } #home h1 svg { display: block; width: min(10.5rem, calc(100vw - 14.75rem)); margin-bottom: .625rem; } #home h1 span { letter-spacing: .08em; white-space: nowrap; }
-  .by { margin: .5rem 0 0; font-size: .75rem; line-height: 1.2; color: #b5afa8; white-space: nowrap; }
+  .under { display: flex; align-items: center; gap: .75rem; } #home .under .text { margin: 0 0 -.5rem; padding: 0 .5rem; min-height: 2.75rem; font-size: .875rem; text-decoration: underline; text-underline-offset: .25em; }
+  .by { margin: 0; font-size: .75rem; line-height: 1.2; color: #b5afa8; white-space: nowrap; }
   .deck { container-type: inline-size; }
+  @media (max-aspect-ratio: 9/10), (min-height: 384px) { .cars { flex-wrap: wrap; row-gap: .25rem; max-height: 8.25rem; overflow: hidden auto; } .cars button { flex-basis: 3.875rem; } }
   .name { display: flex; align-items: baseline; gap: .625rem; min-height: 2.125rem; white-space: nowrap; } .name b { font-size: 1.375rem; font-size: clamp(1.125rem, (100cqw - 7.8125rem) / 8.4, 1.625rem); line-height: 2.125rem; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .name span { font-size: .9375rem; color: #b5afa8; } .name em { margin-left: auto; font-size: 2.125rem; line-height: 1; font-weight: 800; font-style: normal; color: #E5381B; }
   .cars { display: flex; margin: .625rem 0 .875rem; min-height: 3.5rem; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
   .cars button { flex: 1 0 4.625rem; max-width: 6.875rem; height: 3.5rem; padding: 0 .3125rem .5rem; border: 0; background: none; position: relative; cursor: pointer; display: flex; align-items: flex-end; justify-content: center; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
@@ -100,7 +102,11 @@
   .can { flex: none; width: 3.75rem; padding: .25rem 0 0; border: 0; background: none; position: relative; cursor: pointer; display: flex; flex-direction: column; align-items: center; touch-action: manipulation; } .can svg { width: 2.75rem; height: 4.875rem; transition: transform .15s; } .can span { font-size: .75rem; font-weight: 500; line-height: 1.3; white-space: nowrap; }
   .can em { position: absolute; right: 2px; top: 0; font-size: .75rem; font-style: normal; }
   .can[aria-pressed=true] svg { transform: translateY(-.25rem); } .can[aria-pressed=true]::before { content: ""; position: absolute; left: .25rem; right: .25rem; bottom: -.3125rem; height: 3px; background: #E5381B; }
-  .row.gun { padding: .5rem .75rem .5625rem; }
+  .row.gun { padding: .5rem .75rem .5625rem; } .row [hidden] { display: none; }
+  /* 不用左右滑：漆罐放不下的收進「更多」，膠帶和水貼往下排 */
+  .row.all, .row.tape, .row.peel, .row.decal { flex-wrap: wrap; justify-content: center; max-height: 45vh; overflow: hidden auto; touch-action: pan-y; } :is(.row.all, .row.tape, .row.peel, .row.decal) > :is(:first-child, :last-child) { margin: 0; } .row.peel { padding: 0; } .foot:has(.row.all) { background: rgba(11, 9, 8, .92); }
+  .marks:empty { display: none; } .info .marks { display: block; margin-top: .125rem; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+  .pull { position: absolute; left: 0; top: 0; width: 0; height: 0; } .pull svg { position: absolute; left: -2rem; top: -2rem; width: 10rem; height: 4rem; overflow: visible; } .pull .tap { fill: #E5381B; fill-opacity: .75; animation: beat 1s ease-in-out infinite; transform-origin: 30px 30px; } @keyframes beat { 50% { transform: scale(.72); } }
   .sheet { flex: none; width: 5.75rem; height: 5.25rem; padding: 0 .25rem; border: 0; border-radius: 2px; background: #55514c; position: relative; cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: .375rem; font-size: .8125rem; } .sheet img { max-width: 5rem; max-height: 2.75rem; } .sheet em { position: absolute; right: .3125rem; top: .3125rem; font-style: normal; }
   .tabs { display: flex; justify-content: center; gap: .5rem; padding: .625rem .75rem 0; } .tabs button { flex: 0 1 8.25rem; min-width: 0; padding: 0 .375rem; } .tabs .line { background: #0b0908; }
   .pop { animation: pop .5s cubic-bezier(.2, 1.6, .4, 1); } @keyframes pop { 0% { transform: scale(1); } 35% { transform: scale(1.6); } 100% { transform: scale(1); } }
@@ -111,7 +117,7 @@
   .grade { font-size: 6.5rem; line-height: .8; font-weight: 800; color: #E5381B; }
   .quip { margin: 0; font-size: 1.1875rem; line-height: 1.45; font-weight: 600; text-wrap: balance; } .sub { margin: .375rem 0 0; color: #aaa; font-variant-numeric: tabular-nums; }
   #result dl { margin: 1.25rem 0; } #result dl div { display: flex; justify-content: space-between; padding: .4375rem 0; border-top: 1px solid #333; }
-  #result dt { color: #aaa; } #result dd { margin: 0; font-variant-numeric: tabular-nums; }
+  #result .rule { margin: -.625rem 0 1rem; font-size: .8125rem; color: #aaa; } #result dt { color: #aaa; } #result dd { margin: 0; font-variant-numeric: tabular-nums; }
   .acts { display: flex; gap: .625rem; } .acts button { flex: 1; padding: 0 .375rem; white-space: nowrap; }
   /* 橫式：進度移到左上，成績放右邊，中間整片留給車 */
   @media (min-aspect-ratio: 9/10) {
@@ -127,7 +133,7 @@
     .status { padding: 0 .75rem; gap: .5rem; font-size: .8125rem; }
     #booth .foot { left: auto; top: 3.125rem; width: 19.5rem; padding: 0 env(safe-area-inset-right) .625rem 0; display: flex; flex-direction: column; justify-content: flex-end; } .side .text { padding: 0 .625rem; } .tip { margin-bottom: .25rem; }
     .info { left: calc(4rem + env(safe-area-inset-left)); transform: none; text-align: left; } .info strong { font-size: 2rem; } .runs { right: 20.625rem; top: calc(.75rem + env(safe-area-inset-top)); }
-    #home .go { height: 3rem; } #home h1 svg { width: 8.125rem; margin-bottom: .375rem; } #home h1 { font-size: 1rem; }
+    #home header { display: flex; align-items: center; gap: 1rem; } #home .go { height: 3rem; } #home h1 svg { width: 8.125rem; margin-bottom: .375rem; } #home h1 { font-size: 1rem; }
   }
   @media (min-aspect-ratio: 9/10) and (min-height: 600px) {
     #result { width: 23.75rem; padding: 4.5rem 2rem 2.5rem; } #result dl { margin: 2rem 0; } #result dl div { padding: .4375rem 0; } .grade { font-size: 8.75rem; } .quip { font-size: 1.1875rem; } .head { flex-direction: column; align-items: flex-start; gap: 2rem; }
@@ -176,7 +182,7 @@
   .page nav { display: flex; gap: .375rem; padding: 0 .875rem .625rem; overflow-x: auto; scrollbar-width: none; } .list { flex: 1; overflow-y: auto; padding: 0 .875rem calc(1.25rem + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(auto-fill, minmax(18.75rem, 1fr)); gap: 0 1.75rem; align-content: start; }
   .item { display: flex; align-items: center; gap: .875rem; padding: .5rem 0; border-top: 1px solid #2f2b28; } .txt { flex: 1; min-width: 0; } .txt b { display: block; font-size: 1rem; } .txt small { color: #b5afa8; font-size: .8125rem; } .item .accent { min-width: 4.75rem; padding: 0 .75rem; }
   .pic { width: 5.25rem; height: 4rem; flex: none; display: grid; place-items: center; background: #1c1a19; overflow: hidden; } .pic img { width: 100%; height: 100%; object-fit: cover; } .pic img.flat { width: auto; height: auto; max-width: 4.375rem; max-height: 2.75rem; } .pic:has(.flat) { background: #55514c; } .pic svg { height: 3.625rem; } .pic svg.car { width: 4.75rem; height: auto; fill: #d5d0c8; fill-rule: evenodd; }
-  .list.store { display: block; } .board { margin-bottom: 1.625rem; } .board h3 { margin: 0; padding: .375rem .625rem; background: #3a2c1f; font-size: .875rem; } .things { display: flex; gap: .625rem; overflow-x: auto; align-items: flex-end; padding: .375rem .25rem 0; min-height: 3.75rem; } .thing { flex: none; width: 5.5rem; display: flex; flex-direction: column; align-items: center; font-size: .8125rem; } .thing .pic { background: none; } .thing small { white-space: nowrap; max-width: 5.5rem; overflow: hidden; text-overflow: ellipsis; } .thing em { font-style: normal; color: #b5afa8; font-size: .75rem; } .thing .chip { height: 2.75rem; padding: 0 .5rem; margin: .25rem 0; } .none { color: #8f8a83; margin: auto 0 .5rem; } .txt small + small { display: block; } .thing small.left { color: #b5afa8; font-size: .75rem; max-width: none; } .thing:has(.left) { width: 6.75rem; } .left.low, .txt small.low { color: #ff7a5c; font-weight: 700; } .pic.low { box-shadow: inset 0 -3px #E5381B; }
+  .list.store { display: block; } .board { margin-bottom: 1.625rem; } .board h3 { margin: 0; padding: .375rem .625rem; background: #3a2c1f; font-size: .875rem; } .things { display: flex; gap: .625rem; flex-wrap: wrap; align-items: flex-end; padding: .375rem .25rem 0; min-height: 3.75rem; } .thing { flex: none; width: 5.5rem; display: flex; flex-direction: column; align-items: center; font-size: .8125rem; } .thing .pic { background: none; } .thing small { white-space: nowrap; max-width: 5.5rem; overflow: hidden; text-overflow: ellipsis; } .thing em { font-style: normal; color: #b5afa8; font-size: .75rem; } .thing .chip { height: 2.75rem; padding: 0 .5rem; margin: .25rem 0; } .none { color: #8f8a83; margin: auto 0 .5rem; } .txt small + small { display: block; } .thing small.left { color: #b5afa8; font-size: .75rem; max-width: none; } .thing:has(.left) { width: 6.75rem; } .left.low, .txt small.low { color: #ff7a5c; font-weight: 700; } .pic.low { box-shadow: inset 0 -3px #E5381B; }
   .mailbox { gap: .875rem; } .letter { background: #e6e0cf; color: #16130f; padding: 1rem 1rem .875rem; } .letter h3 { margin: 0; font-size: 1.25rem; } .from { margin: 2px 0 0; color: #5b5346; } .words { margin: .625rem 0; font: 1.1875rem/1.5 "BiauKai", "DFKai-SB", "Kaiti TC", "KaiTi", "PingFang TC", serif; } .letter ul, .paper ul { margin: 0 0 .5rem; padding-left: 1.25rem; } .mat { margin: 0 0 .625rem; font-size: .8125rem; color: #5b5346; } .foot2 { display: flex; align-items: center; justify-content: space-between; font-size: 1.0625rem; }
   #note { box-sizing: border-box; width: min(23.75rem, calc(100vw - 2rem)); max-height: calc(var(--h) - 2rem); overflow-y: auto; padding: 1.375rem 1.25rem 1.125rem; border: 0; border-radius: 0; background: #e6e0cf; color: #16130f; } #note::backdrop { background: rgba(0, 0, 0, .6); } .paper { font: 1.1875rem/1.55 "BiauKai", "DFKai-SB", "Kaiti TC", "KaiTi", "PingFang TC", serif; } .paper h3 { margin: .625rem 0 0; font-size: 1.1875rem; } .paper p { margin: .5rem 0; } .paper .did { text-decoration: line-through; opacity: .5; } .sign { text-align: right; } #note .acts { flex-wrap: wrap; } #note .line { color: #16130f; box-shadow: inset 0 0 0 1px #6b6354; } #note .acts button { flex: 1 1 30%; } #note :focus-visible { outline-color: #16130f; }
 
@@ -208,7 +214,10 @@
   @keyframes go-flick { 0% { transform: translate(-3.75rem, 0); opacity: 0; } 25% { opacity: 1; } 60% { opacity: 1; } 100% { transform: translate(5.625rem, 0); opacity: 0; } }
   @keyframes go-hold { 0%, 100% { transform: translate(-1.375rem, 1.625rem); opacity: .5; } 30%, 75% { transform: translate(-1.375rem, .375rem); opacity: 1; } }
   @keyframes go-round { 0% { transform: translate(-1.375rem, -2.5rem); } 12.5% { transform: translate(.5rem, -1.75rem); } 25% { transform: translate(1.25rem, 2px); } 37.5% { transform: translate(.5rem, 2rem); } 50% { transform: translate(-1.375rem, 2.75rem); } 62.5% { transform: translate(-3.25rem, 2rem); } 75% { transform: translate(-4rem, 2px); } 87.5% { transform: translate(-3.25rem, -1.75rem); } 100% { transform: translate(-1.375rem, -2.5rem); } }
-  @media (prefers-reduced-motion: reduce) { #hint { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { #hint, .pull .tap { animation: none; } }
+  #guide { box-sizing: border-box; width: min(44rem, 100vw); max-width: none; height: var(--h); max-height: none; margin: 0 auto; padding: 0; border: 0; background: #0b0908; color: #fff; overflow: hidden auto; overscroll-behavior: contain; } #guide::backdrop { background: rgba(0, 0, 0, .7); }
+  #guide header { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; padding: calc(.75rem + env(safe-area-inset-top)) 1.25rem .75rem; background: #0b0908; border-bottom: 3px solid #E5381B; } #guide header h1 { margin: 0; font-size: 1.25rem; } #guide .line { padding: 0 1.25rem; }
+/*guide-css*/
   #ring { position: fixed; left: 0; top: 0; width: 6.25rem; height: 6.25rem; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .15s; }
   #ring circle { fill: none; stroke: #fff; stroke-width: 1.25; opacity: .75; vector-effect: non-scaling-stroke; } #ring.hot circle { stroke: #E5381B; stroke-width: 3; opacity: 1; }
   #fatal { margin: 0; font-size: 1rem; font-weight: 600; }
@@ -233,7 +242,7 @@
     <svg viewBox="0 0 168 66" fill="#fff" aria-hidden="true"><path d="M14 0H27V60H11V17L0 27V14zM73 0H82.500V37H79V47H82.500V60H73L63 50V10zM85.500 0H103V15H85.500zM85.500 24H95L105 34V50L95 60H85.500V47H91V37H85.500zM112 0H128V30H139.500V45H112zM142.500 0H158.500V60H142.500zM161.500 30H168V45H161.500z"/><path fill="#E5381B" d="M45 9a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM37 43a8 8 0 1 1 16 0c0 5-4.500 5.500-4.500 10V61.500a3.500 3.500 0 0 1-7 0V53c0-4.500-4.500-5-4.500-10z"/></svg>
     <span aria-hidden="true">模型車改裝工坊</span>
   </h1>
-  <p class="by"></p>
+  <div class="under"><p class="by"></p><button id="guide-open" class="text">玩法說明</button></div>
   </header>
   <section class="deck">
     <p class="lead" hidden></p>
@@ -247,6 +256,9 @@
 <dialog id="keep" aria-labelledby="keep-title"></dialog>
 <dialog id="tell" role="alertdialog"></dialog>
 <dialog id="help" aria-labelledby="help-title"><h2 id="help-title"></h2><ol></ol><p></p><div class="acts"><button class="accent">知道了</button><button class="line"></button></div></dialog>
+<dialog id="guide" aria-labelledby="guide-title"><header><h1 id="guide-title">玩法說明</h1><button class="line shut">關閉</button></header><div class="read">
+<!--guide-->
+</div></dialog>
 <div id="page" class="page" role="dialog" hidden></div>
 <dialog id="note" aria-label="紙條"></dialog>
 <div id="top"></div>

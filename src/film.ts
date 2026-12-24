@@ -315,6 +315,12 @@ export class Film {
     for (let i = 1; i < N; i += 4) out[i] = 0; // 濕度不存，回來就是乾的
     return out;
   }
+  /** 頁面馬上要關掉：等不了非同步，當場讀回來 */
+  exportNow(): Uint8Array {
+    const N = FILM_SIZE ** 2 * 4, out = new Uint8Array(N * 3), rt = (this.packRt ??= target(3, THREE.UnsignedByteType)); this.copy(this.rt[this.cur].textures, rt, 1 / tuning.maxFilm, 0.5);
+    for (let k = 0; k < 3; k++) this.renderer.readRenderTargetPixels(rt, 0, 0, FILM_SIZE, FILM_SIZE, out.subarray(k * N, k * N + N), undefined, k);
+    for (let i = 1; i < N; i += 4) out[i] = 0; return out;
+  }
   import(d: Uint8Array) {
     const N = FILM_SIZE ** 2 * 4; if (d.length !== N * 3) return false;
     const t = [0, 1, 2].map((k) => { const q = new THREE.DataTexture(d.slice(k * N, k * N + N), FILM_SIZE, FILM_SIZE, THREE.RGBAFormat, THREE.UnsignedByteType); q.needsUpdate = true; return q; });

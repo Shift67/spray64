@@ -70,9 +70,11 @@ export interface Save {
   money: number; orders: Order[]; done: number; box: number; seed: number;
   /** 看過的提示 */
   seen: Record<string, number>; setup: number;
+  /** 上次拿著哪一罐漆 */
+  can: string;
 }
 const SLOTS = ['spray64-save-a', 'spray64-save-b'];
-const fresh = (): Save => ({ v: 1, rev: 0, at: 0, car: 'r9', bench: null, room: null, best: {}, mods: {}, parts: {}, cans: {}, items: {}, shelf: [], money: 0, orders: [], done: 0, box: 427, seed: 1, seen: {}, setup: 0 });
+const fresh = (): Save => ({ v: 1, rev: 0, at: 0, car: 'r9', bench: null, room: null, best: {}, mods: {}, parts: {}, cans: {}, items: {}, shelf: [], money: 0, orders: [], done: 0, box: 427, seed: 1, seen: {}, setup: 0, can: '' });
 
 function sum(s: string) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193); return (h >>> 0).toString(36); }
 const seal = (s: Save) => { const j = JSON.stringify(s); return `${sum(j)}|${j}`; };
