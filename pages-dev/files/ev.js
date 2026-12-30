@@ -27,12 +27,14 @@
       }
     } catch (e) { /* 統計失敗不影響遊戲 */ }
   }
+  var __started = false;
   window.__ev = function (name) {
     if (["start", "complete", "replay"].indexOf(name) === -1) return;
+    if (name === "start") { if (__started) return; __started = true; }
     send(name);
   };
   // visit：只在遊戲頁（站根目錄）載入時送一次，與 start 同一工具、同一來源判定，才能算開始遊玩比例。
   // 內容頁（指南、詞彙表、隱私頁等）不送 visit，避免看文章的人混進分母（2026-12-21 Claude 20:05 提醒後修正）。
   var path = location.pathname || "/";
-  if (path === "/" || path === "/index.html") send("visit");
+  if (path === "/" || path === "/index.html" || path === "/Cleaner_Simulator/" || path === "/Cleaner_Simulator/index.html") send("visit");
 })();
