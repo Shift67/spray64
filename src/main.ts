@@ -214,7 +214,7 @@ async function boot() {
     try { const goods = o.bare ? [] : await goodsOf(o); unbox.pack(o, goods, Math.max(0, o.cars.indexOf(key)), from, o.bare ? held() : null); } catch (e) { console.error(e); unbox.leave(); finishOrder(o); } finally { busy = false; }
   }
   let shots: HTMLCanvasElement[] = [];
-  function finishOrder(o: orders.Order) {
+  function finishOrder(o: orders.Order) { try{for(let i=0;i<o.cars.length;i++)(window as any).__ev?.('car');}catch{}
     const b = orders.settle(o), names = o.cars.map((k) => infoOf(k).name).join(TEXT.ui.and), keys = [...o.cars]; onStand(); shownName = names; review = { grade: b.grade, score: b.score, quip: b.quip, sub: TEXT.bill.paid(o.who, b.total), rows: b.rows, tip: b.tip, again: TEXT.bill.again, other: TEXT.bill.home, go: true }; orders.deliver(o, b); save.room = null; commit(); for (const k of keys) void queue(() => dropFilm(k));
     phase = 'result'; panel = ui.result(review); control.pose(tuning.startYaw, tuning.startPitch); lens.d = 0; sound.ding(b.grade === 'C' ? [1, 0] : [0, 2, 3, 5]); const made = review; drawCard(shots[0], made, shownName).then((q) => { if (review === made) { card = q; ui.saveReady(); } }).catch((e) => console.error(e));
   }
