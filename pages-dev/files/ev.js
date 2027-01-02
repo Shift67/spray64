@@ -1,40 +1,64 @@
-// 最小事件記錄共用腳本 v3（2026-12-21，visit 只算遊戲頁）：
-// window.__ev('start'|'complete'|'replay')；載入時自動送一次 visit 當分母。
-// 只送匿名次數與來源（4388 或 other），不放 Cookie、不記個人資料。
-// 部署順序：先部署 D1 版 Worker（worker-d1.js，TYPES 含 visit），再部署各站 ev.js。
+// 遊戲數據新記法 v4（2027-01-03）：匿名裝置 ID（localStorage，不用 IP、不記個人資料）
+// 打開裝置數 / 總輪數 / 重玩裝置數 / 總遊玩時間 / 每台平均，台北日桶在 Worker 端。
+// __ev('start'|'replay') 開始計時；切分頁/鎖屏暫停；__ev('complete'|'car'|'round') 依遊戲換算輪數。
 (function () {
-  var EV_ENDPOINT = "https://ev-counter.777771110yoyo.workers.dev";
-  var GAME = (function () {
-    var h = location.hostname;
-    if (h.indexOf("taipei-road-quiz") === 0) return "taipei";
-    if (h.indexOf("who-is-undercover") === 0) return "undercover";
-    if (h.indexOf("geofighter") === 0) return "geofighter";
-    if (h.indexOf("asia5050") === 0) return "asia5050";
-    if (h.indexOf("cleaner-simulator") === 0) return "cleaner";
-    if (h.indexOf("modelcar-tycoon") === 0) return "modelcar";
-    if (h.indexOf("spray64") === 0) return "spray64";
-    return "";
-  })();
-  var SRC = (document.referrer || "").indexOf("4388.fun") !== -1 ? "4388" : "other";
-  function send(name) {
+  var EP = "https://ev-counter.777771110yoyo.workers.dev";
+  var h = location.hostname, p = location.pathname;
+  var GAME = "";
+  if (h.indexOf("taipei-road-quiz") === 0) GAME = "taipei";
+  else if (h.indexOf("who-is-undercover") === 0) GAME = "undercover";
+  else if (h.indexOf("geofighter") === 0) GAME = "geofighter";
+  else if (h.indexOf("cleaner-simulator") === 0 || (h === "shift67.github.io" && p.indexOf("/Cleaner_Simulator") === 0)) GAME = "cleaner";
+  else if (h.indexOf("spray64") === 0 || (h === "shift67.github.io" && p.indexOf("/spray64") === 0)) GAME = "spray64";
+  else if (h.indexOf("frenchie-yard") === 0 || (h === "shift67.github.io" && p.indexOf("/frenchie") === 0)) GAME = "frenchie";
+  else if (h.indexOf("werewolf-tw") === 0 || (h === "shift67.github.io" && p.indexOf("/werewolf") === 0)) GAME = "werewolf";
+  if (!GAME) return;
+  var Q = new URLSearchParams(location.search);
+  if (Q.get("src") === "nocount") return;
+  var DEV = "";
+  try {
+    DEV = localStorage.getItem("evDeviceId") || "";
+    if (!DEV) {
+      DEV = (crypto.randomUUID ? crypto.randomUUID() : "d" + Date.now() + Math.random().toString(36).slice(2));
+      localStorage.setItem("evDeviceId", DEV);
+    }
+  } catch (e) { DEV = "mem" + Math.random().toString(36).slice(2, 14); }
+  function send(t, sec) {
     try {
-      if (!GAME) return;
-      var url = EV_ENDPOINT + "/e?g=" + GAME + "&t=" + name + "&s=" + SRC;
-      if (navigator.sendBeacon) {
-        navigator.sendBeacon(url);
-      } else {
-        fetch(url, { method: "POST", keepalive: true }).catch(function () {});
-      }
-    } catch (e) { /* 統計失敗不影響遊戲 */ }
+      var url = EP + "/d?g=" + GAME + "&t=" + t + "&d=" + encodeURIComponent(DEV) + (sec ? "&sec=" + sec : "");
+      if (navigator.sendBeacon) navigator.sendBeacon(url);
+      else fetch(url, { method: "POST", keepalive: true }).catch(function () {});
+    } catch (e) {}
   }
-  var __started = false;
+  // 打開：只在遊戲頁（根目錄或 index），同一台同一天 Worker 端只算一台
+  if (p === "/" || /\/index\.html$/.test(p) || /^\/[A-Za-z_]+\/$/.test(p)) send("open");
+  var timing = false, since = 0, alive = false, sub = 0;
+  function flush() {
+    if (!timing) return;
+    var sec = Math.round((Date.now() - since) / 1000);
+    since = Date.now();
+    if (sec > 0) send("time", Math.min(sec, 3600));
+  }
+  function startTiming() { if (!timing) { timing = true; since = Date.now(); } }
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { flush(); timing = false; }
+    else if (alive) startTiming();
+  });
+  window.addEventListener("pagehide", function () {
+    flush();
+    if (GAME === "geofighter" && alive) send("round"); // 沒死就關掉也算一輪
+  });
+  setInterval(flush, 30000);
   window.__ev = function (name) {
-    if (["start", "complete", "replay"].indexOf(name) === -1) return;
-    if (name === "start") { if (__started) return; __started = true; }
-    send(name);
+    if (name === "start" || name === "replay") { alive = true; startTiming(); return; }
+    if (name === "round") { send("round"); return; }
+    if (name === "car") { if (++sub >= 3) { sub = 0; send("round"); } return; }
+    if (name === "complete") {
+      if (GAME === "cleaner") { if (++sub >= 5) { sub = 0; send("round"); } }
+      else if (GAME === "geofighter") { if (alive) send("round"); alive = false; flush(); timing = false; }
+      else if (GAME !== "frenchie") send("round");
+    }
   };
-  // visit：只在遊戲頁（站根目錄）載入時送一次，與 start 同一工具、同一來源判定，才能算開始遊玩比例。
-  // 內容頁（指南、詞彙表、隱私頁等）不送 visit，避免看文章的人混進分母（2026-12-21 Claude 20:05 提醒後修正）。
-  var path = location.pathname || "/";
-  if (path === "/" || path === "/index.html" || path === "/Cleaner_Simulator/" || path === "/Cleaner_Simulator/index.html") send("visit");
+  // 法鬥、噴漆、狼人殺沒有開始按鈕流程：進遊戲即計時（法鬥輪數未定義，只記打開與時間）
+  if (GAME === "frenchie" || GAME === "spray64") { alive = true; startTiming(); }
 })();
